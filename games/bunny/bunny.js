@@ -10,7 +10,7 @@
 // ============================================================
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { LEVEL_NAMES, why, LOWEST, startLevel, levelPicked, begin, begun, each, tidy, makeGl, lowRatio, warm, onLost, gaveUp, leave, plain } from '../ocrng/card.js';
-import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
+import { createPops, popsWanted, setPops, typingOver } from '../ocrng/pops.js';
 import { createTurn } from '../ocrng/turn.js';
 import { wholeScreen } from '../ocrng/phone.js';
 import { createWorld, SUN } from './scene.js';
@@ -246,7 +246,7 @@ const SCOPE = {
 function input() {
   const g = G, k = g.keys, cvs = $q('.bn-gl'), NAME = { ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Space: ' ' }, name = e => (e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.code && e.code.startsWith('Digit') ? e.code.slice(5) : NAME[e.code] || (e.key || '').toLowerCase()); if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   on(window, 'keydown', e => {
-    if (over() || e.ctrlKey || e.metaKey || e.altKey) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (over() || typingOver(e, g.root) || e.ctrlKey || e.metaKey || e.altKey) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (key === 'escape') { eat(); if (g.box) unpanel(); else if (g.mode === 'round') { drop(); panel('pause'); } else if (g.mode === 'menu') close(); return; } if (g.mode !== 'round' || g.box) { if (!['tab', 'enter', ' ', 'w', 'a', 's', 'd'].includes(key) && !(e.target.closest && e.target.closest('input'))) e.stopImmediatePropagation(); return; }
     if (/^[0-9]$/.test(key)) { const id = mine()[(+key + 9) % 10]; if (id && !e.repeat) wield(id); eat(); return; } if (!['w', 'a', 's', 'd', ' ', 'shift', 'r', 'q'].includes(key)) { e.stopImmediatePropagation(); return; } if (!e.repeat) { if (key === ' ') g.jump = true; if (key === 'r') load(); if (key === 'q' && g.last && mine().includes(g.last)) wield(g.last); } k[key] = true; eat();
   }, true);

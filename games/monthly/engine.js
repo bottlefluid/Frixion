@@ -13,7 +13,10 @@
 //   lobby               a second spec (Object.create of the first) for a place you walk around in before you play, in place of the title
 //                       screen: its own build, start, tick, near and so on. It is there first, the game's place is built behind it.
 //                       Both builds then return root (a THREE.Group), and friends meet there in rooms of their own (id + '-lobby')
-//   use(g), near(g), slots(g), pick(g, i), tell(g), joined, left, event, state, owner, move(g, IN, dt), camera(g, dt)
+//   slots(g)            what you carry: { id, k, name, pic or icon, n or t, on }; pack.js keeps its order, the key ` opens the inventory.
+//                       pick(g, i) uses number i of that list, fixed(g): the bar is something else right now and stays as the game gives it,
+//                       digit(g, i): a number key the game wants for itself (true: it took it)
+//   use(g), near(g), tell(g), joined, left, event, state, owner, move(g, IN, dt), camera(g, dt)
 // Frixion's server (functions/_lib/frixion-monthly.js) keeps the saves, says when a game is open and counts what counts.
 // ============================================================
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
@@ -23,7 +26,7 @@ import { createCloset, createHand } from './hand.js';
 import { createSound } from './sound.js';
 import { createRoom } from './room.js';
 import { createUi, POPS } from './ui.js';
-import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
+import { createPops, popsWanted, setPops, typingOver } from '../ocrng/pops.js';
 import { createPerson, createRunner, createTrack, dress, cleanLook } from '../slapfall/player.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
@@ -263,10 +266,10 @@ function input() {
   const typing = e => e.target instanceof Element && g.root.contains(e.target) && !!e.target.closest('textarea, select, input:not([type=range]):not([type=checkbox]):not([type=button])');
   const NAME = { ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Space: ' ' }, name = e => (e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : NAME[e.code] || (e.key || '').toLowerCase()), MOVE = new Set(['w', 'a', 's', 'd', ' ', 'e', 'shift', ...(g.spec.held || [])]);
   on(window, 'keydown', e => {
-    if (over() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)') || typing(e) || e.ctrlKey && !g.spec.sprint || e.metaKey || e.altKey || e.target.type === 'range' && /^Arrow/.test(e.code)) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (over() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)') || typing(e) || typingOver(e, g.root) || e.ctrlKey && !g.spec.sprint || e.metaKey || e.altKey || e.target.type === 'range' && /^Arrow/.test(e.code)) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (key === 'control') { if (!g.spec.sprint) return; k.control = true; g.ctrlAt = now(); if (!e.repeat && g.mode === 'play' && !g.ui.isOpen && !ringOpen() && !g.free.on) lockKey(); return; } if (e.ctrlKey && !'wasdef '.includes(key) && key !== 'shift') return;   // (with Ctrl down walking goes on, and the browser keeps its own shortcuts)
     if (key === 'escape') { if (g.ui && g.ui.isOpen) { g.ui.close(); eat(); } else if (ringOpen()) closeRing(); else if (g.spec.esc && g.mode === 'play' && g.spec.esc(g)) eat(); else if (g.mode === 'play' && !e.repeat) { if (g.free.on) freecam(false); else g.ui.open('menu'); eat(); } e.stopImmediatePropagation(); return; } if (g.mode !== 'play') { if (key === 'tab' || key === 'enter' || key === ' ') return; e.stopImmediatePropagation(); return; } wake();
-    if (key === '.' || (ringOpen() && g.ring.key(e))) { if (key === '.' && !e.repeat) toggleRing(); eat(); return; } if (key === '/') { eat(); if (g.chat) g.chat.focus(); else g.ui.say('Chat is there when somebody plays with you.'); return; } if (/^[0-9]$/.test(key)) { if (!e.repeat) UI.slot((+key + 9) % 10); eat(); return; } if (key === 'p') { if (!e.repeat) freecam(); eat(); return; }
+    if (key === '.' || (ringOpen() && g.ring.key(e))) { if (key === '.' && !e.repeat) toggleRing(); eat(); return; } if (key === '/') { eat(); if (g.chat) g.chat.focus(); else g.ui.say('Chat is there when somebody plays with you.'); return; } if (/^[0-9]$/.test(key)) { if (!e.repeat && !(g.spec.digit && g.spec.digit(g, (+key + 9) % 10))) g.ui.slot((+key + 9) % 10); eat(); return; } if (e.code === 'Backquote' && !e.shiftKey && g.spec.slots && !g.lobby) { if (!e.repeat && !g.free.on) g.ui.toggle('pack'); eat(); return; } if (key === 'p') { if (!e.repeat) freecam(); eat(); return; }
     if (key === 'f' && (g.more || g.spec.keepF && k.f)) { if (g.spec.keepF) k.f = true; if (!e.repeat || !g.spec.keepF) second(); eat(); return; } const page = g.spec.keys && g.spec.keys[key]; if (page) { if (!e.repeat) { if (typeof page === 'function') page(g); else g.ui.toggle(page); } eat(); return; } if (!MOVE.has(key) && !(key === 'q' && g.free.on)) return; if (g.ui.isOpen && key === ' ' && g.root.contains(document.activeElement) && document.activeElement !== document.body) return;
     if (!e.repeat && !g.free.on) { if (key === ' ') g.press = true; if (key === 'e') { g.wasE = false; interact(); } if (key === 'shift' && !g.spec.sprint) lockKey(); if (g.spec.down) g.spec.down(g, key); } else if (g.free.on && key === 'e' && !e.repeat) interact(); k[key] = true; if (key !== 'shift') grab(); eat();
   }, true);

@@ -138,10 +138,12 @@ body.hall-open { overflow: hidden; }
 #mainhall .mh-stick i { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px; border-radius: 50%; background: rgba(243, 234, 214, .8); }
 #mainhall .mh-b { position: absolute; right: calc(28px + var(--sr)); border: 2px solid rgba(243, 234, 214, .35); border-radius: 50%; background: rgba(25, 45, 39, .6); color: var(--cream); font: inherit; font-weight: 800; pointer-events: auto; touch-action: none; }
 #mainhall .mh-b.down { background: rgba(70, 110, 96, .85); }
-#mainhall .mh-b-jump { bottom: 34px; width: 84px; height: 84px; padding: 16px; } #mainhall .mh-b path { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
-#mainhall .mh-b-down { display: none; bottom: 34px; width: 66px; height: 66px; padding: 13px; }
-#mainhall.mh-free .mh-b-down { display: block; } #mainhall.mh-free .mh-b-jump { bottom: 110px; width: 66px; height: 66px; padding: 13px; } #mainhall.mh-free .mh-b-use { bottom: 110px; right: calc(108px + var(--sr)); } #mainhall.mh-free .mh-lock { display: none; }
-#mainhall .mh-b-use { bottom: 130px; min-width: 84px; max-width: 170px; height: 46px; padding: 0 14px; border-radius: 23px; font-size: 13.5px; line-height: 1.1; } #mainhall .mh-b-use.hidden { display: none; }
+/* Jump stands where Roblox has it: 70 wide, 25 from the right, 20 from the bottom; on tablets 120, 50 and 90. Everything else goes around it */
+#mainhall .mh-b-jump { right: calc(25px + var(--sr)); bottom: 20px; width: 70px; height: 70px; padding: 13px; } #mainhall .mh-b path { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+#mainhall .mh-b-down { display: none; right: calc(107px + var(--sr)); bottom: 22px; width: 66px; height: 66px; padding: 13px; }
+#mainhall.mh-free .mh-b-down { display: block; } #mainhall.mh-free .mh-lock { display: none; }
+#mainhall .mh-b-use { right: calc(25px + var(--sr)); bottom: 104px; min-width: 84px; max-width: 170px; height: 46px; padding: 0 14px; border-radius: 23px; font-size: 13.5px; line-height: 1.1; } #mainhall .mh-b-use.hidden { display: none; }
+@media (min-width: 521px) and (min-height: 521px) { #mainhall .mh-b { zoom: 1.7143; margin: 0 4.17px 32.5px 0; } }   /* (tablets: 120, 50 from the right, 90 from the bottom) */
 .mh-touch .mh-ui { font-size: 14px; }
 .mh-touch .mh-menu { left: calc(8px + var(--sl)); top: 6px; bottom: auto; transform: none; flex-direction: row; gap: 5px; } .mh-touch .mh-menu button { width: 40px; height: 40px; } .mh-touch .mh-menu span { display: none; } .mh-touch .mh-menu svg { width: 24px; height: 24px; }
 #mainhall.mh-touch .oc-chat { top: 52px; left: calc(8px + var(--sl)); width: min(250px, calc(var(--w) * .3)); }

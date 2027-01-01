@@ -12,7 +12,7 @@ import { buildHall } from './arch.js';
 import { inHall, buildShops, placeOf } from './shops.js';
 import { createCarry, isHeld } from './carry.js';
 import { createUi, POPS } from './ui.js';
-import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
+import { createPops, popsWanted, setPops, typingOver } from '../ocrng/pops.js';
 import { freeShapes, LOOK } from '../unusual/build.js';
 import { createSound } from '../unusual/sound.js';
 import { createNet } from '../unusual/net.js';
@@ -208,11 +208,11 @@ function input() {
   const typing = e => e.target instanceof Element && g.root.contains(e.target) && !!e.target.closest('textarea, select, input:not([type=range]):not([type=checkbox]):not([type=button])');
   const NAME = { ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Space: ' ' }, name = e => (e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : NAME[e.code] || (e.key || '').toLowerCase());
   on(window, 'keydown', e => {
-    if (over3() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)')) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (over3() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)') || typingOver(e, g.root)) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (typing(e)) { if (key === 'escape') { if (g.chat && g.chat.typing) e.target.value = ''; e.target.blur(); eat(); } return; } if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (key === 'escape') { if (g.ui && g.ui.isOpen) { g.ui.back(); eat(); } else if (ringOpen()) closeRing(); e.stopImmediatePropagation(); return; } if (!g.playing) return; wake();
     if (key === '.' || (ringOpen() && g.ring.key(e))) { if (key === '.' && !e.repeat) toggleRing(); eat(); return; } if (key === '/') { eat(); g.chat.focus(); return; } if (/^[0-9]$/.test(key)) { if (!e.repeat) UI.slot((+key + 9) % 10); eat(); return; }
-    if ((key === 'y' || key === 'n') && g.asks.size) { if (!e.repeat) answer([...g.asks.keys()][0], key === 'y'); eat(); return; } if (key === 'e' && !g.free.on) { if (!e.repeat) g.ui.toggle('backpack'); eat(); return; } if (key === 'm') { if (!e.repeat) g.ui.toggle('map'); eat(); return; } if (key === 'p') { if (!e.repeat) freecam(); eat(); return; } if (!['w', 'a', 's', 'd', ' ', 'f', 'shift'].includes(key) && !(['q', 'e'].includes(key) && g.free.on)) return; if (g.ui.isOpen && key === ' ' && g.root.contains(document.activeElement) && document.activeElement !== document.body) return;
+    if ((key === 'y' || key === 'n') && g.asks.size) { if (!e.repeat) answer([...g.asks.keys()][0], key === 'y'); eat(); return; } if ((key === 'e' || e.code === 'Backquote') && !g.free.on) { if (!e.repeat) g.ui.toggle('backpack'); eat(); return; } if (key === 'm') { if (!e.repeat) g.ui.toggle('map'); eat(); return; } if (key === 'p') { if (!e.repeat) freecam(); eat(); return; } if (!['w', 'a', 's', 'd', ' ', 'f', 'shift'].includes(key) && !(['q', 'e'].includes(key) && g.free.on)) return; if (g.ui.isOpen && key === ' ' && g.root.contains(document.activeElement) && document.activeElement !== document.body) return;
     if (!e.repeat) { if (key === 'f') interact(); if (!g.free.on) { if (key === ' ') g.press = true; if (key === 'shift' && !g.touch && g.settings.shiftLock) setLock(!g.lock); } } k[key] = true; if (key !== 'shift') grab(); eat();
   }, true);
   on(window, 'keyup', e => { k[name(e)] = false; }, true); on(window, 'blur', () => { for (const x in k) k[x] = false; g.turning = false; }); let down = null;

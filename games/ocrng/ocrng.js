@@ -26,7 +26,8 @@ import { freeShared } from '../avatar/f6.js';
 import { createWorld, potionModel, EDGE } from './world.js';
 import { createNet } from './net.js';
 import { createChat } from './chat.js';
-import { createPops, popsWanted, setPops } from './pops.js';
+import { createPops, popsWanted, setPops, typingOver } from './pops.js';
+import { sorted, keep, own, forget, sortable } from './order.js';
 import { wholeScreen } from './phone.js';
 import { createMusic } from './music.js';
 import { castFx, hitTest } from './moves.js';
@@ -523,7 +524,7 @@ function setupInput() {
   if (document.activeElement && document.activeElement.blur && !G.root.contains(document.activeElement)) document.activeElement.blur();
   const typing = e => e.target instanceof Node && G.root.contains(e.target) && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && /^(text|search|number)$/.test(e.target.type)));
   on(window, 'keydown', e => {
-    if (!G || !G.playing || typing(e) || over()) return;
+    if (!G || !G.playing || typing(e) || over() || typingOver(e, G.root)) return;
     const key = e.key.toLowerCase();
     if (G.lockOn) { if (key === 'escape') pickLock(''); else if (/^[1-9]$/.test(key)) pickLock(key === '1' ? 'nearest' : ((G.lockOn.list[+key - 2] || {}).id || '')); e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (e.key === 'Escape') { if (G.panel) closePanel(); else if (ringOpen()) closeEmotes(); else if (G.fishing) stopFishing(); e.stopImmediatePropagation(); return; }
@@ -532,6 +533,7 @@ function setupInput() {
     if (G.konami.join() === KONAMI.join()) { G.konami = []; findEgg('konami'); }
     if (key === '/' && G.chat) { e.preventDefault(); e.stopImmediatePropagation(); G.chat.focus(); return; }
     if (key === 'p') { if (!e.repeat) freecam(); e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (e.code === 'Backquote') { if (!e.repeat) { if (G.panel === 'inventory') closePanel(); else openPanel('inventory'); } e.preventDefault(); e.stopImmediatePropagation(); return; }   // (the key of the backpack in Roblox)
     if (key === 'i' || key === 'o') { zoomBy(key === 'i' ? -1 : 1); e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (key === 'tab') { e.preventDefault(); $q('.oc-players').classList.toggle('closed'); return; }
     if (e.repeat && ['e', 'r', 'f', 'z', 'x', 'c', 'v', 'shift'].includes(key)) return;
@@ -1544,7 +1546,7 @@ function luckNow(b = buffs()) {
   const bi = bonusInfo();
   let luck = b.luck * (tenthRoll() ? (bi.all || bi.mult) : 1);
   for (const r of G.rollBuffs) { const p = POTION[r.id]; if (p && p.boost) luck += p.boost.l; }
-  return luck * b.server * (API().premium() ? 1.25 : 1);   // Frixion Premium: 1.25x luck
+  return luck * b.server * (API().premium() ? 1.25 : 1);   // Frixion Plus and higher: 1.25x luck
 }
 function addEffect(id, out) {
   const p = POTION[id], cur = G.effects.find(e => e.id === id && !e.out);
@@ -2169,7 +2171,7 @@ async function equinoxCutscene(res, cut) {
   pickMusic();
 }
 function toggleAuto() {
-  if (!canAuto()) { toast('Auto Roll comes with Frixion Premium.', 'warn'); return; }
+  if (!canAuto()) { toast('Auto Roll comes with Frixion Plus and higher.', 'warn'); return; }
   G.save.settings.auto = !G.save.settings.auto; refreshToggles(); markDirty();
 }
 async function toggleQuick() {
@@ -2189,7 +2191,7 @@ async function toggleQuick() {
 }
 function refreshToggles() {
   const set = (el, ok, onNow, lockText) => { el.classList.toggle('on', ok && onNow); el.classList.toggle('locked', !ok); el.querySelector('b').textContent = !ok ? lockText : onNow ? 'ON' : 'OFF'; };
-  set($q('.oc-auto'), canAuto(), !!G.save.settings.auto, 'Premium');
+  set($q('.oc-auto'), canAuto(), !!G.save.settings.auto, 'Plus');
   set($q('.oc-quick'), canQuick(), !!G.save.settings.quick, '5,000 Orbs');
 }
 
@@ -3582,11 +3584,11 @@ function openPanel(id) {
 }
 function closePanel() {
   if (!G) return;
-  G.panel = null;
+  G.panel = null; if (G.sorter) { G.sorter.stop(); G.sorter = null; }
   $q('.oc-panel').classList.add('hidden');
   grabMouse();   // Shift Lock was on: it still is
 }
-const rerender = () => { if (G && G.panel) openPanel(G.panel); };
+const rerender = () => { if (G && G.panel && !(G.sorter && G.sorter.on)) openPanel(G.panel); };
 const priceText = pr => pr.coins ? `$ ${short(pr.coins, true)}` : pr.f ? `F ${short(pr.f, true)}` : `V ${short(pr.void, true)}`;
 const priceClass = pr => pr.coins ? 'coin' : pr.f ? 'f' : 'void';
 const moneyRow = () => `<div class="oc-money-row"><span class="oc-pill coin">$ ${num(G.save.coins)}</span><span class="oc-pill f">F ${num(G.save.f)}</span><span class="oc-pill void">V ${num(G.save.void)}</span></div>`;
@@ -3594,9 +3596,12 @@ const tabsHtml = (tabs, cur) => `<div class="oc-tabs">${tabs.map(([id, label]) =
 const onlyText = a => { const o = a.only; if (!o) return a.native ? `${WEATHERS[a.native].name}: ${WEATHERS[a.native].bt}x as likely` : ''; if (o.legacy) return 'Only for players who had 『EQUINOX』 before it changed'; if (o.boss && a.id === 'commander') return 'Only from beating _________ (the Commander) alone, with one life'; if (o.boss) return 'Only from beating ____X____: most damage, no deaths, 250 damage or more'; if (o.time) return o.time === 'day' ? 'Only during the day' : 'Only at night'; if (o.weather === 'halloween') return 'Only during the Halloween event (or from Hex)'; const w = WEATHERS[o.weather]; return w ? `Only in ${w.name}` : ''; };
 
 // The Sol's-style storage screen: information on the left, a grid of tiles on the right.
-function storageLayout(body, { tabs, tab, tiles, info, onTab, after, search = true }) {
+// order: the name under which this list keeps the order you dragged it into (order.js)
+function storageLayout(body, { tabs, tab, tiles, info, onTab, after, order, search = true }) {
+  if (G.sorter) { G.sorter.stop(); G.sorter = null; }
+  const at = order && `frixion_order_ocrng_${G.me.uid}_${order}`, plain = tiles; if (at) tiles = sorted(at, plain, t => t.id);
   body.innerHTML = `<div class="oc-store"><div class="oc-info"><div class="oc-info-title">[ Information ]</div><div class="oc-info-body"></div></div>
-    <div class="oc-store-main"><div class="oc-store-top">${search ? '<label class="oc-search">' + IC.search + '<input type="search" placeholder="Search..."></label>' : ''}${tabs ? tabsHtml(tabs, tab) : ''}</div><div class="oc-grid"></div></div></div>`;
+    <div class="oc-store-main"><div class="oc-store-top">${search ? '<label class="oc-search">' + IC.search + '<input type="search" placeholder="Search..."></label>' : ''}${tabs ? tabsHtml(tabs, tab) : ''}${at ? `<button type="button" class="oc-btn oc-unsort"${own(at) ? '' : ' hidden'}>Reset order</button>` : ''}</div><div class="oc-grid"></div></div></div>`;
   const grid = body.querySelector('.oc-grid'), infoEl = body.querySelector('.oc-info-body');
   const scrollKey = (G.panel || '') + ':' + (tab || ''), keepScroll = G.gridScroll && G.gridScroll.k === scrollKey ? G.gridScroll.y : 0;
   grid.onscroll = () => { G.gridScroll = { k: scrollKey, y: grid.scrollTop }; };
@@ -3609,7 +3614,8 @@ function storageLayout(body, { tabs, tab, tiles, info, onTab, after, search = tr
   };
   const showInfo = () => { const t = tiles.find(x => x.id === sel); infoEl.innerHTML = ''; if (t) info(t, infoEl); else infoEl.innerHTML = '<p class="oc-empty">Pick something on the right.</p>'; };
   draw(); showInfo(); grid.scrollTop = keepScroll;
-  const s = body.querySelector('.oc-search input'); if (s) s.oninput = () => draw(s.value.trim());
+  const s = body.querySelector('.oc-search input'), words = () => (s ? s.value.trim() : ''); if (s) s.oninput = () => draw(words());
+  if (at) { const undo = body.querySelector('.oc-unsort'); undo.onclick = () => { forget(at); tiles = sorted(at, plain, t => t.id); undo.hidden = true; draw(words()); }; G.sorter = sortable(grid, { item: '.oc-tile', key: b => b.dataset.id, moved: keys => { keep(at, keys); tiles = sorted(at, plain, t => t.id); undo.hidden = false; } }); }
   body.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { G.sel = null; onTab(b.dataset.tab); });
 }
 function auraTile(key, opts = {}) {
@@ -3655,7 +3661,7 @@ function renderStorage(body, tab = G.storeTab || 'storage') {
   if (tab === 'owner' && !isOwner()) tab = 'storage';
   const keys = tab === 'owner' ? AURAS.map(a => a.id) : tab === 'special' ? AURAS.filter(isSpecial).map(a => a.id) : Object.keys(G.save.auras).filter(k => G.save.auras[k] > 0);
   const tiles = keys.map(k => auraTile(k, { count: tab === 'owner' ? null : num(auraCount(k)), dim: tab === 'special' && !auraCount(k) && !isOwner() })).sort((a, b) => b.r.rarity - a.r.rarity);
-  storageLayout(body, { tabs, tab, tiles, after: paintTiles, info: (t, el) => auraInfo(t, el, { owner: tab === 'owner' }), onTab: tb => renderStorage(body, tb) });
+  storageLayout(body, { tabs, tab, tiles, after: paintTiles, order: 'auras_' + tab, info: (t, el) => auraInfo(t, el, { owner: tab === 'owner' }), onTab: tb => renderStorage(body, tb) });
   if (tab === 'storage') body.querySelector('.oc-store-top').insertAdjacentHTML('beforeend', `<div class="oc-found">Storage [${num(Object.values(G.save.auras).reduce((a, b) => a + b, 0))}]</div>`);
   if (tab === 'special') body.querySelector('.oc-store-top').insertAdjacentHTML('beforeend', '<div class="oc-found">Limited and boss auras</div>');
 }
@@ -3712,7 +3718,7 @@ function renderInventory(body, tab = G.invTab || 'items') {
     if (t.g) return charmInfo(t.g, free, el);
     el.innerHTML = `${fishArt(t.f.color, 'oc-info-art')}<div class="oc-info-title2">${esc(t.f.name)}</div><div class="oc-info-line dim">${t.f.junk ? 'Worth nothing. Marlin takes it anyway.' : `Marlin pays ${t.f.value} F each.`}</div><div class="oc-info-line">Owned: <b>${num(G.save.fish[t.f.id])}</b></div>`;
   };
-  storageLayout(body, { tabs, tab, tiles, info, onTab: tb => renderInventory(body, tb) });
+  storageLayout(body, { tabs, tab, tiles, info, order: tab, onTab: tb => renderInventory(body, tb) });
   if (tab === 'gears' || tab === 'owner') {
     const name = id => (id && GEAR[id] ? GEAR[id].name : 'empty');
     body.querySelector('.oc-store-top').insertAdjacentHTML('beforeend', `<div class="oc-found">Left hand: <b>${esc(name(G.save.hands.left))}</b>  |  Right hand: <b>${esc(name(G.save.hands.right))}</b></div>`);
@@ -4000,12 +4006,12 @@ function renderPass(body) {
   const rewardText = r => [r.coins ? `$ ${short(r.coins, true)}` : '', r.void ? `${r.void} Void` : '', ...Object.entries(r.potions || {}).map(([id, n]) => `${n} ${POTION[id].name}`), ...(r.gears || []).map(id => GEAR[id].name + ' (gear)')].filter(Boolean).join(', ');
   body.innerHTML = `<div class="oc-pass-head"><b>${esc(SEASON.name)}</b><span>Level ${lv.level}/${SEASON.levels}</span></div>
     <div class="oc-bar big"><i style="width:${lv.need ? Math.round(lv.xp / lv.need * 100) : 100}%"></i><em>${lv.need ? `${num(lv.xp)} / ${num(lv.need)} XP` : 'Max level'}</em></div>
-    <div class="oc-pass-tools"><p class="oc-empty">XP comes from rolling, fishing, picking up items, quests, secrets, achievements and raids. The second row is for Frixion Premium.</p><button type="button" class="oc-btn ok" data-claimall ${open ? '' : 'disabled'}>Claim all${open ? ` (${open})` : ''}</button></div>
+    <div class="oc-pass-tools"><p class="oc-empty">XP comes from rolling, fishing, picking up items, quests, secrets, achievements and raids. The second row is for Frixion Plus and higher.</p><button type="button" class="oc-btn ok" data-claimall ${open ? '' : 'disabled'}>Claim all${open ? ` (${open})` : ''}</button></div>
     <div class="oc-pass">${PASS_REWARDS.map(r => {
       const reached = lv.level >= r.level, gotF = P.free.includes(r.level), gotP = P.prem.includes(r.level);
       return `<div class="oc-pass-lv${reached ? ' reached' : ''}"><b>${r.level}</b>
         <div class="oc-pass-cell">${esc(rewardText(r.free))}<button type="button" class="oc-btn sm ok" data-pf="${r.level}" ${reached && !gotF ? '' : 'disabled'}>${gotF ? 'Claimed' : 'Claim'}</button></div>
-        <div class="oc-pass-cell prem">${esc(rewardText(r.prem))}<button type="button" class="oc-btn sm" data-pp="${r.level}" ${reached && !gotP && prem ? '' : 'disabled'}>${gotP ? 'Claimed' : prem ? 'Claim' : 'Premium'}</button></div></div>`;
+        <div class="oc-pass-cell prem">${esc(rewardText(r.prem))}<button type="button" class="oc-btn sm" data-pp="${r.level}" ${reached && !gotP && prem ? '' : 'disabled'}>${gotP ? 'Claimed' : prem ? 'Claim' : 'Plus'}</button></div></div>`;
     }).join('')}</div>`;
   const claim = (row, level, quiet) => {
     const r = PASS_REWARDS[level - 1]; if (!r || passLevel().level < level || P[row].includes(level)) return false;

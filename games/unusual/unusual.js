@@ -20,7 +20,7 @@ import { createCloset, createHand, isHeld, useTime } from './hand.js';
 import { createSound } from './sound.js';
 import { createNet } from './net.js';
 import { createUi, POPS } from './ui.js';
-import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
+import { createPops, popsWanted, setPops, typingOver } from '../ocrng/pops.js';
 import { createPerson, createRunner, createTrack, dress, cleanLook } from '../slapfall/player.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
@@ -334,7 +334,7 @@ function input() {
   const typing = e => e.target instanceof Element && g.root.contains(e.target) && !!e.target.closest('textarea, select, input:not([type=range]):not([type=checkbox]):not([type=button])');
   const NAME = { ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Space: ' ' }, name = e => (e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : NAME[e.code] || (e.key || '').toLowerCase());
   on(window, 'keydown', e => {
-    if (over() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)') || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (over() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)') || typing(e) || typingOver(e, g.root) || e.ctrlKey || e.metaKey || e.altKey) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (key === 'escape') { if (g.ui && g.ui.isOpen) { g.ui.close(); eat(); } else if (ringOpen()) closeRing(); e.stopImmediatePropagation(); return; } if (!g.playing) return; wake();
     if (key === '.' || (ringOpen() && g.ring.key(e))) { if (key === '.' && !e.repeat) toggleRing(); eat(); return; } if (key === '/') { eat(); g.chat.focus(); return; } if (/^[0-9]$/.test(key)) { if (!e.repeat) UI.slot((+key + 9) % 10); eat(); return; }
     if (key === 'b' || key === 'i' || e.code === 'Backquote') { if (!e.repeat) g.ui.toggle(key === 'b' ? 'shop' : 'items'); eat(); return; } if (key === 'p') { if (!e.repeat) freecam(); eat(); return; } if (!['w', 'a', 's', 'd', ' ', 'e', 'shift'].includes(key) && !(key === 'q' && g.free.on)) return; if (g.ui.isOpen && key === ' ' && g.root.contains(document.activeElement) && document.activeElement !== document.body) return;

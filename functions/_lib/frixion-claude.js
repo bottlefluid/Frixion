@@ -108,7 +108,7 @@ export function claudeThinking(model, effort, small, quick) {
 // A token is about 3 bytes of text, rather more than fewer
 const bytes = new TextEncoder();
 export const tokensOf = (system, msgs) => Math.ceil((bytes.encode(system).length + msgs.reduce((s, m) => s + bytes.encode(String(m.text || '')).length + 12, 0)) / 3) + 20;
-const TITLE = '\nStart your very first line with [[TITLE';
+const TITLE = '\nStart your very first line with [[TITLE', MORE = '\nMore about it, from Frixion\'s own rules:';
 // plain: without the extras, after a question it didn't accept
 export function claudeBody(c, system, msgs, maxTokens, { stream = true, plain = false, who = '' } = {}) {
   const messages = [];
@@ -122,8 +122,8 @@ export function claudeBody(c, system, msgs, maxTokens, { stream = true, plain = 
   if (stream) body.stream = true;
   if (who) body.metadata = { user_id: who };   // (whose question it is, without a name: what one person does wrong is then theirs and not all of Frixion's)
   if (plain) return { ...body, system };
-  // What is the same in the next question costs a fraction then: the instructions (without the line only the first one has), and the talk
-  const cut = system.indexOf(TITLE), keep = { type: 'ephemeral' };
+  // What is the same in the next question costs a fraction then: the instructions (without what only this question has), and the talk
+  const cuts = [TITLE, MORE].map(x => system.indexOf(x)).filter(i => i > 0), cut = cuts.length ? Math.min(...cuts) : -1, keep = { type: 'ephemeral' };
   body.system = [{ type: 'text', text: cut > 0 ? system.slice(0, cut) : system, cache_control: keep }, ...(cut > 0 ? [{ type: 'text', text: system.slice(cut + 1) }] : [])];
   if (messages.length > 1) body.cache_control = keep;
   body.output_config = { effort: c.effort || 'low' };

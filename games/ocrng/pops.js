@@ -77,7 +77,8 @@ export function createPops(root, rules) {
     if (any) look(gone);
   });
   // a button gives way a little under the finger or the mouse
-  const press = e => { slow = e.altKey ? performance.now() + 1200 : 0; const b = on && e.target.closest && e.target.closest('button, [role=button]'); if (b && root.contains(b) && !b.disabled && b.animate && b.namespaceURI !== 'http://www.w3.org/2000/svg') b.animate([{ scale: '1' }, { scale: '.93', offset: 0.35 }, { scale: '1' }], { duration: 190, easing: 'ease-out' }); };
+  const press = e => { const f = document.activeElement; if (f && !root.contains(f) && f.matches(TEXT)) f.blur();   // (a click on the game gives it the keys back)
+    slow = e.altKey ? performance.now() + 1200 : 0; const b = on && e.target.closest && e.target.closest('button, [role=button]'); if (b && root.contains(b) && !b.disabled && b.animate && b.namespaceURI !== 'http://www.w3.org/2000/svg') b.animate([{ scale: '1' }, { scale: '.93', offset: 0.35 }, { scale: '1' }], { duration: 190, easing: 'ease-out' }); };
   root.addEventListener('pointerdown', press, true);
   const me = {
     mark() { on = popsOn(); root.classList.toggle('is-plain', !on); if (!on) for (const end of [...going.values()]) end(); },
@@ -85,4 +86,13 @@ export function createPops(root, rules) {
     stop() { closed = true; watch.disconnect(); root.removeEventListener('pointerdown', press, true); all.delete(me); for (const end of [...going.values()]) end(); sheet.remove(); },
   };
   me.mark(); all.add(me); const was = on; on = false; look(); on = was; watch.observe(root, LOOK); return me;
+}
+
+// Is somebody typing in one of Frixion's own windows over the game (HELLDIVE, for example)? Then the key belongs to that window.
+// A field behind the game that still has the focus doesn't count, because the game lies over it.
+const TEXT = 'textarea, select, [contenteditable]:not([contenteditable="false"]), input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=button])';
+export function typingOver(e, root) {
+  const f = e.target instanceof Element && !root.contains(e.target) ? e.target.closest(TEXT) : null; if (!f) return false;
+  const r = f.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return !!top && !root.contains(top);
 }

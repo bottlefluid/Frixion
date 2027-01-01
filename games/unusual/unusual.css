@@ -107,11 +107,13 @@ body.unusual-open { overflow: hidden; }
 #unusual .ue-stick i { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px; border-radius: 50%; background: rgba(243, 231, 207, .8); }
 #unusual .ue-b { position: absolute; right: calc(28px + var(--sr)); border: 2px solid rgba(243, 231, 207, .35); border-radius: 50%; background: rgba(28, 32, 40, .55); color: var(--cream); font: inherit; font-weight: 800; pointer-events: auto; touch-action: none; }
 #unusual .ue-b.down { background: rgba(80, 90, 110, .8); }
-#unusual .ue-b-jump { bottom: 34px; width: 84px; height: 84px; padding: 16px; } #unusual .ue-b-jump path { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
-#unusual .ue-b-down { display: none; bottom: 34px; width: 66px; height: 66px; padding: 13px; } #unusual .ue-b-down path { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
-#unusual.ue-free .ue-b-down { display: block; } #unusual.ue-free .ue-b-jump { bottom: 110px; width: 66px; height: 66px; padding: 13px; } #unusual.ue-free .ue-b-use { bottom: 110px; right: calc(108px + var(--sr)); } #unusual.ue-free .ue-lock { display: none; }
-#unusual .ue-b-use { bottom: 132px; width: 66px; height: 66px; font-size: 14px; } #unusual .ue-b-use.hidden { display: none; }
-#unusual .ue-b-item { right: calc(124px + var(--sr)); bottom: 34px; width: 66px; height: 66px; padding: 11px; } #unusual .ue-b-item :is(img, svg) { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; } #unusual .ue-b-item.hidden, #unusual.ue-free .ue-b-item { display: none; }
+/* Jump stands where Roblox has it: 70 wide, 25 from the right, 20 from the bottom; on tablets 120, 50 and 90. Everything else goes around it */
+#unusual .ue-b-jump { right: calc(25px + var(--sr)); bottom: 20px; width: 70px; height: 70px; padding: 13px; } #unusual .ue-b-jump path { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+#unusual .ue-b-down { display: none; right: calc(107px + var(--sr)); bottom: 22px; width: 66px; height: 66px; padding: 13px; } #unusual .ue-b-down path { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+#unusual.ue-free .ue-b-down { display: block; } #unusual.ue-free .ue-lock { display: none; }
+#unusual .ue-b-use { right: calc(27px + var(--sr)); bottom: 102px; width: 66px; height: 66px; font-size: 14px; } #unusual .ue-b-use.hidden { display: none; }
+#unusual .ue-b-item { right: calc(107px + var(--sr)); bottom: 22px; width: 66px; height: 66px; padding: 11px; } #unusual .ue-b-item :is(img, svg) { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; } #unusual .ue-b-item.hidden, #unusual.ue-free .ue-b-item { display: none; }
+@media (min-width: 521px) and (min-height: 521px) { #unusual .ue-b { zoom: 1.7143; margin: 0 4.17px 32.5px 0; } }   /* (tablets: 120, 50 from the right, 90 from the bottom) */
 .ue-touch .ue-ui { font-size: 14px; }
 .ue-touch .ue-menu { left: calc(8px + var(--sl)); top: 6px; bottom: auto; transform: none; flex-direction: row; gap: 5px; }
 .ue-touch .ue-menu button { width: 40px; height: 40px; } .ue-touch .ue-menu span { display: none; } .ue-touch .ue-menu svg { width: 24px; height: 24px; }

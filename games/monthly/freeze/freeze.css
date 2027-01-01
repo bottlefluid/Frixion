@@ -48,7 +48,7 @@
 #monthly[data-game=freeze] .mg-big { text-shadow: none; } #monthly[data-game=freeze] .mg-big b { -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; } #monthly[data-game=freeze] .mg-big span { font: 400 clamp(17px, calc(var(--w) * .016), 24px)/1.25 var(--display); -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
 
 /* with a window open the line with the goal and the bar with your things step back */
-#monthly[data-game=freeze] :is(.mg-head, .mg-bar, .mg-counts) { transition: opacity .18s; } #monthly[data-game=freeze] .is-open :is(.mg-head, .mg-bar, .mg-counts, .mg-prompt, .mg-hint) { opacity: 0; } #monthly[data-game=freeze] .mg-todo p:nth-child(n+6) { display: none; }
+#monthly[data-game=freeze] :is(.mg-head, .mg-bar, .mg-counts) { transition: opacity .18s; } #monthly[data-game=freeze] .is-open :is(.mg-head, .mg-counts, .mg-prompt, .mg-hint), #monthly[data-game=freeze] .is-open:not([data-open=pack]) .mg-bar { opacity: 0; } #monthly[data-game=freeze] .mg-todo p:nth-child(n+6) { display: none; }
 /* while you play: big letters with a dark edge and no plates */
 #monthly[data-game=freeze] :is(.mg-prompt, .mg-hint) { background: none; font-size: 21px; overflow: visible; } #monthly[data-game=freeze] .mg-hint { font-size: 17px; } #monthly[data-game=freeze] :is(.mg-prompt, .mg-hint) kbd { min-width: 34px; height: 34px; border: 4px solid var(--ink); border-radius: 9px; background: #fff3dc; color: #2a1606; font: 400 18px/1 var(--display); -webkit-text-stroke: 0; } #monthly[data-game=freeze] .mg-prompt small { color: #ffe0ad; font-size: 15px; } #monthly[data-game=freeze] .mg-prompt > i { left: 9px; right: 16px; bottom: -3px; width: auto; height: 7px; border-radius: 4px; }
 #monthly[data-game=freeze] .mg-says:has(~ .mg-win:not(.hidden)) { bottom: auto; top: 8px; }
@@ -86,3 +86,5 @@ html[data-epilepsy] .fz-feed .in { animation: none; }
 .mg-touch .fz-camp { grid-template-columns: 84px minmax(0, 1fr); padding: 10px 16px 12px; } .mg-touch .fz-camp .fz-show { width: 84px; height: 70px; } .mg-touch .fz-camp h4 { font-size: 24px; }
 /* roles: picture, price and name under each other */
 .fz-four .fz-cell img { width: 62%; height: 60%; margin-top: 0; } .fz-four .fz-cell small { top: auto; bottom: 21px; line-height: 15px; } .mg-touch .fz-four .fz-cell small { bottom: 17px; font-size: 13px; }
+/* the inventory: the search stands under the sign, and everything on the dark wood has a light edge */
+#monthly[data-game=freeze] .mg-win[data-page=pack] header:has(.mg-find) { height: 50px; } #monthly[data-game=freeze] .mg-win[data-page=pack] .mg-find { position: absolute; right: 46px; top: 15px; background: rgba(24, 11, 3, .42); } #monthly[data-game=freeze] .mg-slot img { filter: drop-shadow(0 0 1px rgba(255, 233, 196, .95)); }

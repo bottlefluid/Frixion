@@ -13,7 +13,8 @@
 //   room: { of, beaten } | null (in BOT MODE: whose, and how many bots you slapped),
 //   settings: { sound: 0..1, music: 0..1, shake, camera: 0.2..3, graphics: 'lowest' | 'low' | 'medium' | 'high', names, shiftLock } }      (times in ms)
 // Menus open with their buttons only, never with a number key (the Owner's word, 2027-01-01). While one is open it keeps Esc and Tab. You can still walk and jump (slapfall.js).
-import { goOut } from '../ocrng/pops.js';
+import { goOut, typingOver } from '../ocrng/pops.js';
+import { sorted, keep, own as reordered, forget, sortable } from '../ocrng/order.js';
 import { LEVELS, LEVEL_NAMES } from '../ocrng/card.js';
 import { FREE_ICON } from '../ocrng/freecam.js';
 import { GLOVES, GLOVE, KINDS, BADGES, BADGE, SHOP, ITEM, EFFECTS, EFFECT, CRATE, DAILY, HP, TOUR, AREAS, BOTS, FROZEN, slapsPerHit, gloveIn } from './rules.js';
@@ -250,17 +251,18 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
           <div class="sfu-buycrate">${crate()}<h4>${CRATE.name}</h4>${btn(busy('crate') ? 'Opening' : `Open ${shardIc}${CRATE.price}`, 'crate', { cls: 'cream', name: `Open for ${CRATE.price} Shards` })}<p>One slap effect. If you already have it, you get ${CRATE.again} Shards back.</p></div>
           <ul class="sfu-odds">${EFFECTS.map(e => `<li class="${hasFx(e.id) ? 'is-mine' : ''}">${pic('fx-' + e.id)}<div><b>${e.name}</b><small class="t-${e.tier}">${e.tier}${hasFx(e.id) ? ', owned' : ''}</small></div><strong>${e.odds}%</strong></li>`).join('')}</ul></div></section>` };
     },
+    // (every tab keeps the order its things were dragged into)
     inventory() {
-      const tab = V.tab || 'gloves', s = (V.find || '').trim().toLowerCase(), hit = n => !s || n.toLowerCase().includes(s), W = V.look;
+      const tab = V.tab || 'gloves', mineAt = orderAt(tab), inOrder = (list, k) => sorted(mineAt, list, x => k + x.id), s = (V.find || '').trim().toLowerCase(), hit = n => !s || n.toLowerCase().includes(s), W = V.look;
       if (W && W.tab === tab) return { back: true, tags: label(slapIc, num(slaps()), 'Slaps'), body: tab === 'gloves' ? bigGlove(GLOVE[W.id]) : bigFx(EFFECT[W.id]) };
-      const tabs = `<div class="sfu-tools"><div class="sfu-tabs" role="tablist">${[['gloves', 'Gloves'], ['badges', 'Badges'], ['effects', 'Effects'], ['emotes', 'Emotes']].map(([id, n]) => `<button type="button" role="tab" aria-selected="${tab === id}" data-do="tab" data-v="${id}">${n}</button>`).join('')}</div>${find('find', V.find || '', 'Search')}</div>`;
+      const tabs = `<div class="sfu-tools"><div class="sfu-tabs" role="tablist">${[['gloves', 'Gloves'], ['badges', 'Badges'], ['effects', 'Effects'], ['emotes', 'Emotes']].map(([id, n]) => `<button type="button" role="tab" aria-selected="${tab === id}" data-do="tab" data-v="${id}">${n}</button>`).join('')}</div>${find('find', V.find || '', 'Search')}${reordered(mineAt) ? btn('Reset order', 'unsort', { cls: 'plain is-unsort' }) : ''}</div>`;
       let cards = '';
-      if (tab === 'gloves') cards = GLOVES.filter(g => hit(g.name) || hit(g.ability) || hit(KINDS[g.kind])).map(g => `<article class="sfu-swatch g-${g.id} ${has(g.id) ? '' : 'is-locked'} ${S.glove === g.id ? 'is-worn' : ''}" data-k="g-${g.id}"><button type="button" class="sfu-face" data-do="look" data-v="${g.id}" aria-label="${esc(g.name)}"><small>${KINDS[g.kind]}</small><div class="sfu-mid">${pic(g.id)}</div><h4>${esc(g.name)}</h4><p><span>Power <b>${lim(g.power)}</b></span><span>Speed <b>${lim(g.speed)}</b></span></p><em>${esc(g.ability)}</em></button>${wear(g)}</article>`).join('');
-      else if (tab === 'badges') cards = BADGES.filter(b => hit(b.name) || hit(b.text)).map(b => { const at = (S.badges || {})[b.id]; return `<article class="sfu-swatch is-badge ${at ? '' : 'is-locked'}" data-k="d-${b.id}"><div class="sfu-face"><div class="sfu-mid">${pic('badge-' + b.id)}</div><div><h4>${esc(b.name)}</h4><p>${esc(b.text)}</p>${b.glove ? `<em>Comes with ${esc(GLOVE[b.glove].name)}</em>` : ''}</div></div>${at ? `<div class="sfu-have">Earned ${day(at)}</div>` : clasp('Locked')}</article>`; }).join('');
-      else if (tab === 'effects') cards = EFFECTS.filter(e => hit(e.name) || hit(e.tier)).map(e => `<article class="sfu-swatch is-fx t-${e.tier} ${hasFx(e.id) ? '' : 'is-locked'} ${S.effect === e.id ? 'is-worn' : ''}" data-k="e-${e.id}"><button type="button" class="sfu-face" data-do="look" data-v="${e.id}" aria-label="${e.name}"><small>${e.tier}</small><div class="sfu-mid">${pic('fx-' + e.id)}</div><h4>${e.name}</h4></button>${useFx(e)}</article>`).join('');
+      if (tab === 'gloves') cards = inOrder(GLOVES, 'g-').filter(g => hit(g.name) || hit(g.ability) || hit(KINDS[g.kind])).map(g => `<article class="sfu-swatch g-${g.id} ${has(g.id) ? '' : 'is-locked'} ${S.glove === g.id ? 'is-worn' : ''}" data-k="g-${g.id}"><button type="button" class="sfu-face" data-do="look" data-v="${g.id}" aria-label="${esc(g.name)}"><small>${KINDS[g.kind]}</small><div class="sfu-mid">${pic(g.id)}</div><h4>${esc(g.name)}</h4><p><span>Power <b>${lim(g.power)}</b></span><span>Speed <b>${lim(g.speed)}</b></span></p><em>${esc(g.ability)}</em></button>${wear(g)}</article>`).join('');
+      else if (tab === 'badges') cards = inOrder(BADGES, 'd-').filter(b => hit(b.name) || hit(b.text)).map(b => { const at = (S.badges || {})[b.id]; return `<article class="sfu-swatch is-badge ${at ? '' : 'is-locked'}" data-k="d-${b.id}"><div class="sfu-face"><div class="sfu-mid">${pic('badge-' + b.id)}</div><div><h4>${esc(b.name)}</h4><p>${esc(b.text)}</p>${b.glove ? `<em>Comes with ${esc(GLOVE[b.glove].name)}</em>` : ''}</div></div>${at ? `<div class="sfu-have">Earned ${day(at)}</div>` : clasp('Locked')}</article>`; }).join('');
+      else if (tab === 'effects') cards = inOrder(EFFECTS, 'e-').filter(e => hit(e.name) || hit(e.tier)).map(e => `<article class="sfu-swatch is-fx t-${e.tier} ${hasFx(e.id) ? '' : 'is-locked'} ${S.effect === e.id ? 'is-worn' : ''}" data-k="e-${e.id}"><button type="button" class="sfu-face" data-do="look" data-v="${e.id}" aria-label="${e.name}"><small>${e.tier}</small><div class="sfu-mid">${pic('fx-' + e.id)}</div><h4>${e.name}</h4></button>${useFx(e)}</article>`).join('');
       else {
         const m = emotes(); if (!m) return { body: tabs + (V.emoteBad ? retry('emotesAgain', V.emoteBad) : none('Loading emotes')) };
-        cards = m.all.filter(e => (e.owned || e.free) && hit(e.name)).map(e => { const on = m.ring.includes(e.id); return `<article class="sfu-swatch is-emote" data-k="m-${esc(e.id)}"><div class="sfu-face"><div class="sfu-mid">${emotePic(e)}</div><h4>${esc(e.name)}</h4></div><label class="sfu-inring">In the ring${flip(on, 'ring', `${e.name} in the ring`, e.id)}</label></article>`; }).join('');
+        cards = inOrder(m.all, 'm-').filter(e => (e.owned || e.free) && hit(e.name)).map(e => { const on = m.ring.includes(e.id); return `<article class="sfu-swatch is-emote" data-k="m-${esc(e.id)}"><div class="sfu-face"><div class="sfu-mid">${emotePic(e)}</div><h4>${esc(e.name)}</h4></div><label class="sfu-inring">In the ring${flip(on, 'ring', `${e.name} in the ring`, e.id)}</label></article>`; }).join('');
       }
       return { tags: label(slapIc, num(slaps()), 'Slaps') + (tab === 'effects' ? label(shardIc, num(S.shards), 'Shards') : ''), body: tabs + (cards ? `<div class="sfu-board is-${tab}">${cards}</div>` : none(s ? 'Nothing found' : 'No emotes yet')) };
     },
@@ -318,9 +320,10 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
   const askBox = a => `<div class="sfu-over" data-k="ask"><div class="sfu-ticket" role="alertdialog" aria-label="${esc(a.title)}"><i class="sfu-eyelet"></i><h3>${esc(a.title)}</h3><p>${a.html}</p>${a.short ? '<p class="is-short">You don\'t have enough Gubbycoin.</p>' : ''}<div class="sfu-pair">${btn('Cancel', 'noAsk', { cls: 'plain', off: busy('buy') })}${btn(busy('buy') ? 'Buying' : 'Buy', 'yes', { cls: 'brick', off: a.short })}</div></div></div>`;
   const crateBox = c => { const e = EFFECT[c.effect]; return `<div class="sfu-over is-crate ${c.done ? 'is-done' : ''} ${c.still ? 'is-calm' : ''}" data-k="crate${c.n}" data-do="skip"><div class="sfu-scene" role="alertdialog" aria-label="${e.name}"><canvas data-own data-crate></canvas>${crate()}<div class="sfu-won">${pic('fx-' + e.id)}</div></div><div class="sfu-result"><small class="t-${e.tier}">${e.tier}</small><h3>${e.name}</h3>${c.again ? `<p>You already have this. ${CRATE.again} Shards back.</p>` : ''}<div class="sfu-pair">${btn('Done', 'crateDone', { cls: 'plain' })}${btn(`Open ${shardIc}${CRATE.price}`, 'crate', { cls: 'cream', off: S.shards < CRATE.price, name: `Open another for ${CRATE.price} Shards` })}${S.effect === e.id ? '<div class="sfu-have">In Use</div>' : btn('Use', 'effect', { v: e.id })}</div></div></div>`; };
 
-  let last = '', ring = null, ringOf = '';
+  let last = '', ring = null, ringOf = '', sorter = null;
+  const orderAt = tab => `frixion_order_slapfall_${(S.me || {}).uid || ''}_${tab}`;
   function draw() {
-    if (!menu || dead) return; const [, title] = MENUS.find(m => m[0] === menu), v = VIEWS[menu]();
+    if (!menu || dead || (sorter && sorter.on)) return; const [, title] = MENUS.find(m => m[0] === menu), v = VIEWS[menu]();
     const html = `<div class="sfu-veil" data-do="shut"></div><div class="sfu-hang is-${menu}" data-k="${menu}" role="dialog" aria-modal="true" aria-label="${title}" tabindex="-1"><i class="sfu-cord"></i><i class="sfu-cord is-r"></i><div class="sfu-rod">${'<b></b>'.repeat(5)}</div>
       <div class="sfu-panel"><header>${v.back ? `<button type="button" class="sfu-back" data-do="back" aria-label="Back">${svg(24, 24, '<path d="M15 4L7 12L15 20" fill="none" stroke="currentColor" stroke-width="3.600" stroke-linecap="round" stroke-linejoin="round"/>')}</button>` : ''}<h2>${title}</h2><div class="sfu-tags">${v.tags || ''}</div><button type="button" class="sfu-x" data-do="shut" aria-label="Close"></button></header><div class="sfu-body" data-k="${menu + (V.tab || '') + (V.look ? V.look.id : '')}" ${V.ask || V.crate ? 'inert' : ''}>${v.body}</div>${V.ask ? askBox(V.ask) : V.crate ? crateBox(V.crate) : ''}<i class="sfu-fringe"></i></div></div>`;
     if (html !== last) {
@@ -369,6 +372,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
     lobby() { corner(false); Promise.resolve().then(() => act.lobby()).catch(bad); }, leave() { corner(false); Promise.resolve().then(() => act.leave()).catch(bad); },
     tourOn() { Promise.resolve().then(() => act.joinTour(true)).catch(bad); }, tourOff() { Promise.resolve().then(() => act.joinTour(false)).catch(bad); },
     tab(v) { V.tab = v; V.look = null; V.find = ''; const f = room.querySelector('.sfu-find input'); if (f) f.value = ''; draw(); }, look(v) { V.look = { tab: V.tab || 'gloves', id: v }; draw(); room.querySelector('.sfu-hang').focus({ preventScroll: true }); },
+    unsort() { forget(orderAt(V.tab || 'gloves')); sound('click'); draw(); },
     wear(v) { run('wear', () => act.wear(v), () => sound('equip')); }, effect(v) { run('fx', () => act.effect(v || null), () => sound('equip')); }, playFx() { const c = room.querySelector('canvas[data-fx]'); if (c) playFx(c, c.dataset.fx); },
     buy(v) { const i = ITEM[v]; V.ask = { id: v, title: 'Buy ' + i.name, short: !enough(i.gubby), html: `<span class="sfu-exact">${gubbyIc}<b>${i.gubby}</b></span> Gubbycoin from your Main Card.` }; draw(); const b = room.querySelector('.sfu-ticket .sfu-btn'); if (b) b.focus({ preventScroll: true }); },
     noAsk() { if (busy('buy')) return; V.ask = null; draw(); }, yes() { const i = ITEM[V.ask.id]; run('buy', () => act.buy(i.id), () => { V.ask = null; sound('buy'); say(`${i.name} added.`, 'good'); }); },
@@ -416,7 +420,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
   on(el, 'error', e => { const p = e.target.dataset && e.target.dataset.pic; if (!p || missing.has(p)) return; missing.add(p); requestAnimationFrame(() => { hud(); draw(); }); }, true);
   on(room, 'keydown', e => { if (e.target.classList && e.target.classList.contains('er-place') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); place(+e.target.dataset.place); } if (!(e.ctrlKey || e.metaKey || e.altKey)) e.stopPropagation(); });
   on(document, 'keydown', e => {
-    if (document.querySelector('body.ov-open, #card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)')) return;   // (one of Frixion's own windows is open over the game)
+    if (document.querySelector('body.ov-open, #card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)') || typingOver(e, el.parentNode || el)) return;   // (one of Frixion's own windows is open over the game)
     if (!menu) { if (e.key === 'Escape' && !q('.sfu-drop').hidden) { corner(false); e.stopPropagation(); e.preventDefault(); } return; }
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (V.crate) (V.crate.done ? DO.crateDone : DO.skip)(); else if (V.ask) DO.noAsk(); else if (V.look) DO.back(); else close(); return; }
     if (e.key === 'Tab') { tabbed = true;
@@ -425,6 +429,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
     }
   }, true);
   on(document, 'pointerdown', e => { tabbed = false; if (!q('.sfu-drop').hidden && !(e.target instanceof Element && e.target.closest('.sfu-corner'))) corner(false); }, true);
+  sorter = sortable(room, { item: '.sfu-hang.is-inventory .sfu-swatch', key: e => e.dataset.k, moved(keys) { keep(orderAt(V.tab || 'gloves'), keys); sound('click'); }, done() { last = ''; draw(); } }); off.push(() => sorter.stop());
   const timer = setInterval(tick, 100); hud();
   return {
     set(s) { S = { ...S, ...s, me: s.me || S.me, settings: { ...S.settings, ...s.settings } }; if (menu === 'owner' && !S.owner) close(); hud(); draw(); },

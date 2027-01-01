@@ -19,7 +19,7 @@ import { createFx } from './fx.js';
 import { createCannon } from './cannon.js';
 import { gloveModel } from './gloves.js';
 import { createUi, POPS } from './ui.js';
-import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
+import { createPops, popsWanted, setPops, typingOver } from '../ocrng/pops.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
 import { LEVEL_NAMES, why, isLow, startLevel, levelPicked, begin, begun, each, tidy, makeGl, setLevel, shadows, lowRatio, LOWEST, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
@@ -725,7 +725,8 @@ function input() {
   const NAME = { ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Space: ' ' }, name = e => (e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : NAME[e.code] || (e.key || '').toLowerCase());
   on(window, 'keydown', e => {
     if (over() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)')) return;   // (one of Frixion's own windows is open over the game)
-    if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (typing(e) || typingOver(e, g.root) || e.ctrlKey || e.metaKey || e.altKey) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (e.code === 'Backquote') { if (g.playing && !e.repeat) { if (g.gun.on) offGun(); if (g.ui.name === 'inventory') g.ui.close(); else { g.ui.close(); g.ui.open('inventory'); } } eat(); return; }   // (the key of the backpack in Roblox, again: it closes)
     if (g.ui.isOpen && (!['w', 'a', 's', 'd', ' '].includes(key) || (e.key.startsWith('Arrow') && e.target.type === 'range') || (key === ' ' && g.ui.tabbed))) return;   // (you can walk while a menu is open; the other keys are the menu's: ui.js)
     if (key === 'escape') { if (g.gun.on) offGun(); else if (ringOpen()) closeRing(); else if ($q('.sfu-drop:not([hidden])')) return; e.stopImmediatePropagation(); return; }
     if (!g.playing) return; wake();

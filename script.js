@@ -3606,6 +3606,13 @@ const BATCHES = [
     'Effort works for every Sapphire model now, in Chat and in Code: higher thinks longer and writes more.',
     'Sapphire Code: the permission modes work. Manual asks before every change, Auto before deleting files and other risky changes, Turbo never. After a yes the job continues. The button is only in Code, because Chat changes no files.',
     'Sapphire Code answers normal questions right away, without studying the whole project first. With ULTRACODE it splits big tasks between several agents that work at the same time, and you see what each one does.',
+    'HELLDIVE can use all of Frixion now. It sees the page you are on, opens every page and tab, presses buttons, changes settings and works in several steps until your command is done. Stop ends it at any time.',
+    'HELLDIVE sends messages right away when you tell it to, also to other people, groups and channels. It knows Frixion too: ask it how something works.',
+    'HELLDIVE never reads a chat unless your command is about it or you say yes, and it asks before anything costs something or can\'t be undone if you didn\'t ask for it.',
+    'Typing in HELLDIVE, a call or another window while a 3D game is open: the game no longer takes your letters.',
+    'The key ` opens and closes your inventory: in Overcontrol RNG, Slapfall, Unusual Events, the Main Hall, The Long Freeze and Grow a Garden. Drag your items into the order you want. On a phone, hold an item for a moment first.',
+    'On phones and tablets, the jump button of every 3D game is in the same place and has the same size as in Roblox.',
+    'The question about notifications waits until you leave the game.',
     'Sapphire and HELLDIVE say that they are an AI and ask for your age once.',
     'Menus, pop-ups and the buttons on messages are solid in every theme. Nothing shows through them.',
     'The Long Freeze: picking up, dragging and throwing things also works with a free mouse, without mouse lock.',
@@ -9748,7 +9755,7 @@ function maybeAskPush() {
   if (PHONE_FRAME || !pushSupported() || Notification.permission !== 'default' || !notifyOn()) return;
   try { if (Date.now() - Number(localStorage.getItem('frixion_push_asked') || 0) < 7 * 86400000) return; } catch (e) {}
   setTimeout(() => {
-    if (!myUid || Notification.permission !== 'default' || document.querySelector('.modal-overlay:not(.hidden)')) return;
+    if (!myUid || Notification.permission !== 'default' || currentGameId || hd3dGame() || document.querySelector('.modal-overlay:not(.hidden)')) return;
     try { localStorage.setItem('frixion_push_asked', String(Date.now())); } catch (e) {}
     confirmAction({
       title: 'Turn on notifications?', danger: false, confirmLabel: 'Turn on',
@@ -19943,12 +19950,185 @@ function syncClankerNav() {
   if (badge) badge.textContent = `${clankerModelName(clankerModelId())}, 8x credits`;
   if (!isPluginEnabled('clankerplus') && $('helldive-win')) $('helldive-win').classList.add('hidden');
 }
+// ---------- what HELLDIVE sees (2027-01-01) ----------
+// It sees the page with half an eye: which page or game is open and the buttons, tabs, switches and fields on it, by their names.
+// On pages like the Shop, the Bank and Jobs also the text on the screen (hdText), never in a DM, a group or a channel.
+// What people write stays out: messages, the list of chats, pop-up messages, saved, pinned and scheduled messages, what stands in
+// a field, codes, devices and networks (HD_PRIVATE). A chat only goes along when a command is about it (hdWantsChat), or after a yes.
+const HD_PRIVATE = ['#helldive-win', '#messages', '#dm-rows', '#server-rail-list', '#channel-rows', '#friends-list-pane', '#member-list', '#members-list', '#member-panel', '#toast-stack', '#composer-input', '#typing-indicator', '#reply-bar',
+  '#inbox-popover', '#mobile-notif-page', '#bookmarks-modal', '#pinned-modal', '#settings-scheduled-list', '#sched-pending-list', '#sai-messages', '#sai-recents-list', '#sai-pinned-list', '#forward-modal', '#confirm-modal-body',
+  '#admin-pane-devices', '#admin-pane-ips', '#admin-pane-codes', '#admin-conversations-list', '#admin-filter-list', '#admin-user-list', '#bans-list', '#wh-list', '#seclog-block', '#code-reveal-modal', '#card-pay-modal', '.bank-card-scene', '#login-view',
+  '#image-preview-modal', '#new-server-code-preview', '.msg-line', '.oc-chat-log', '.oc-chat-new', '#ov-root', '.ov-root', '#title-bar', '.titlebar', '[data-private]', 'iframe', 'svg', 'canvas', 'script', 'style', 'video'].join(',');
+const HD_FIELD = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=range]):not([type=hidden]):not([type=file]), textarea, [contenteditable="true"]';
+const hdLine = (s, n = 60) => String(s || '').replace(/\s+/g, ' ').trim()
+  .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[\w.+-]+@[\w-]+\.[\w.]+\b|\b(?:\d[ -]?){12,}\b|\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{12,}\b/g, '***').slice(0, n).trim();
+const hdShown = el => !!el && el.isConnected && (el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0);
+// The name of a control, the way somebody would say it
+function hdName(el, kind) {
+  const by = el.getAttribute('aria-labelledby'), from = by && by.split(/\s+/).map(id => ($(id) || {}).textContent || '').join(' ');
+  let s = hdLine(el.getAttribute('aria-label') || from);
+  if (!s && kind !== 'field' && kind !== 'list' && kind !== 'slider' && kind !== 'switch') {
+    const lines = String(el.innerText || '').split('\n').map(x => hdLine(x)).filter(Boolean), title = lines.length > 1 && [...el.querySelectorAll('[class*="title"], [class*="name"], h3, h4, b, strong')].find(hdShown);
+    if (title && /[a-z]{2}/i.test(title.innerText)) s = hdLine(title.innerText);
+    s = s || hdLine(lines.slice(0, lines[0] && lines[0].length < 4 ? 3 : 2).join(' ')) || hdLine(el.title || (el.querySelector('img[alt]') || {}).alt || el.value);
+  }
+  if (!s && el.labels && el.labels[0]) s = hdLine(el.labels[0].innerText);
+  if (!s && kind === 'field') s = hdLine(el.placeholder || el.dataset.placeholder || el.title);
+  for (let up = el.parentElement, i = 0; !s && up && i < 4; up = up.parentElement, i++) s = hdLine(String(up.innerText || '').split('\n').find(x => x.trim()));   // (a switch is named by its line)
+  return s;
+}
+// What a button belongs to when there are several of the same name: "Buy" of which item
+function hdOf(el, name) {
+  for (let up = el.parentElement, i = 0; up && i < 5; up = up.parentElement, i++) {
+    const head = up.querySelectorAll('button').length < 6 && [...up.querySelectorAll('[class*="item-name"], [class*="title"], h3, h4')].find(h => !el.contains(h) && hdShown(h) && hdLine(h.innerText) && hdLine(h.innerText) !== name);
+    if (head) return hdLine(head.innerText, 40);
+    const line = String(up.innerText || '').split('\n').map(x => hdLine(x, 40)).find(x => x.length > 2 && x !== name && !name.startsWith(x));
+    if (line) return line;
+  }
+  return '';
+}
+function hdKind(el) {
+  const tag = el.tagName, role = el.getAttribute('role') || '';
+  if (tag === 'SELECT') return 'list';
+  if (tag === 'INPUT' && /^(checkbox|radio)$/.test(el.type)) return 'switch';
+  if (tag === 'INPUT' && el.type === 'range') return 'slider';
+  if (el.matches(HD_FIELD)) return 'field';
+  if (role === 'switch' || role === 'checkbox') return 'switch';
+  const inner = el.querySelectorAll('button, a[href], input, select, [role=button], [role=tab]').length;
+  if (el.closest('label') || (inner > 1 && !role && tag !== 'BUTTON')) return '';   // (a switch is its own input; a row of buttons is no button)
+  if (role === 'tab' || (tag === 'BUTTON' && /(?:^|[\s-])tab(?:-btn)?(?:\s|$)/.test(el.className))) return 'tab';
+  if (tag === 'BUTTON' || tag === 'SUMMARY' || (tag === 'INPUT' && /^(button|submit)$/.test(el.type)) || (tag === 'A' && el.href) || /^(button|menuitem|option|link|radio)$/.test(role) || typeof el.onclick === 'function' || el.getAttribute('tabindex') === '0') return 'button';
+  return getComputedStyle(el).cursor === 'pointer' && el.parentElement && getComputedStyle(el.parentElement).cursor !== 'pointer' && el.tagName !== 'LABEL' ? 'button' : '';
+}
+// Everything that can be pressed or filled in right now: nothing that lies behind a window, but also what is further down on the page
+function hdControls(most = 130) {
+  const win = $('helldive-win'), was = win && win.style.pointerEvents, found = [], scrollers = new Map();
+  if (win) win.style.pointerEvents = 'none';   // (its own window is no obstacle)
+  const at = (x, y) => document.elementFromPoint(Math.max(1, Math.min(innerWidth - 2, x)), Math.max(1, Math.min(innerHeight - 2, y)));
+  const reach = el => {   // 1: on the screen, 2: further down or up, 0: something lies over it
+    const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return 0;
+    for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
+      if (!scrollers.has(up)) { const c = getComputedStyle(up); scrollers.set(up, /auto|scroll/.test(c.overflowY + c.overflowX) && (up.scrollHeight > up.clientHeight + 4 || up.scrollWidth > up.clientWidth + 4)); }
+      if (!scrollers.get(up)) continue;
+      const b = up.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) continue;
+      const mid = at((Math.max(0, b.left) + Math.min(innerWidth, b.right)) / 2, (Math.max(0, b.top) + Math.min(innerHeight, b.bottom)) / 2);
+      return mid && (up.contains(mid) || mid.contains(up)) ? 2 : 0;
+    }
+    if (r.right < 1 || r.bottom < 1 || r.left > innerWidth || r.top > innerHeight) return 0;
+    return [[.5, .5], [.2, .5], [.8, .5]].some(([x, y]) => { const e = at(r.left + r.width * x, r.top + r.height * y); return e && (e === el || el.contains(e)); }) ? 1 : 0;
+  };
+  let left = 15000;
+  const walk = el => {
+    for (const c of el.children) {
+      if (--left < 0) return;
+      if (c.matches(HD_PRIVATE)) continue;
+      const box = c.tagName === 'INPUT' && /^(checkbox|radio)$/.test(c.type);
+      if (!box && !hdShown(c)) continue;
+      const kind = hdKind(c);
+      if (kind) {
+        const body = box ? c.closest('label') || c : c, r = hdShown(body) ? reach(body) : 0;
+        if (r) found.push({ el: c, body, kind, far: r === 2 });
+        if (kind !== 'button' || !c.querySelector('button, a[href], input, select, [role=button]')) continue;   // (a card with a button of its own in it)
+      }
+      walk(c);
+    }
+  };
+  try { walk(document.body); } finally { if (win) win.style.pointerEvents = was || ''; }
+  const nav = x => (x.el.closest('#main-col, .modal-overlay, #settings-modal') || !x.el.closest('#app') ? 0 : 1);   // (the bars at the side come last)
+  const list = found.sort((a, b) => nav(a) - nav(b) || a.far - b.far), count = new Map(), out = [];
+  for (const x of list) {
+    x.name = hdName(x.el, x.kind); if (!x.name || (x.kind === 'button' && !/[a-z0-9]/i.test(x.name))) continue;
+    x.key = hdKey(x.name);
+    if (out.some(o => o.key === x.key && o.kind === x.kind && (o.el.contains(x.el) || x.el.contains(o.el)))) continue;
+    count.set(x.key, (count.get(x.key) || 0) + 1); out.push(x);
+    if (out.length >= most) break;
+  }
+  out.forEach((x, i) => {
+    x.n = i + 1;
+    if (count.get(x.key) > 1 || /^[\d.,$%\sKMBT]+$/.test(x.name)) x.of = hdOf(x.el, x.name);   // (a price: of what)
+    if (x.kind === 'button') x.more = hdLine(String(x.el.innerText || '').split('\n').map(l => hdLine(l)).filter(l => l && !x.name.includes(l)).join(' '), 50);
+    const c = x.el.classList, a = k => x.el.getAttribute(k);
+    x.on = x.kind === 'switch' ? (x.el.tagName === 'INPUT' ? x.el.checked : a('aria-checked') === 'true') : a('aria-selected') === 'true' || a('aria-pressed') === 'true' || ((x.kind === 'tab' || c.contains('nav-item') || c.contains('home-nav-item')) && (c.contains('on') || c.contains('active')));
+    x.dead = !!x.el.disabled || a('aria-disabled') === 'true';
+    if (x.kind === 'list') { const o = x.el.options[x.el.selectedIndex]; x.now = hdLine(o && o.text, 30); x.picks = [...x.el.options].map(o2 => hdLine(o2.text, 30)); }
+    if (x.kind === 'slider') x.now = `${x.el.value} (${x.el.min || 0} to ${x.el.max || 100})`;
+  });
+  return out;
+}
+const HD_3D = { ocrng: 'Overcontrol RNG', slapfall: 'Slapfall', unusual: 'Unusual Events', mainhall: 'Main Hall' };
+const hd3dGame = () => { const id = Object.keys(HD_3D).find(k => document.getElementById(k)); return id ? HD_3D[id] : document.getElementById('monthly') ? 'a limited game' : ''; };
+const hdSmallGame = () => (gameWin && !gameWin.hidden && currentGameId ? (GAME_TILES.find(g => g.id === currentGameId) || {}).title || '' : '');
+// The window that lies on top: its title, or ''
+function hdWindow() {
+  const open = [...document.querySelectorAll('.modal-overlay:not(.hidden), #settings-modal:not(.hidden), #sapphire-ai-modal:not(.hidden)')].filter(m => hdShown(m) && !m.classList.contains('sheet-closing'));
+  if (open.length < 2) return open[0] || null;
+  for (const e of document.elementsFromPoint(innerWidth / 2, innerHeight / 2)) { const m = open.find(x => x.contains(e)); if (m) return m; }   // (in the order they lie on each other)
+  return open.pop();
+}
+function hdWindowName(w) {
+  if (!w) return '';
+  if (w.id === 'settings-modal') { const on = document.querySelector('#settings-nav .nav-item.active'); return 'Settings' + (on ? ', page ' + hdLine(on.textContent).replace(/\d+$/, '') : ''); }
+  if (w.id === 'sapphire-ai-modal') return 'SapphireAI';
+  if (w.id === 'profile-modal') return 'a profile';
+  const h = [...w.querySelectorAll('h1, h2, h3, .modal-title')].find(hdShown); return hdLine(h && h.innerText) || 'a window';
+}
+const HD_VIEWS = { friends: 'Friends', quests: 'Games', shop: 'Shop', pass: 'Seasonal Pass', bank: 'Bank', casino: 'Casino', jobs: 'Jobs' };
+function hdWhere() {
+  const out = [], game = hd3dGame(), small = hdSmallGame(), w = hdWindow();
+  if (game) out.push(`The 3D game ${game} is open`); else if (small) out.push(`The game ${small} is open`);
+  const v = currentView, ch = v === 'channel' && currentChannelObj();
+  out.push('Page: ' + (v === 'channel' ? `the channel ${hdLine(ch && channelLabel(ch), 40)} in the server ${hdLine(currentServerData && currentServerData.name, 40)}${currentThreadId ? ', in a thread' : ''}` : v === 'dm' ? 'a DM' : v === 'groupdm' ? 'a group chat'
+    : v === 'customize' ? `Customize, half ${czHalf === 'profile' ? 'Profile' : 'Avatar'}` : HD_VIEWS[v] || 'the start page'));
+  if (w) out.push(`Window on top: ${hdWindowName(w)}`);
+  out.push('Their time: ' + new Date().toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+  return out.join('. ');
+}
+// The text that is on the screen in a page or window, without what can be pressed (that has its own list)
+function hdText(main, most = 1800) {
+  const out = [], seen = new Set(), walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT); let size = 0, last = null;
+  for (let i = 0, n = walk.nextNode(); n && i < 6000 && size < most; i++, n = walk.nextNode()) {
+    const t = hdLine(n.nodeValue, 200), el = n.parentElement;
+    if (!t || !el || el.closest(HD_PRIVATE) || el.closest('.admin-block, .admin-pane, button, [role=button], [role=tab], select, textarea, h1, h2, h3, #settings-nav') || !hdShown(el)) continue;
+    const r = el.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight || r.width < 2) continue;
+    const row = el.closest('tr, li, p, label, [class*="row"], [class*="card"], [class*="stat"]') || el.parentElement;
+    if (row === last && out.length) { out[out.length - 1] += ' ' + t; size += t.length + 1; continue; }
+    if (seen.has(t) || (/^\d{1,3}$/.test(t) && /^\d{1,3}$/.test(out[out.length - 1]))) continue;   // (not a whole row of numbers)
+    seen.add(t); out.push(t); last = row; size += t.length + 1;
+  }
+  return out.join('\n').slice(0, most);
+}
+function hdScreen() {
+  const controls = hdControls(), lines = [hdWhere()];
+  let chars = 0;
+  const main = hdWindow() || (currentView === 'channel' || currentView === 'dm' || currentView === 'groupdm' || hd3dGame() ? null : $('main-col'));
+  const heads = main ? [...main.querySelectorAll('h1, h2, h3')].filter(h => hdShown(h) && !h.closest(HD_PRIVATE)).map(h => hdLine(h.innerText)).filter(Boolean).slice(0, 8) : [];
+  if (heads.length) lines.push('Headings: ' + [...new Set(heads)].join(', '));
+  const text = main ? hdText(main) : ''; if (text) lines.push('Text on the screen:', text);
+  lines.push('What can be pressed or filled in:');
+  for (const x of controls) {
+    const line = `${x.n} ${x.kind} ${x.name}${x.of ? ` [${x.of}]` : ''}${x.more ? ` (${x.more})` : ''}${x.kind === 'switch' ? (x.on ? ', on' : ', off') : x.on ? ', open now' : ''}${x.now ? ', now ' + x.now : ''}${x.kind === 'list' ? ` (${x.picks.filter(Boolean).slice(0, 12).join(', ')})` : ''}${x.dead ? ', not possible now' : ''}${x.far ? ', further down' : ''}`;
+    if ((chars += line.length + 1) > 7000) break;
+    lines.push(line);
+  }
+  return { controls, text: lines.join('\n') };
+}
+// ============================================================
+// HELLDIVE (Clanker +): the command window. Plain commands work at once, without an AI and without credits (helldivePlain). Everything
+// else goes to Sapphire with what is on the page (hdScreen). Her answer is a list of actions, which happen here (HD_ACTIONS), and she looks
+// at the page again until the command is done. Only what somebody types is a command: names on the page and messages in a chat were written by
+// others. So what costs something, takes something away or goes out to somebody has to stand in the command itself (hdRisk, hdMaySend).
+// Otherwise HELLDIVE asks first.
+// ============================================================
 let helldiveHistory = [];
-let helldiveBusy = false;
+let helldiveBusy = false, hdRun = null;   // (hdRun: the command it works on)
+const HD_STEPS = 8, HD_MESSAGES = 10;     // (how often it looks at the page for one command, and how many messages one command may send)
 const HD_ICONS = {
   ok: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  send: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M3.4 20.3 21 12.6a.65.65 0 0 0 0-1.2L3.4 3.7a.6.6 0 0 0-.84.7L4.7 10.7 13.5 12l-8.8 1.3-2.14 6.3a.6.6 0 0 0 .84.7z"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>',
 };
-const HD_TRIES = ['Open the Shop', 'Summarize this chat', 'Turn on Do Not Disturb', 'Open Slapfall'];
+const HD_TRIES = ['Open Stocks', 'How do I get a job?', 'Summarize this chat', 'Turn on Do Not Disturb'];
 function renderHelldiveMsgs() {
   const box = $('helldive-msgs');
   if (!box) return;
@@ -19958,37 +20138,60 @@ function renderHelldiveMsgs() {
     return;
   }
   box.innerHTML = helldiveHistory.map((m, i) => {
-    if (m.role === 'user') return `<div class="hd-msg is-user">${esc(m.text)}</div>`;
-    const quote = m.quote ? `<div class="hd-ask-text">${esc(m.quote)}</div>` : '';
-    const ask = m.answer ? `<div class="hd-ask-row"><button type="button" class="btn-accent-inline slim" data-hd-ask="${i}" data-yes="1">${esc(m.yes)}</button><button type="button" class="btn-secondary slim" data-hd-ask="${i}">Cancel</button></div>` : '';
-    const did = (m.done || []).map(d => `<div class="hd-did">${HD_ICONS.ok}<span>${esc(d)}</span></div>`).join('');
+    const come = m.seen == null ? ' is-new' : '', had = m.seen || 0; m.seen = (m.done || []).length;   // (only what is new moves in)
+    if (m.role === 'user') return `<div class="hd-msg is-user${come}">${esc(m.text)}</div>`;
+    const did = (m.done || []).map((d, k) => `<div class="hd-did${k >= had ? ' is-new' : ''}">${HD_ICONS.ok}<span>${esc(d)}</span></div>`).join('');
+    const ask = m.answer ? `<div class="hd-text">${esc(m.ask)}</div>${m.quote ? `<div class="hd-ask-text">${esc(m.quote)}</div>` : ''}<div class="hd-ask-row"><button type="button" class="btn-accent-inline slim" data-hd-ask="${i}" data-yes="1">${esc(m.yes)}</button><button type="button" class="btn-secondary slim" data-hd-ask="${i}">Cancel</button></div>` : '';
+    const text = m.text && !m.answer ? `<div class="hd-text">${esc(m.text)}</div>` : '';
+    const wait = m.wait && !m.answer ? '<span class="sai-dots" role="status" aria-label="Working"><span></span><span></span><span></span></span>' : '';
     const again = m.again ? `<div class="hd-ask-row"><button type="button" class="btn-secondary slim" data-hd-again="${i}">Try Again</button></div>` : '';
-    const body = m.wait ? '<span class="sai-dots" role="status" aria-label="Working"><span></span><span></span><span></span></span>' : m.text ? `<div class="hd-text">${esc(m.text)}</div>` : '';
-    return `<div class="hd-msg is-bot${m.again ? ' is-error' : ''}">${body}${did}${quote}${ask}${again}${m.meta ? `<div class="hd-msg-meta">${esc(m.meta)}</div>` : ''}</div>`;
+    return `<div class="hd-msg is-bot${come}${m.again ? ' is-error' : ''}">${did}${text}${ask}${wait}${again}${m.meta ? `<div class="hd-msg-meta">${esc(m.meta)}</div>` : ''}</div>`;
   }).join('');
   box.querySelectorAll('[data-hd-ask]').forEach(b => { const m = helldiveHistory[+b.dataset.hdAsk]; b.onclick = () => m && m.answer && m.answer(!!b.dataset.yes); });
   box.querySelectorAll('[data-hd-again]').forEach(b => { const m = helldiveHistory[+b.dataset.hdAgain]; b.onclick = () => { if (!m || !m.again || helldiveBusy) return; const cmd = m.again; m.again = ''; sendHelldivePrompt(cmd); }; });
   box.scrollTop = box.scrollHeight;
 }
-// HELLDIVE reads the open chat, so a message in it could try to give it orders. What it sends or changes for you is
-// shown first, word for word, and happens only when you press the button.
-function helldiveAsk(text, quote, yes) {
+// While it works, the send button stops it
+function hdSyncSend() {
+  const b = $('helldive-send');
+  if (!b || b.classList.contains('is-stop') === helldiveBusy) return;
+  b.classList.toggle('is-stop', helldiveBusy);
+  b.setAttribute('aria-label', helldiveBusy ? 'Stop' : 'Send');
+  b.innerHTML = helldiveBusy ? HD_ICONS.stop : HD_ICONS.send;
+}
+// A question inside the answer it is working on
+function hdAsk(run, text, quote, yes) {
+  if (run.stop) return Promise.resolve(false);
   return new Promise(resolve => {
-    const m = { role: 'bot', text, quote, yes };
-    m.answer = ok => { m.answer = null; m.meta = ok ? '' : 'Canceled'; renderHelldiveMsgs(); resolve(ok); };
-    helldiveHistory.push(m);
+    const m = run.bot;
+    Object.assign(m, { ask: text, quote: quote || '', yes });
+    m.answer = ok => { m.answer = null; m.ask = m.quote = ''; if (!ok) run.no = true; renderHelldiveMsgs(); resolve(ok && !run.stop); };
     $('helldive-win').classList.remove('hidden');
     renderHelldiveMsgs();
   });
 }
-function helldiveCancelAsks() { helldiveHistory.forEach(m => { if (m.answer) m.answer(false); }); }
+function hdStop(text) {
+  const run = hdRun;
+  if (!run || run.stop) return;
+  run.stop = true;
+  if (run.bot.answer) run.bot.answer(false);
+  run.bot.text = text || (run.bot.done.length ? '' : 'Stopped.');
+  hdDone(run);
+}
+function hdDone(run) {
+  if (hdRun !== run) return;
+  hdRun = null; helldiveBusy = false; run.bot.wait = false;
+  if (!run.bot.text && !run.bot.done.length) run.bot.text = run.no ? 'Canceled.' : 'Done.';
+  hdSyncSend(); renderHelldiveMsgs();
+}
 function helldiveReset() {
-  helldiveCancelAsks();
+  const run = hdRun;
+  hdRun = null;
+  if (run) { run.stop = true; if (run.bot.answer) run.bot.answer(false); }
   helldiveHistory = []; helldiveBusy = false;
   if ($('helldive-win')) $('helldive-win').classList.add('hidden');
-  if ($('helldive-send')) $('helldive-send').disabled = false;
   if ($('helldive-input')) $('helldive-input').value = '';
-  renderHelldiveMsgs();
+  hdSyncSend(); renderHelldiveMsgs();
 }
 function openHelldiveWindow(initialCmd) {
   if (!isPluginEnabled('clankerplus')) { toast('Turn on Clanker + under Settings > App > Plugins first.', 'error'); return; }
@@ -20008,33 +20211,115 @@ function openHelldiveWindow(initialCmd) {
     }
   }
 }
-// Something HELLDIVE can open by its name: a page of Frixion, a page of the settings, a game, a server or a chat. { label, go } or null
+
+// ---------- names ----------
 const hdKey = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-function helldiveFind(name) {
-  const said = String(name || '').trim().replace(/^(?:up\s+)?(?:the|my|a)\s+/i, ''), key = hdKey(said), bare = hdKey(said.replace(/\s+(?:page|tab|menu|window|screen|game|server|chat|app)$/i, ''));
-  if (!key) return null;
-  const pane = id => () => { openSettings(); const nav = document.querySelector(`#settings-nav .nav-item[data-pane="${id}"]`); if (nav) nav.click(); };
+const hdSay = s => String(s == null ? '' : s).trim();
+// The one of a list that is meant: the same name, or the only one that starts with it (or has it in it)
+function hdOne(list, name, label = x => x.label) {
+  const k = hdKey(name); if (!k) return null;
+  const same = list.find(x => hdKey(label(x)) === k); if (same || k.length < 3) return same || null;
+  for (const fits of [n => n.startsWith(k), n => n.includes(k)]) { const l = list.filter(x => fits(hdKey(label(x)))); if (l.length === 1) return l[0]; if (l.length) return null; }
+  return null;
+}
+// Waits for something on the page: what find() gives, or null after a while
+function hdWait(find, ms = 6000) {
+  return new Promise(done => {
+    const until = Date.now() + ms, look = () => { let x = null; try { x = find(); } catch (e) {} if (x || Date.now() > until) done(x || null); else setTimeout(look, 60); };
+    look();
+  });
+}
+// A tab of a page: opens the page, waits for it, then presses the tab
+const hdTab = (go, css, name) => async () => {
+  go();
+  const el = await hdWait(() => [...document.querySelectorAll(css)].find(x => hdShown(x) && (!name || hdKey(x.textContent).startsWith(hdKey(name)))));
+  if (el) el.click();
+  return !!el;
+};
+const HD_GAME_NAMES = {   // (what people call the games)
+  ocrng: 'ocrng overcontrol rng overcontrolrng', slapfall: 'slapbattles slapbattle slapgame slap', unusual: 'regretevator regretavator elevator unusual unusualevent', hall: 'hall mall grandhall shoppinghall themainhall',
+  growgarden: 'gag garden growagarden', cookie: 'cookies cookieclicker', geodash: 'geometrydash liquiddash dash geodash', merge: '2048 bloxmerge merge', typing: 'typing typingrace typeracer typingtest', aim: 'aim aimtrainer', dailyword: 'wordle dailyword',
+  blockblast: 'blockblast blocks tetris', connect4: 'connectfour connect4 fourinarow', memory: 'memory memorygame', sweeper: 'minesweeper', brick: 'brickbreaker breakout', simon: 'simonsays simon colorsimon', maze: 'maze mousemaze', chess: 'chess', xtramath: 'math xtramath',
+  freeze: '99nights 99nightsintheforest 99n longfreeze thelongfreeze',
+};
+const HD_CASINO = [['crash', 'Crash'], ['mines', 'Mines'], ['towers', 'Towers'], ['cross', 'Crossing'], ['hilo', 'Hi-Lo'], ['blackjack', 'Blackjack'], ['roulette', 'Roulette'], ['dice', 'Dice'], ['limbo', 'Limbo'], ['coinflip', 'Coinflip'], ['rps', 'Rock Paper Scissors'], ['upgrader', 'Upgrader'], ['plinko', 'Plinko'], ['slots', 'Slots'], ['keno', 'Keno'], ['cases', 'Cases'], ['mega', 'Mega Ticket']];
+// Every place HELLDIVE can open by its name: pages and their tabs, the settings, the Casino's games. [label, words, go]
+function hdPlaces() {
   const quick = (t, id) => () => qoGo({ t, id });
-  const pages = [
-    ['Shop', 'shop store', quick('shop')], ['Shop Favorites', 'favorites shopfavorites', quick('shopfav')], ['Friends', 'friends friendslist', quick('friends')], ['Games', 'games minigames', quick('games')],
-    ['Customize', 'customize', quick('customize')], ['Avatar', 'avatar', () => goHomePage('customize', { half: 'avatar' })], ['Inventory', 'inventory', quick('inventory')], ['Casino', 'casino', quick('casino')],
-    ['Bank', 'bank frixionbank', quick('bank')], ['Jobs', 'jobs work stocks education business', quick('jobs')], ['Codes', 'codes', quick('codes')], ['Seasonal Pass', 'pass seasonalpass battlepass', quick('pass')], ['Settings', 'settings usersettings', quick('settings')],
-    ['Applications', 'applications', quick('applications')], ['SapphireAI', 'sapphireai sapphire', quick('sapphireai')], ['Update Log', 'updatelog updates updatelogs', quick('updatelog')], ['Batches', 'batches', quick('batches')],
-    ['Plugins', 'plugins', pane('pane-plugins')], ['Scheduled Messages', 'scheduled scheduledmessages', pane('pane-scheduled')],
+  const pane = id => () => { if ($('settings-modal').classList.contains('hidden')) openSettings(); const nav = document.querySelector(`#settings-nav .nav-item[data-pane="${id}"]`); if (nav) nav.click(); };
+  const shop = quick('shop'), shopTab = key => async () => { shop(); const el = await hdWait(() => currentView === 'shop' && document.querySelector(`[data-shop-tab="${key}"]`)); if (el) switchShopTab(key, el); return !!el; }, section = key => async () => { shop(); const el = await hdWait(() => document.querySelector(`#shop-section-bar [data-shop-section="${key}"]`)); if (el) el.click(); };
+  const on = (page, css, go, list) => list.map(([label, words]) => [label, `${hdKey(label)} ${words || ''} ${page.toLowerCase()}${hdKey(label)} ${hdKey(label)}${page.toLowerCase()}`, hdTab(go, css, label)]);
+  const list = [
+    ['Shop', 'shop store', shop], ['Shop Favorites', 'favorites shopfavorites favourites', quick('shopfav')], ['Friends', 'friends friendslist friendlist', quick('friends')], ['Games', 'games minigames game', quick('games')],
+    ['Customize', 'customize profilecustomize customizeprofile', quick('customize')], ['Avatar', 'avatar myavatar avatareditor', () => goHomePage('customize', { half: 'avatar' })], ['Inventory', 'inventory myitems myinventory', quick('inventory')], ['Casino', 'casino gambling', quick('casino')],
+    ['Bank', 'bank frixionbank', quick('bank')], ['Jobs', 'jobs job', quick('jobs')], ['Codes', 'codes redeemcodes', quick('codes')], ['Seasonal Pass', 'pass seasonalpass battlepass seasonpass', quick('pass')], ['Settings', 'settings usersettings options', quick('settings')],
+    ['Applications', 'applications github', quick('applications')], ['SapphireAI', 'sapphireai sapphire', quick('sapphireai')], ['Update Log', 'updatelog updates updatelogs changelog whatsnew', quick('updatelog')], ['Batches', 'batches', quick('batches')],
+    ['Inbox', 'inbox notifications mynotifications', () => { const b = $('tb-inbox-btn'); if (b && hdShown(b)) b.click(); else pane('pane-notifications')(); }],
+    ...on('Jobs', '.jb-tabs [role=tab]', quick('jobs'), [['Stocks', 'stock stockmarket thestockmarket frixion500 invest investing'], ['Education', 'school courses course classes lessons study'], ['Find a Job', 'findjob findjobs findajob jobsearch getajob newjob'], ['Long-Term', 'longtermplans plans longtermplan'], ['Business', 'businesses mybusiness company'], ['Work', 'myjob shift startworking']]),
+    ...on('Bank', '.bank-tab', quick('bank'), [['My Cards', 'cards mycards bankcards'], ['Create Card', 'createacard newcard makeacard'], ['Payment Methods', 'paymentmethods'], ['GubbyCoin', 'gubby gubbycoins gubbys'], ['Security', 'cardsecurity']]),
+    ...on('Friends', '.friends-tab', quick('friends'), [['All', 'allfriends'], ['Pending', 'pendingfriends friendrequests requests pendingrequests'], ['Blocked', 'blockedpeople blockedusers blocks'], ['Add Friend', 'addfriend addafriend addfriends']]).filter(p => p[0] !== 'All'),
+    ...[...document.querySelectorAll('.shop-tab[data-shop-tab], .shop-browse-opt[data-shop-tab]')].filter(x => !x.classList.contains('hidden') && x.dataset.shopTab !== 'avatar').map(x => { const l = hdLine((x.firstChild && x.firstChild.textContent) || x.textContent, 40), k = hdKey(l); return [l, `${k} shop${k} ${k}shop ${k.replace(/s$/, '')}${x.dataset.shopTab === 'holiday' ? ' event eventtab shopevent theevent' : ''}`, shopTab(x.dataset.shopTab)]; }),
+    ['Original Shop', 'originalshop', section('classic')], ['Shop Rush', 'shoprush greatshoprush rush', section('rush')],
+    ...HD_CASINO.map(([id, name]) => [name, `${hdKey(name)} casino${hdKey(name)} ${hdKey(name)}casino${id === 'mega' ? ' lottery ticket' : ''}`, hdTab(quick('casino'), `[data-cz-game="${id}"]`)]),
     ...(isPluginEnabled('terminal') && typeof window.openFullscreenTerminal === 'function' ? [['Terminal', 'terminal', () => window.openFullscreenTerminal()]] : []),
     ...(isAdmin || isOwner ? [[isOwner ? ownerPanelName() : 'Admin Panel', 'panel staffpanel ownerpanel coownerpanel adminpanel', quick('panel')]] : []),
-    ...(realOwner() ? [['Announcements', 'announcements', pane('pane-announcements')]] : []),
     ...(window.hackDiscoveredBlackMarket ? [['Black Market', 'blackmarket', quick('blackmarket')]] : []),
   ];
-  const hit = pages.find(p => p[1].split(' ').some(k => k === key || k === bare));
-  if (hit) return { label: hit[0], go: hit[2] };
-  for (const [t, say] of [['game', l => l], ['server', l => l], ['dm', l => `DM with ${l}`], ['gdm', l => l]]) {
-    const all = qoTargets(t).map(o => ({ ...o, k: hdKey(o.label) })).filter(o => o.k);
-    const starts = bare.length > 2 ? all.filter(o => o.k.startsWith(bare)) : [];
-    const o = all.find(x => x.k === key || x.k === bare) || (starts.length === 1 ? starts[0] : null);
-    if (o) return { label: say(o.label), go: quick(t, o.id) };
+  for (const nav of document.querySelectorAll('#settings-nav .nav-item[data-pane]')) {   // (every page of the settings this person has)
+    const l = hdLine(nav.textContent, 40), k = hdKey(l);
+    if (nav.classList.contains('hidden') || !k) continue;
+    const go = pane(nav.dataset.pane), page = [`${l}${/settings$/i.test(l) ? '' : ' settings'}`, `${k} ${k}settings ${k.replace(/s$/, '')}settings settings${k}${k === 'accessibility' ? ' reducemotion' : k === 'subscriptions' ? ' subscription premium plans mysubscription' : k === 'scheduledmessages' ? ' scheduled' : ''}`, go];
+    if (k === 'games' || k === 'casino' || k === 'inventory') page[1] = `${k}settings settings${k}`;
+    list.push(page);
+  }
+  return list;
+}
+// Something HELLDIVE can open by its name: { label, go } or null. "server", "channel", "DM", "group" and "game" in it say which kind is meant.
+function helldiveFind(name) {
+  const quoted = /["“]([^"”]+)["”]/.exec(String(name || ''));
+  const said = (String(name || '').trim().replace(/^(?:up\s+)?(?:(?:the|my|a|an|frixion's)\s+)+/i, ''));
+  const key = hdKey(said); if (!key) return null;
+  const kind = /\bservers?\b/i.test(said) ? 'server' : /\bchannels?\b|^#/i.test(said) ? 'channel' : /\b(?:dms?|direct messages?)\b/i.test(said) ? 'dm' : /\bgroup(?:\s+(?:chat|dm))?\b/i.test(said) ? 'gdm' : /\bgame\b/i.test(said) ? 'game' : '';
+  const bareText = (quoted ? quoted[1] : said).replace(/^(?:server|channel|group|game|page|tab)\s+|^#\s*/i, '').replace(/\s+(?:page|tab|menu|window|screen|games?|servers?|channels?|chat|app|section|group(?:\s+(?:chat|dm))?|settings page)$/i, '');
+  const bare = hdKey(bareText) || key, quick = (t, id) => () => qoGo({ t, id });
+  const games = qoTargets('game'), game = () => {
+    const nick = Object.keys(HD_GAME_NAMES).find(id => HD_GAME_NAMES[id].split(' ').some(k => k === bare || k === key));
+    return games.find(g => hdKey(g.label) === key || hdKey(g.label) === bare) || (nick && games.find(g => g.id === nick || g.id === 'mg_' + nick)) || null;
+  };
+  const list = { server: () => qoTargets('server'), dm: () => qoTargets('dm'), gdm: () => qoTargets('gdm') };
+  if (!kind || kind === 'game') {
+    const places = hdPlaces(), hit = ks => places.find(p => p[1].split(' ').some(k => k && ks.includes(k)));
+    const mg = game(); if (kind === 'game' && mg) return { label: mg.label, go: quick('game', mg.id), game: true };
+    const p = hit([key]) || hit([bare]); if (p) return { label: p[0], go: p[2] };
+    const g = mg || hdOne(games, bareText); if (g) return { label: g.label, go: quick('game', g.id), game: true };
+  }
+  if (kind === 'channel') { const c = hdChannel(said); return c && { label: `${channelLabel(c.ch)} in ${c.server.name}`, go: () => hdGoChannel(c) }; }
+  const show = { server: l => l, dm: l => `your DM with ${l}`, gdm: l => l };
+  const kinds = kind && kind !== 'game' ? [kind] : ['server', 'dm', 'gdm'];
+  for (const exact of [true, false]) for (const t of kinds) {
+    const all = list[t](), o = exact ? all.find(x => hdKey(x.label) === key || hdKey(x.label) === bare) : hdOne(all, bareText);
+    if (o) return { label: show[t](o.label), go: quick(t, o.id) };
+  }
+  if (!kind) { const c = hdChannel(said); if (c) return { label: `${channelLabel(c.ch)} in ${c.server.name}`, go: () => hdGoChannel(c) }; }
+  return null;
+}
+// A channel: "general", "#general" or "general in Frixion". The server that is open counts first. { server, ch } or null
+function hdChannel(name) {
+  const m = /^(.+?)\s+(?:in|on|of)\s+(?:the\s+)?(.+?)(?:\s+server)?$/i.exec(name), what = (m ? m[1] : name).replace(/^#|\b(?:the|channel)\b/gi, ' ').trim();
+  const servers = window.__myServers || [], pick = m ? [hdOne(servers, m[2], s => s.name)].filter(Boolean) : [...servers].sort((a, b) => (b.id === currentServerId) - (a.id === currentServerId));
+  for (const server of pick) {
+    const all = (server.id === currentServerId && lastChannelsList.length ? lastChannelsList : Object.values(serverChannels[server.id] || {})).filter(c => c && c.name && canViewChannel(c, server, myUid));
+    const ch = m || server.id === currentServerId ? hdOne(all, what, c => c.name) : all.find(c => hdKey(c.name) === hdKey(what));
+    if (ch) return { server, ch };
   }
   return null;
+}
+async function hdGoChannel({ server, ch }) {
+  if (hd3dGame()) close3dGames(); if (hdSmallGame()) closeGame();
+  closeModal('settings-modal');
+  if (currentServerId !== server.id || currentView !== 'channel') await selectServer(server);
+  const c = await hdWait(() => currentServerId === server.id && lastChannelsList.find(x => x.id === ch.id), 4000);
+  if (c && currentChannelId !== c.id) await selectChannel(c);
 }
 // Whose DM is meant: by the username or the shown name, however it's written ("Random person" is Random_person). null when it isn't clear
 function helldiveWho(name) {
@@ -20045,28 +20330,554 @@ function helldiveWho(name) {
   const starts = key.length > 2 ? known.filter(n => names(n).some(k => k.startsWith(key))) : [];
   return starts.length === 1 ? starts[0] : null;
 }
-// Plain commands need no AI: they work at once and cost no credits. The actions to do, or null when Sapphire has to think.
+
+// ---------- what a command allows ----------
+// The words that count as the command: what was typed, and the command before it when this one only goes on with it ("yes", "do it again")
+function hdWords(prompt) {
+  const before = [...helldiveHistory].reverse().find(m => m.role === 'user');
+  return before && /^(?:yes|yeah|yep|ok|okay|sure|do it|do that|again|go on|continue|now|and|also|then|send it|try again|same|no,?)\b/i.test(prompt) && prompt.split(/\s+/).length < 9 ? `${before.text} ${prompt}` : prompt;
+}
+// Does this word stand where a name stands: "to bob", "dm bob", "@bob"
+const hdToWhom = (run, w) => new RegExp(`(?:@|#|\\b(?:to|dm|tell|ask|message|msg|text|with|in|ban|kick|(?:un)?mute|warn|add|remove|(?:un)?block|invite|call|for|from|and)\\s+)${w}\\b`, 'i').test(run.words);
+// Do these words stand in the command? Whole words only, however they are written: "random person" is Random_person, "the" isn't Theo
+function hdSaid(run, name) {
+  const k = hdKey(name); if (!k) return false;
+  const w = run.words.split(/\s+/).map(x => hdKey(x.replace(/['’]s\b/i, ''))).filter(Boolean);
+  if (k.length < 4 && !hdToWhom(run, k)) return false;   // (a short name is also an ordinary word)
+  for (let i = 0; i < w.length; i++) for (let n = 0, t = ''; n < 6 && i + n < w.length; n++) { t += w[i + n]; if (t === k) return true; if (t.length > k.length) break; }
+  return false;
+}
+// Is this name one that stands in the command? A person also by what they are called there.
+const hdNamed = (run, name) => hdSaid(run, name) || hdSaid(run, displayNameOf(profileCache[name] || { username: name })) || run.words.split(/[^\w]+/).some(w => w.length > 2 && helldiveWho(w) === name && hdToWhom(run, w));
+// How much of a button, an item or a question stands in the command, from 0 to 1. Nothing but "Delete" on it is 1.
+const HD_SMALL = /^(?:the|a|an|this|that|your|my|for|from|and|or|of|in|on|to|with|it|now|all|are|you|sure|orbs?|gubbycoin|yes|no|ok|\d.*)$/;
+function hdAbout(run, text, verbs) {
+  const stem = w => w.replace(/(?:es|s)$/, ''), said = new Set((run.words.toLowerCase().match(/[a-z0-9]+/g) || []).map(stem));
+  const list = [...new Set((String(text).toLowerCase().match(/[a-z0-9]+/g) || []).filter(w => !HD_SMALL.test(w) && !(verbs && verbs.test(w))).map(stem))];
+  return list.length ? list.filter(w => said.has(w)).length / list.length : 1;
+}
+const HD_SEND = /\b(?:say|sends?|sent|tell|ask|message|msg|dm|text|write|reply|respond|answer|post|greet|welcome|wish|invite|thank|congrat\w*|announce|apologi[sz]e|ping|remind|wave|schedule|forward|poll|let\b.{1,40}\bknow)\b/i;
+const hdMaySend = (run, t) => HD_SEND.test(run.words) && (t.here ? !hdOthers(run, t.name).length : hdNamed(run, t.name));
+// People whose name stands in the command, other than this one ("wish Bob a happy new year" is not for the chat that is open)
+function hdOthers(run, but) {
+  const said = ' ' + run.words.toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ', says = n => { const k = String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); return k.length > 2 && said.includes(` ${k} `); };
+  return [...new Set([...((myProfile && myProfile.friends) || []), ...(window.__myDMs || []).flatMap(d => d.participants || [])])].filter(n => n && n !== myUid && n !== but && (says(n) || says(displayNameOf(profileCache[n] || { username: n }))));
+}
+// What can't be taken back or costs something, by the words on a button, and the words of a command that ask for it. true: it costs something, so more than half of what it is has to stand in the command
+const HD_RISKS = [
+  [/\b(?:buy|purchase|pay|checkout|order|subscribe|upgrade|renew|unlock|invest|hire|enroll|rent|go to (?:go|plus|pro|ultra|max))\b/i, /\b(?:buy|purchase|get|pay|order|subscribe|upgrade|renew|unlock|invest|hire|enroll|rent|spend)\b/i, true],
+  [/\b(?:sell|cash out|withdraw|deposit|transfer|convert|trade)\b/i, /\b(?:sell|cash out|withdraw|deposit|transfer|convert|trade|move)\b/i, true],
+  [/\b(?:gift|give|donate|lend|loan|borrow)\b/i, /\b(?:gift|give|donate|lend|loan|borrow)\b/i, true],
+  [/\b(?:delete|remove|clear|erase|discard|purge|reset|wipe|destroy|revoke|unlink|disconnect)\b/i, /\b(?:delete|remove|clear|erase|discard|purge|reset|wipe|destroy|get rid|revoke|unlink|disconnect|undo)\b/i],
+  [/\b(?:leave|quit|resign|log ?out|sign ?out)\b/i, /\b(?:leave|quit|resign|log ?out|sign ?out|get out|exit)\b/i],
+  [/\b(?:ban|kick|time ?out|warn|block|terminate|unfriend)\b/i, /\b(?:ban|kick|time ?out|warn|block|terminate|unfriend)\b/i],
+  [/\b(?:send|post|publish|announce|accept|join)\b/i, /\b(?:send|post|say|publish|announce|accept|join|yes)\b/i],
+];
+const HD_OWN = /\b(?:delete (?:my |the |this |your )?(?:account|server)|reset (?:my |the |all |your )?(?:progress|everything|account|save)|erase everything)\b/i;
+const HD_BET = /\b(?:bet|roll|spin|drop|flip|deal|draw|open|buy|upgrade|play|start|hit|stand|double|cash out)\b/i;
+const hdStaff = el => !!el.closest('.admin-block, .admin-pane, #admin-panel-modal') && !el.closest('.admin-groups, .admin-tabs, .modal-header-row, .admin-subtabs');
+// Pressing something: '' it may, 'own' that one is for the person, or the question to ask first
+function hdRisk(run, x) {
+  const sure = x.el.id === 'confirm-modal-confirm-btn', words = `${sure ? $('confirm-modal-title').textContent + ' ' : ''}${x.name}`;
+  if (x.kind === 'tab' || x.kind === 'field' || x.kind === 'list') return '';
+  if (HD_OWN.test(words)) return sure ? 'own' : `Press "${x.name}"?`;
+  const what = `${x.kind === 'switch' ? 'Switch' : 'Press'} "${x.name}"${x.of ? ` (${x.of})` : ''}?`;
+  if (hdStaff(x.el) || (sure && hdWindowUnder() === 'staff')) return sure && run.asked ? '' : what;
+  if (x.kind === 'switch' || x.kind === 'slider') return '';
+  if (currentView === 'casino' && x.el.closest('#casino-view') && !x.el.closest('.cz-tile') && HD_BET.test(words)) return /\b(?:bet|gamble|play|roll|spin|drop|flip|deal|draw|open|hit|stand|double|cash out|start|buy)\b/i.test(run.words) ? '' : what;
+  const hit = HD_RISKS.find(r => r[0].test(words));
+  if (!hit || (sure && run.asked)) return '';
+  if (!hit[1].test(run.words)) return what;
+  const about = x.of || sure ? Math.max(hdAbout(run, `${words} ${x.of || ''}`, hit[0]), x.of ? hdAbout(run, x.of, hit[0]) : 0) : hdAbout(run, words, hit[0]);   // ("delete my message" is no yes to Delete Channel)
+  return hit[2] ? (about > .5 ? '' : what) : about > 0 ? '' : what;
+}
+const hdWindowUnder = () => ($('admin-panel-modal') && !$('admin-panel-modal').classList.contains('hidden')) || [...document.querySelectorAll('.admin-tabs')].some(hdShown) ? 'staff' : '';
+// The open chat goes along when the command is about it. Anything else has to ask for it (read_chat), and then you are asked.
+const HD_CHAT = /\b(?:reply|respond|answer (?:them|him|her|that|this|it)|translate|summari[sz]e|sum up|recap|(?:this|the) (?:chat|conversation|message|messages|dm|group|channel)|last messages?|what (?:did|does|do|are|were|was|is|'s) (?:they|he|she|everyone|everybody|people|we|the last)|(?:they|he|she|everyone|we) (?:said|say|saying|talking|mean|meant|wants?|asked)|who (?:said|wrote|asked)|conversation|roast|caught up|catch (?:me )?up|(?:did i|have i|i) miss(?:ed)?)\b/i;
+const HD_CHAT_THING = /\b(?:this|the) (?:chat|conversation|messages?|dm|group|channel)(?:'s)? (?:sounds?|icon|name|picture|photo|banner|settings?|box|bar|list|colou?r|size|font|notifications?|requests?|button|tab|menu|members?|topic|invite|link|effects?)\b|^(?:please\s+)?(?:change|set|turn|switch|rename|edit|add|create|make|remove|show|hide|enable|disable)\b(?!.*\b(?:summary|recap|translat))/i;   // (about a setting of it, not about what is said there)
+const hdWantsChat = cmd => HD_CHAT.test(cmd) && !HD_CHAT_THING.test(cmd) && !/^(?:please\s+)?(?:open|go to|goto|close|leave|exit|mute|unmute|search|find|pin|unpin|clear|fork|call|mark|scroll|delete)\b/i.test(cmd);
+// The last messages of the chat that is open, without what was deleted
+function hdChat() {
+  if (!['channel', 'dm', 'groupdm'].includes(currentView)) return [];
+  return (Array.isArray(lastRawMessages) ? lastRawMessages.slice(-40) : []).map(m => {
+    const t = !m || m.venionDeleted || m.system || isBlocked(m.uid) ? '' : String(m.text || (m.poll && `Poll: ${m.poll.question}`) || (m.gifUrl && 'a GIF') || (m.sticker && 'a sticker') || ((m.attachments || []).length && 'a file') || '').trim();
+    return t ? { who: m.uid === myUid ? 'Me' : displayNameOf((m.uid && profileCache[m.uid]) || { username: m.username || m.uid || 'User' }), text: t } : null;
+  }).filter(Boolean);
+}
+
+// ---------- plain commands ----------
+// They need no AI: the actions to do, or null when Sapphire has to think
 function helldivePlain(raw) {
-  const t = raw.trim().replace(/[.!?]+$/, '').replace(/^(?:(?:please|pls|can you|could you)\s+)+/i, '').replace(/\s+(?:please|pls|for me)$/i, '').trim();
+  const full = raw.trim(), forMe = /\bfor me[.!]*$/i.test(full);
+  const t = full.replace(/[.!?]+$/, '').replace(/^(?:(?:please|pls|plz|can you|could you|hey|ok)\s+)+/i, '').replace(/\s+(?:please|pls|plz|for me)$/i, '').trim();
   let m;
+  const inGame = hd3dGame() || hdSmallGame();
+  // games
+  if (/^(?:stop playing|stop the bot|stop the game bot)$/i.test(t)) return [{ type: 'stop_playing' }];
+  if ((forMe || /\bby yourself$/i.test(t)) && (m = /^(?:play|start playing)\s+(.{1,40}?)(?:\s+by yourself)?$/i.exec(t))) {
+    if (/^(?:it|this|the game|this game)$/i.test(m[1]) && inGame) return [{ type: 'play_game', name: '' }];
+    const f = helldiveFind(m[1]); if (f && f.game && GAME_TILES.some(g => g.title === f.label)) return [{ type: 'play_game', name: m[1] }];
+    return null;
+  }
+  if (/^(?:(?:go|take me|bring me|get me)\s+)?(?:(?:press|click)\s+)?back to frixion$|^(?:leave|exit|quit|close)\s+(?:the |this )?(?:game|ocrng|overcontrol rng|slapfall|unusual events|main hall)$/i.test(t)) return inGame ? [{ type: 'close', what: 'game' }] : null;
+  if (/^close(?:\s+(?:this|it|that|the window|this window|the menu|the page|settings|the settings|the pop-?up))?$/i.test(t)) return hdWindow() || inGame ? [{ type: 'close' }] : null;
+  if (/^(?:refresh|reload)(?:\s+(?:frixion|the page|this page|the site|it))?$/i.test(t)) return [{ type: 'refresh' }];
+  if ((m = /^scroll\s+(?:to\s+the\s+|all the way\s+)?(up|down|top|bottom)$/i.exec(t))) return [{ type: 'scroll', to: m[1].toLowerCase() }];
+  // a message with its exact words
+  const q = '["“]([\\s\\S]+?)["”]', to = '(?:to|in)\\s+(@?[^"“”]{1,40}|#[\\w-]{1,40})';
+  if ((m = new RegExp(`^(?:say|send|type|write)\\s+${q}\\s+${to}$`, 'i').exec(t))) return [{ type: 'send_message', text: m[1], to: m[2] }];
+  if ((m = new RegExp(`^(?:send|dm|message|tell|msg)\\s+(@?[^"“”]{1,40}?)[\\s:,]+${q}$`, 'i').exec(t)) && !/^(?:me|a|an|the)$/i.test(m[1])) return [{ type: 'send_message', text: m[2], to: m[1] }];
+  if ((m = /^(?:dm|message|msg)\s+(@?[^\s:]{1,40}(?:\s[^\s:]{1,20})?):\s*(.+)$/i.exec(full)) && helldiveWho(m[1])) return [{ type: 'send_message', text: m[2], to: m[1] }];
+  if ((m = new RegExp(`^(?:say|send|type)\\s+${q}$`, 'i').exec(t))) return [{ type: 'send_message', text: m[1] }];
+  const few = s => s.split(/\s+/).length < 5 && !/\b(?:something|anything|that|to|about|an?|the|in|message|joke|compliment|poem|story|gif|orbs?|gift|request|invite|link|picture|sticker|emoji|this|it)\b/i.test(s);
+  if ((m = /^(?:say|send)\s+(.{1,60}?)\s+to\s+(@?\S.{0,38})$/i.exec(t)) && few(m[1]) && (helldiveWho(m[2]) || hdOne(qoTargets('gdm'), m[2]))) return [{ type: 'send_message', text: m[1], to: m[2] }];
+  if ((m = /^say\s+(\S+(?:\s+\S+){0,3})$/i.exec(full)) && few(m[1])) return [{ type: 'send_message', text: m[1] }];
+  // opening things
   const dm = /^(?:dm|message|(?:(?:open|go to|goto|show|show me|take me to|start)\s+)?(?:up\s+)?(?:a |the |my )?(?:dms?|direct messages?|chat|conversation) (?:with|to|of))\s+@?(.{1,40})$/i.exec(t) || /^(?:open|go to|goto|show|show me|take me to)\s+@?(.{1,40}?)(?:'s|s')?\s+(?:dms?|direct messages?)$/i.exec(t);
   if (dm) {
+    if (/^(?:my\s+)?(?:last|latest|newest|most recent)$/i.test(dm[1])) return [{ type: 'open_dm', username: 'latest' }];
     const who = helldiveWho(dm[1]);
     if (who) return [{ type: 'open_dm', username: who }];
     if (/\b(?:with|to|of)\s+\S+$|^(?:dm|message)\s+\S+$/i.test(t) && /^[^\s,]+$/.test(dm[1]) && !/^(?:everyone|all|him|her|them|it)$/i.test(dm[1])) return [{ type: 'open_dm', username: dm[1] }];
   }
   if ((m = /^(?:open|go to|goto|show|show me|take me to|launch|play|start)\s+(.{1,60})$/i.exec(t)) && helldiveFind(m[1])) return [{ type: 'open', name: m[1] }];
+  // switches
   if ((m = /^(?:(?:set|change|switch)\s+(?:the\s+|my\s+)?theme\s+to\s+|(?:use|turn on|switch to|set)\s+(?:the\s+)?)?(dark|light|ash|onyx)(?:\s+(?:mode|theme))?$/i.exec(t))) return [{ type: 'set_theme', theme: m[1].toLowerCase() }];
   if ((m = /^(?:turn\s+|switch\s+|set\s+)?(on|off)?\s*(?:the\s+|my\s+)?(?:do not disturb|dnd)(?:\s+(?:to\s+)?(on|off))?$/i.exec(t)) && (m[1] || m[2])) return [{ type: 'set_dnd', on: (m[1] || m[2]).toLowerCase() === 'on' }];
   if (/^(?:enable|disable) (?:do not disturb|dnd)$/i.test(t)) return [{ type: 'set_dnd', on: /^enable/i.test(t) }];
   if ((m = /^(?:turn|switch)\s+(on|off)\s+(.+)$/i.exec(t)) || (m = /^(enable|disable)\s+(.+)$/i.exec(t))) {
-    const p = FRIXION_PLUGINS.find(x => hdKey(x.name) === hdKey(m[2].replace(/^the\s+|\s+plugin$/gi, '')));
-    if (p) return [{ type: 'toggle_plugin', plugin: p.id, on: /^(on|enable)$/i.test(m[1]) }];
+    const on = /^(on|enable)$/i.test(m[1]), what = m[2].replace(/^(?:the|my)\s+|\s+plugin$/gi, '');
+    const p = FRIXION_PLUGINS.find(x => hdKey(x.name) === hdKey(what)); if (p) return [{ type: 'toggle_plugin', plugin: p.id, on }];
+    const here = hdControls(300).filter(x => x.kind === 'switch' && x.key === hdKey(what)); if (here.length === 1) return [{ type: 'set', name: here[0].name, on }];
   }
+  if (/^(?:mute|unmute) (?:this|the) (?:chat|dm|group|channel|conversation)$/i.test(t)) return [{ type: 'mute_chat', on: /^mute/i.test(t) }];
+  if (/^(?:hang up|end (?:the |this )?call|leave (?:the |this )?call)$/i.test(t)) return [{ type: 'call', do: 'hang_up' }];
+  if ((m = /^(pause|resume|skip|next|previous|stop)(?:\s+(?:the\s+|this\s+)?(?:music|song|track))$/i.exec(t))) return [{ type: 'music', do: m[1].toLowerCase() === 'skip' ? 'next' : m[1].toLowerCase() }];
   if (/^(?:summari[sz]e|sum up)(?: (?:this|the))?(?: (?:chat|conversation|channel|dm))?$/i.test(t)) return [{ type: 'summarize' }];
-  if ((m = /^(?:say|send|type)\s+(["“])(.+)["”]$/i.exec(raw.trim()))) return [{ type: 'send_message', text: m[2] }];
-  if ((m = /^say\s+(\S+(?:\s+\S+){0,3})$/i.exec(raw.trim())) && !/\b(something|anything|that|to|about|an?|the|in)\b/i.test(m[1])) return [{ type: 'send_message', text: m[1] }];
+  // a button or tab on the page, when there is just one of that name
+  if ((m = /^(?:press|click|tap|hit|push)(?:\s+on)?(?:\s+the)?\s+(.{1,60}?)(?:\s+(?:button|tab))?$/i.exec(t))) {
+    const k = hdKey(m[1]), all = hdControls(300).filter(x => x.kind !== 'field' && x.key === k);
+    if (all.length === 1) return [{ type: 'press', name: all[0].name }];
+  }
   return null;
+}
+
+// ---------- pressing and typing ----------
+// The control an action means: its number on the last look, as long as the name fits, otherwise by its name on the page as it is now
+function hdControl(run, a, kinds) {
+  const parts = /^(.*?)\s*\[(.+?)\]\s*$/.exec(hdSay(a.name)), key = hdKey(parts ? parts[1] : a.name), of = hdKey(parts ? parts[2] : a.of);
+  const fits = x => (!kinds || kinds.includes(x.kind)) && x.el.isConnected && hdShown(x.body);
+  const byNo = (run.controls || []).find(x => x.n === Number(a.n || a.number));
+  if (byNo && fits(byNo) && (!key || byNo.key === key || byNo.key.startsWith(key) || key.startsWith(byNo.key))) return byNo;
+  if (!key) return null;
+  const now = hdControls(400).filter(fits).sort((x, y) => x.dead - y.dead);
+  const same = now.filter(x => x.key === key);
+  return same.find(x => of && hdKey(x.of) === of) || same[0] || now.find(x => x.key.startsWith(key)) || (key.length > 3 && now.find(x => x.key.includes(key))) || null;
+}
+function hdClick(x) {
+  const at = x.body && hdShown(x.body) ? x.body : x.el;
+  if (x.far) at.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const r = at.getBoundingClientRect(), o = { bubbles: true, cancelable: true, composed: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, pointerId: 1, isPrimary: true, pointerType: 'mouse', view: window };
+  x.el.dispatchEvent(new PointerEvent('pointerdown', { ...o, buttons: 1 })); x.el.dispatchEvent(new MouseEvent('mousedown', { ...o, buttons: 1 }));
+  x.el.dispatchEvent(new PointerEvent('pointerup', o)); x.el.dispatchEvent(new MouseEvent('mouseup', o));
+  x.el.click();
+}
+function hdPut(el, value) {   // (as if it had been typed: the page hears about it)
+  if (el.isContentEditable) el.textContent = value;
+  else Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype, 'value').set.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+// Waits until the page has settled after something was done, and a 3D game until there is something to press in it
+function hdSettle(run) {
+  const from = performance.now(), win = $('helldive-win'); let last = from;
+  const seen = new MutationObserver(l => { if (l.some(m => !win.contains(m.target))) last = performance.now(); });
+  seen.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'disabled', 'aria-selected'] });
+  const loading = () => ocrngPending || slapPending || uePending || hallPending || mgPending || [...['ocrng', 'slapfall', 'unusual', 'mainhall', 'monthly'].map(id => document.getElementById(id))].some(g => g && ![...g.querySelectorAll('button')].some(hdShown));
+  return hdWait(() => { const now = performance.now(), gone = now - from; return run.stop || (gone > 300 && now - last > 260 && !loading()) || (gone > 1800 && !loading()); }, 20000).then(() => seen.disconnect());
+}
+
+// ---------- the actions ----------
+// Each gives back { ok: 'what was done' }, { miss: 'why not' }, or {} when somebody said no. An Error counts as a miss with its text.
+const hdMiss = miss => ({ miss });
+const hdShort = (s, n = 80) => (s.length > n ? s.slice(0, n - 3).trim() + '...' : s);
+const hdChatOpen = () => ['channel', 'dm', 'groupdm'].includes(currentView);
+async function hdDmTarget(username) {
+  if (isBlocked(username)) throw new Error(`You blocked ${username}. Unblock them first.`);
+  const { id, ref, snap } = await dmWith(username);
+  if (!snap.exists) {
+    try { await ref.set({ participants: [myUid, username], autoDelete: true, createdAt: FieldValue.serverTimestamp() }); } catch (e) { throw new Error('You can\'t message this person.'); }
+    db.collection('users').doc(myUid).update({ 'stats.dmsStarted': FieldValue.increment(1) }).catch(() => {});
+  }
+  const coll = ref.collection('messages');
+  return { view: 'dm', dmId: id, gdmId: null, sid: null, cid: null, chObj: null, tid: null, tData: null, coll, collPath: coll.path };
+}
+// Somebody by their name: the username, or null when there is nobody
+async function hdUser(name) {
+  const said = hdSay(name).replace(/^@/, ''), known = helldiveWho(said); if (known) return known;
+  if (!/^[^\s/]{1,40}$/.test(said) || said === myUid) return null;
+  const d = await db.collection('users').doc(said).get(); if (!d.exists) return null;
+  profileCache[d.id] = d.data(); return d.id;
+}
+// Where a message goes: a person, a group chat, a channel, or the chat the command was given in
+async function hdTarget(run, to) {
+  const name = hdSay(to).replace(/^@/, ''), open = ['channel', 'dm', 'groupdm'].includes(run.target.view), label = open ? currentTargetLabel(run.target) : '';
+  if (!name || /^(?:(?:this|the|current|open)\s+)?(?:here|this|chat|dm|channel|conversation|group)$/i.test(name) || (open && hdKey(label) === hdKey(name))) return open ? { tgt: run.target, label, name: label, here: true } : hdMiss('Open a chat first, or say who it is for.');
+  const channel = () => { const c = hdChannel(name); if (!c) return null; const coll = db.collection('servers').doc(c.server.id).collection('channels').doc(c.ch.id).collection('messages');
+    return { tgt: { view: 'channel', dmId: null, gdmId: null, sid: c.server.id, cid: c.ch.id, chObj: c.ch, srv: c.server, tid: null, tData: null, coll, collPath: coll.path }, label: `${channelLabel(c.ch)} in ${c.server.name}`, name: c.ch.name, ch: c }; };
+  if (/^#|\bchannel\b|\s(?:in|on)\s/i.test(name)) { const c = channel(); if (c) return c; }
+  const group = hdOne(qoTargets('gdm'), name.replace(/\s+(?:group(?: chat)?|chat)$/i, ''));
+  const who = helldiveWho(name) || (!group && !/\s/.test(name) ? await hdUser(name) : null);
+  if (who && BOT_PROFILES[who]) return hdMiss(`Open the DM with ${who} to write to it.`);
+  if (who) { const tgt = await hdDmTarget(who); return { tgt, label: displayNameOf(profileCache[who] || { username: who }), name: who }; }
+  if (group) { const coll = db.collection('groupDMs').doc(group.id).collection('messages'); return { tgt: { view: 'groupdm', dmId: null, gdmId: group.id, sid: null, cid: null, chObj: null, tid: null, tData: null, coll, collPath: coll.path }, label: group.label, name: group.label }; }
+  return channel() || hdMiss(`I can't find anybody called "${hdShort(name, 40)}".`);
+}
+async function hdSend(run, a, extra, label = 'Sent to') {
+  const text = hdSay(a.text).slice(0, 10000); if (!text) return hdMiss('There was no text to send.');
+  const t = await hdTarget(run, a.to); if (t.miss) return t;
+  const long = messageTooLong(text); if (long) return hdMiss(long);
+  if (!hdMaySend(run, t) && !(await hdAsk(run, `Send this to ${t.label}?`, text, 'Send'))) return {};
+  if (++run.sent > HD_MESSAGES) return hdMiss(`One command can send up to ${HD_MESSAGES} messages.`);
+  await sendToCurrentConversation({ text, uid: myUid, username: (myProfile && myProfile.username) || myUid, createdAt: FieldValue.serverTimestamp(), ...extra }, t.tgt);
+  return { ok: `${label} ${t.label}: "${hdShort(text)}"` };
+}
+// A message of the open chat: the newest one with these words in it, or the newest one (mine: of your own)
+function hdMessage(find, mine) {
+  if (!hdChatOpen()) return null;
+  const k = hdKey(find), list = (lastRawMessages || []).filter(m => m && m.id && !m.system && !m.venionDeleted && (mine ? m.uid === myUid : true)).reverse();
+  return k ? list.find(m => hdKey(m.text).includes(k)) || null : list.find(m => mine || m.uid !== myUid) || list[0] || null;
+}
+function hdItem(name) {   // something of the Shop by its name
+  const k = hdKey(name), all = Object.entries(SHOP_CATEGORY_DEFS).flatMap(([cat, d]) => (d.catalog || []).map(item => ({ cat, item, def: d, label: item.name || item.title || '' })));
+  const own = x => ((myProfile && myProfile[x.def.ownedField]) || []).includes(x.item.id), same = all.filter(x => hdKey(x.label) === k);
+  const kind = /\b(theme|nameplate|banner|badge|decoration|mask|frame|effect|song|music|ping|font|title)s?\b/i.exec(name), bare = kind && name.replace(kind[0], ' '), sort = { theme: 'themes', nameplate: 'nameplates', banner: 'banners', badge: 'badges', decoration: 'decorations', mask: 'masks', frame: 'profile_frames', effect: 'profile_effects', song: 'music', music: 'music', ping: 'pings', font: 'fonts', title: 'titles' }[kind ? kind[1].toLowerCase() : ''];
+  const part = bare ? all.filter(x => x.cat === sort && hdKey(x.label) === hdKey(bare)) : [];
+  const hit = same.find(own) || same[0] || part.find(own) || part[0] || (kind && hdOne(all.filter(x => x.cat === sort), bare)) || hdOne(all, name);
+  return hit ? { ...hit, own: own(hit) } : null;
+}
+// A window of Frixion that asks "are you sure", when the command said it already
+const hdConfirm = async () => { const b = $('confirm-modal-confirm-btn'); if (!$('confirm-modal').classList.contains('hidden') && typeof b.onclick === 'function') await b.onclick(); };
+const HD_ACTIONS = {
+  async open(run, a) {
+    const name = hdSay(a.name || a.view), f = helldiveFind(name);
+    if (!f) return hdMiss(`I can't find "${hdShort(name, 60)}".`);
+    return (await f.go()) === false ? hdMiss(`${f.label} didn't open.`) : { ok: `Opened ${f.label}` };
+  },
+  async open_dm(run, a) {
+    if (/^(?:latest|last|newest)$/i.test(hdSay(a.username))) {
+      const d = (window.__myDMs || []).slice().sort((x, y) => convTime(y) - convTime(x))[0]; if (!d) return hdMiss('You have no DMs yet.');
+      qoGo({ t: 'dm', id: d.id }); run.target = snapshotCurrentTarget(); return { ok: 'Opened your latest DM' };
+    }
+    const name = await hdUser(a.username); if (!name) return hdMiss(`I can't find anybody called "${hdShort(hdSay(a.username), 40)}".`);
+    if (!hdNamed(run, name) && !(await hdAsk(run, `Open a DM with ${name}?`, '', 'Open'))) return {};
+    if (hd3dGame()) close3dGames(); if (hdSmallGame()) closeGame();
+    closeModal('settings-modal');
+    await startDMWith(name);
+    if (currentView !== 'dm' || currentDMOtherUid !== name) return hdMiss(`I can't open a DM with ${name}.`);
+    run.target = snapshotCurrentTarget();   // (what comes next is for this DM)
+    return { ok: `Opened your DM with ${displayNameOf(profileCache[name] || { username: name })}` };
+  },
+  async press(run, a) {
+    const x = await hdWait(() => hdControl(run, a), 1200); if (!x) return hdMiss(`I can't find "${hdShort(hdSay(a.name) || 'that button', 60)}" on this page.`);
+    if (x.dead) return hdMiss(`"${x.name}" can't be pressed right now.`);
+    if (x.kind === 'field') { x.el.focus(); return { ok: `Selected ${x.name}` }; }
+    if (x.kind === 'list') return hdMiss(`"${x.name}" is a list. Pick one of: ${x.picks.filter(Boolean).slice(0, 20).join(', ')}`);
+    const q = hdRisk(run, x); if (q === 'own') return hdMiss('Please confirm this one yourself in the window.');
+    if (q && !(await hdAsk(run, q, '', x.kind === 'switch' ? 'Switch' : 'Press'))) return {};
+    run.asked = x.el.id !== 'confirm-modal-confirm-btn' && (!!q || HD_RISKS.some(r => r[0].test(x.name)));   // (the "Are you sure?" that this press brings up is answered with it, a later one isn't)
+    hdClick(x);
+    return { ok: x.kind === 'tab' ? `Opened ${x.name}` : `Pressed ${x.name}${x.of ? ` (${x.of})` : ''}` };
+  },
+  async type(run, a) {
+    const x = await hdWait(() => hdControl(run, a, ['field']), 1200); if (!x) return hdMiss(`I can't find the field "${hdShort(hdSay(a.name), 60)}".`);
+    if (x.dead || x.el.readOnly) return hdMiss(`"${x.name}" can't be filled in right now.`);
+    let text = String(a.text == null ? '' : a.text); if (x.el.maxLength > 0) text = text.slice(0, x.el.maxLength);
+    if (a.enter && x.el.id === 'composer-input') return HD_ACTIONS.send_message(run, { text });
+    hdPut(x.el, text);
+    if (a.enter) {   // (Enter presses the button of this window, so the same is asked first)
+      const box = x.el.closest('form, [role="dialog"], .modal, .modal-overlay'), q = box && [...box.querySelectorAll('button')].filter(hdShown).map(el => hdRisk(run, { el, kind: 'button', name: el.textContent.trim().slice(0, 60) })).find(Boolean);
+      if (q && !(await hdAsk(run, q === 'own' ? 'Confirm this?' : q, '', 'Yes'))) return { ok: `Typed "${hdShort(text, 40)}" into ${x.name}` };
+      const go = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
+      if (x.el.dispatchEvent(go) && x.el.form) x.el.form.requestSubmit();
+    }
+    return { ok: text ? `Typed "${hdShort(text, 40)}" into ${x.name}` : `Emptied ${x.name}` };
+  },
+  async pick(run, a) {
+    const x = await hdWait(() => hdControl(run, a, ['list']), 1200); if (!x) return hdMiss(`I can't find the list "${hdShort(hdSay(a.name), 60)}".`);
+    const o = hdOne([...x.el.options], a.option, y => y.text); if (!o) return hdMiss(`"${x.name}" has no "${hdShort(hdSay(a.option), 40)}".`);
+    if (hdStaff(x.el) && !(await hdAsk(run, `Set "${x.name}" to ${o.text}?`, '', 'Set'))) return {};
+    hdPut(x.el, o.value); return { ok: `${x.name}: ${o.text}` };
+  },
+  async set(run, a) {
+    const x = await hdWait(() => hdControl(run, a, ['switch', 'slider']), 1200); if (!x) return hdMiss(`I can't find "${hdShort(hdSay(a.name), 60)}" on this page.`);
+    if (x.dead) return hdMiss(`"${x.name}" can't be changed right now.`);
+    const q = hdRisk(run, x); if (q && !(await hdAsk(run, q, '', 'Change'))) return {};
+    if (x.kind === 'slider') { const v = Number(a.value); if (!Number.isFinite(v)) return hdMiss('Say a number for it.'); hdPut(x.el, String(Math.max(Number(x.el.min || 0), Math.min(Number(x.el.max || 100), v)))); return { ok: `${x.name}: ${x.el.value}` }; }
+    const on = a.on !== false && a.on !== 'false', is = () => (x.el.tagName === 'INPUT' ? x.el.checked : x.el.getAttribute('aria-checked') === 'true');
+    if (is() !== on) hdClick(x);
+    return { ok: `${x.name} is ${on ? 'on' : 'off'}` };
+  },
+  close(run, a) {
+    const w = hdWindow(), game = hd3dGame() || hdSmallGame();
+    if (game && (a.what === 'game' || !w)) { if (hd3dGame()) close3dGames(); else closeGame(); return { ok: `Closed ${game}` }; }
+    if (!w) return { calm: true };
+    const name = hdWindowName(w), x = [...w.querySelectorAll('[data-close], .modal-header-row .x, .settings-close, [aria-label^="Close"]')].find(hdShown);
+    if (x) x.click(); else closeModal(w.id);
+    return { ok: `Closed ${name.replace(/, page .*/, '')}` };
+  },
+  refresh(run) { run.bot.text = 'Refreshing...'; renderHelldiveMsgs(); setTimeout(() => location.reload(), 400); return { ok: 'Refreshing Frixion' }; },
+  scroll(run, a) {
+    const top = hdWindow() || $('main-col') || document.body;
+    const box = [top, ...top.querySelectorAll('*')].filter(e => e.clientHeight > 200 && e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY) && hdShown(e)).sort((x, y) => y.clientHeight * y.clientWidth - x.clientHeight * x.clientWidth)[0];
+    if (!box) return hdMiss('There is nothing to scroll here.');
+    const to = hdSay(a.to).toLowerCase(), by = box.clientHeight * .85;
+    box.scrollTo({ top: to === 'top' ? 0 : to === 'bottom' ? box.scrollHeight : box.scrollTop + (to === 'up' ? -by : by), behavior: 'auto' });
+    return { ok: `Scrolled ${/^(?:up|top|bottom)$/.test(to) ? (to === 'up' ? 'up' : `to the ${to}`) : 'down'}` };
+  },
+  send_message: (run, a) => hdSend(run, a),
+  async reply(run, a) {
+    const m = hdMessage(a.find); if (!m) return hdMiss(hdChatOpen() ? 'I can\'t find that message in this chat.' : 'Open a chat first.');
+    return hdSend(run, { text: a.text }, { replyTo: { id: m.id, uid: m.uid, username: displayNameOf(profileCache[m.uid] || { username: m.username || m.uid }), text: replyPreview(m) } }, 'Replied in');
+  },
+  async react(run, a) {
+    const m = hdMessage(a.find); if (!m) return hdMiss('I can\'t find that message in this chat.');
+    const said = hdSay(a.emoji), e = EMOJI_NAMES.has(said) || /\p{Extended_Pictographic}/u.test(said) ? said : ([...EMOJI_NAMES].find(([, n]) => hdKey(n) === hdKey(said)) || [...EMOJI_NAMES].find(([, n]) => hdKey(n).includes(hdKey(said) || '?')) || [])[0];
+    if (!e) return hdMiss(`I don't know the emoji "${hdShort(said, 20)}".`);
+    if (!/\b(?:react\w*|emojis?|heart|like|thumbs?|upvote|downvote)\b|\p{Extended_Pictographic}/iu.test(run.words) && !(await hdAsk(run, `React with ${e}?`, replyPreview(m), 'React'))) return {};
+    if (!((m.reactions && m.reactions[e]) || []).includes(myUid)) await toggleReaction(m.id, e);
+    return { ok: `Reacted with ${e}` };
+  },
+  async edit_message(run, a) {
+    const m = hdMessage(a.find, true); if (!m) return hdMiss('I can\'t find a message of yours in this chat.');
+    if (!/\b(?:edit|change|fix|correct|rewrite|reword|replace|typo|add|make)\b/i.test(run.words) && !(await hdAsk(run, 'Change your message to this?', hdSay(a.text), 'Change'))) return {};
+    startEditMessage(m.id);
+    const ta = document.querySelector('.msg-edit-box .msg-edit-input'), save = document.querySelector('.msg-edit-box .med-save');
+    if (!ta || !save) return hdMiss('That message can\'t be edited right now.');
+    hdPut(ta, hdSay(a.text)); save.click();
+    return { ok: `Edited your message: "${hdShort(hdSay(a.text))}"` };
+  },
+  async delete_message(run, a) {
+    const n = Math.max(1, Math.min(10, Number(a.count) || 1)), list = n > 1 ? (lastRawMessages || []).filter(m => m && m.uid === myUid && !m.system && !m.venionDeleted).slice(-n) : [hdMessage(a.find, true)].filter(Boolean);
+    if (!hdChatOpen() || !list.length) return hdMiss('I can\'t find a message of yours in this chat.');
+    if (!/\b(?:delete|remove|unsend|undo|take back|get rid)\b/i.test(run.words) && !(await hdAsk(run, list.length > 1 ? `Delete your last ${list.length} messages?` : 'Delete this message?', list.length > 1 ? '' : hdShort(list[0].text || '', 200), 'Delete'))) return {};
+    for (const m of list) await deleteMessage(m.id);
+    return { ok: list.length > 1 ? `Deleted ${list.length} of your messages` : 'Deleted your message' };
+  },
+  async pin(run, a) {
+    const m = hdMessage(a.find); if (!m) return hdMiss('I can\'t find that message in this chat.');
+    const on = a.on !== false; if (!!m.pinned === on) return { ok: on ? 'It is pinned already' : 'It isn\'t pinned' };
+    if (!canPin(m)) return hdMiss('You can\'t pin messages here.');
+    await togglePin(m.id, !on); return { ok: on ? 'Pinned the message' : 'Unpinned the message' };
+  },
+  async forward(run, a) {
+    const m = hdMessage(a.find); if (!m) return hdMiss('I can\'t find that message in this chat.');
+    const t = await hdTarget(run, a.to); if (t.miss) return t; if (t.here) return hdMiss('Say who it should go to.');
+    if (!hdMaySend(run, t) && !(await hdAsk(run, `Forward this to ${t.label}?`, replyPreview(m), 'Forward'))) return {};
+    const to = t.ch ? { kind: 'channel', sid: t.ch.server.id, cid: t.ch.ch.id, server: t.ch.server, channel: t.ch.ch, name: t.label } : t.tgt.view === 'dm' ? { kind: 'dm', id: t.tgt.dmId, otherUid: t.name, name: t.label } : { kind: 'gdm', id: t.tgt.gdmId, name: t.label };
+    return (await sendForwardedMessage(to, buildForwardSnapshot(m), hdSay(a.text))) ? { ok: `Forwarded to ${t.label}` } : hdMiss('It could not be forwarded.');
+  },
+  async draft_message(run, a) {
+    const text = hdSay(a.text).slice(0, 4000); if (!hdChatOpen()) return hdMiss('Open a chat first.');
+    if ($('composer-input').value.trim() && !(await hdAsk(run, 'Replace what is in your message box with this?', text, 'Replace'))) return {};
+    fillComposer(text); return { ok: 'Written into your message box' };
+  },
+  async schedule_message(run, a) {
+    const text = hdSay(a.text).slice(0, 4000), mins = Math.max(1, Math.min(43200, Math.round(Number(a.delayMinutes)) || 10)); if (!text) return hdMiss('There was no text to send.');
+    const t = await hdTarget(run, a.to); if (t.miss) return t;
+    const at = Date.now() + mins * 60000, when = new Date(at).toLocaleString(undefined, clockOpts({ weekday: 'short', hour: 'numeric', minute: '2-digit' }));
+    if (!hdMaySend(run, t) && !(await hdAsk(run, `Send this to ${t.label} on ${when}?`, text, 'Schedule'))) return {};
+    return (await saveScheduledMessage(text, at, t.tgt)) ? { ok: `Scheduled for ${when} to ${t.label}: "${hdShort(text)}"` } : hdMiss('It could not be scheduled.');
+  },
+  async poll(run, a) {
+    const question = hdSay(a.question).slice(0, 300), answers = (Array.isArray(a.answers) ? a.answers : []).map(x => ({ text: hdSay(x && x.text ? x.text : x).slice(0, 55), emoji: null })).filter(x => x.text).slice(0, 10);
+    if (!question || answers.length < 2) return hdMiss('A poll needs a question and at least 2 answers.');
+    const t = await hdTarget(run, a.to); if (t.miss) return t;
+    if (!hdMaySend(run, t) && !(await hdAsk(run, `Post this poll in ${t.label}?`, [question, ...answers.map(x => x.text)].join('\n'), 'Post'))) return {};
+    const hours = Math.max(1, Math.min(168, Number(a.hours) || 24));
+    await sendToCurrentConversation({ uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(), type: 'poll', poll: { question, answers, allowMultiple: !!a.multiple, expiresAt: firebase.firestore.Timestamp.fromMillis(Date.now() + hours * 3600000), votes: {} } }, t.tgt);
+    return { ok: `Posted the poll "${hdShort(question, 60)}" in ${t.label}` };
+  },
+  search_chat(run, a) {
+    if (!hdChatOpen()) return hdMiss('Open a chat first.');
+    openSearch(); $('search-input').value = hdSay(a.words); searchChanged();
+    return { ok: `Searched this chat for "${hdShort(hdSay(a.words), 40)}"` };
+  },
+  mute_chat(run, a) {
+    if (!hdChatOpen()) return hdMiss('Open a chat first.');
+    const on = a.on !== false; if (isMuted() !== on) $('mute-toggle').onclick();
+    return { ok: on ? 'Muted this chat' : 'Unmuted this chat' };
+  },
+  async fork(run, a) {
+    if (!isOwner) return hdMiss('Only the Owner and Co-Owners can fork a conversation.');
+    if (!['dm', 'groupdm'].includes(currentView) || BOT_PROFILES[currentDMOtherUid]) return hdMiss('Open the DM or group chat first.');
+    if (!/\b(?:fork|copy|duplicate)\b/i.test(run.words) && !(await hdAsk(run, 'Fork this conversation?', '', 'Fork'))) return {};
+    const dm = currentView === 'dm', name = hdSay(a.name).slice(0, 40) || $('chat-header-title').textContent.slice(0, 40);
+    const r = await orbsCall('fork', { kind: dm ? 'dm' : 'gdm', id: dm ? currentDMId : currentGroupDMId, name });
+    await selectGroupDM(r.id);
+    return { ok: `Forked with ${r.messages.toLocaleString()} ${r.messages === 1 ? 'message' : 'messages'}` };
+  },
+  async friend(run, a) {
+    const what = hdSay(a.do).toLowerCase(), asks = myProfile.incomingRequests || [];
+    if (what === 'accept_all') { if (!asks.length) return hdMiss('You have no friend requests.'); if (!(/\baccept\b/i.test(run.words) && /\b(?:all|every\w*|requests)\b/i.test(run.words)) && !(await hdAsk(run, `Accept ${asks.length === 1 ? 'the friend request' : `all ${asks.length} friend requests`}?`, hdShort(asks.join(', '), 200), 'Accept'))) return {}; for (const u of [...asks]) await respondFriendRequest(u, true); return { ok: `Accepted ${asks.length} friend request${asks.length === 1 ? '' : 's'}` }; }
+    const hit = ['accept', 'decline'].includes(what) ? hdOne(asks, a.username, u => u) : what === 'cancel' ? hdOne(myProfile.outgoingRequests || [], a.username, u => u) : what === 'remove' ? hdOne(myProfile.friends || [], a.username, u => u) : null;
+    const who = hit || await hdUser(a.username); if (!who) return hdMiss(`I can't find anybody called "${hdShort(hdSay(a.username), 40)}".`);
+    if (!hdNamed(run, who) && !(await hdAsk(run, `${{ add: 'Send a friend request to', accept: 'Accept the friend request of', decline: 'Decline the friend request of', cancel: 'Cancel the friend request to', remove: 'Remove', block: 'Block', unblock: 'Unblock' }[what] || 'Do that with'} ${who}?`, '', 'Yes'))) return {};
+    if (what === 'add') { $('add-friend-username').value = who; await $('send-friend-req-btn').onclick(); const e = $('add-friend-error').textContent; return e ? hdMiss(e) : { ok: `Sent a friend request to ${who}` }; }
+    if (what === 'accept' || what === 'decline') { if (!asks.includes(who)) return hdMiss(`${who} hasn't sent you a friend request.`); await respondFriendRequest(who, what === 'accept'); return { ok: what === 'accept' ? `You are friends with ${who} now` : `Declined ${who}` }; }
+    if (what === 'cancel') { await cancelFriendRequest(who); return { ok: `Canceled the request to ${who}` }; }
+    if (what === 'unblock') { await unblockUser(who); return { ok: `Unblocked ${who}` }; }
+    if (what === 'remove') { if (!(myProfile.friends || []).includes(who)) return hdMiss(`${who} isn't your friend.`); await removeFriend(who); await hdConfirm(); return { ok: `Removed ${who} as a friend` }; }
+    if (what === 'block') { if (!canBlock(profileCache[who] || { username: who })) return hdMiss('You can\'t block someone ranked above you.'); blockUser(who); await hdConfirm(); return { ok: `Blocked ${who}` }; }
+    return hdMiss('I don\'t know how to do that with a friend.');
+  },
+  async profile(run, a) {
+    const who = /^(?:me|my|mine|myself|)$/i.test(hdSay(a.username)) ? myUid : await hdUser(a.username); if (!who) return hdMiss(`I can't find anybody called "${hdShort(hdSay(a.username), 40)}".`);
+    closeModal('settings-modal');   // (it would lie over the profile)
+    await openProfileModal(who); return { ok: who === myUid ? 'Opened your profile' : `Opened ${who}'s profile` };
+  },
+  async call(run, a) {
+    if (!window.FxVoice) return hdMiss('This browser can\'t make calls.');
+    const what = hdSay(a.do || 'start').toLowerCase();
+    if (what === 'hang_up') { if (!FxVoice.busy()) return hdMiss('You are not in a call.'); FxVoice.leave(); return { ok: 'Left the call' }; }
+    if (what === 'mute' || what === 'unmute') { if (!FxVoice.busy()) return hdMiss('You are not in a call.'); FxVoice.toggleMute(); return { ok: 'Switched your microphone' }; }
+    if (!/\b(?:call|ring|voice|phone)\b/i.test(run.words) && !(await hdAsk(run, 'Start a call?', '', 'Call'))) return {};
+    if (hdSay(a.username)) { const r = await HD_ACTIONS.open_dm(run, a); if (!r.ok) return r; await hdSettle(run); }
+    const room = ssCurrentRoomMeta(); if (!room) return hdMiss('Open a DM, a group chat or a voice channel first.');
+    await FxVoice.join(room); return { ok: `Calling ${room.label}` };
+  },
+  async gift(run, a) {
+    const who = await hdUser(a.username); if (!who) return hdMiss(`I can't find anybody called "${hdShort(hdSay(a.username), 40)}".`);
+    closeModal('settings-modal');
+    const what = hdSay(a.what).toLowerCase(), n = Math.floor(Number(String(a.amount == null ? '' : a.amount).replace(/[, ]/g, ''))), fill = id => { if (n > 0) hdPut($(id), String(n)); };
+    if (what === 'loan') { openLoanModal(who); fill('loan-amount'); } else if (/^gubby/.test(what)) openGubbyGiftModal(who); else if (what === 'subscription') openGiftModal(who); else { openOrbGiftModal(who); fill('orb-gift-amount'); }
+    return { ok: `Opened the ${what === 'loan' ? 'loan' : 'gift'} window for ${who}. Look it over and send it yourself` };
+  },
+  async join(run, a) {
+    const code = hdSay(a.invite).replace(/^.*\//, '').trim(); if (!code) return hdMiss('Say the invite code or link.');
+    closeModal('settings-modal'); await openInvitePreview(code); return { ok: 'Opened the invite' };
+  },
+  async set_theme(run, a) {
+    const said = hdSay(a.theme), free = THEMES.find(t => t.key === said.toLowerCase() || hdKey(t.name) === hdKey(said.replace(/\s+(?:theme|mode)$/i, '')));
+    if (free) { await db.collection('users').doc(myUid).update({ theme: free.key, equippedTheme: null }); return { ok: `Theme: ${free.name}` }; }
+    const bare = said.replace(/\s+(?:theme|mode)$/i, ''), t = hdOne(SHOP_CATEGORY_DEFS.themes.catalog, bare, x => x.name || ''); if (!t) return hdMiss(`I can't find a theme called "${hdShort(bare, 40)}".`);
+    if (!((myProfile && myProfile.ownedThemes) || []).includes(t.id)) return hdMiss(`You don't own ${t.name}. It costs ${shopPriceOf(t).toLocaleString()} Orbs in the Shop.`);
+    await equipShopItem('themes', t.id); return { ok: `Theme: ${t.name}` };
+  },
+  async set_dnd(run, a) { await db.collection('users').doc(myUid).update({ dnd: !!a.on }); return { ok: `Do Not Disturb is ${a.on ? 'on' : 'off'}` }; },
+  async toggle_plugin(run, a) {
+    const p = hdOne(FRIXION_PLUGINS, a.plugin, x => x.name) || FRIXION_PLUGINS.find(x => x.id === hdKey(a.plugin)); if (!p) return hdMiss(`There is no plugin called "${hdShort(hdSay(a.plugin), 40)}".`);
+    setPluginEnabled(p.id, !!a.on); return { ok: `${p.name} is ${a.on ? 'on' : 'off'}` };
+  },
+  async item(run, a) {
+    const x = hdItem(hdSay(a.name)), what = hdSay(a.do || 'show').toLowerCase(); if (!x) return hdMiss(`I can't find "${hdShort(hdSay(a.name), 60)}" in the Shop.`);
+    if (what === 'favorite') { const k = `${x.cat}:${x.item.id}`; if (!favList().includes(k)) await toggleFavorites([k]); return { ok: `${x.label} is in your favorites` }; }
+    if (what === 'buy') {
+      const cost = shopPriceOf(x.item).toLocaleString();
+      if (x.own) return hdMiss(`You own ${x.label} already.`);
+      if (!(HD_RISKS[0][1].test(run.words) && hdAbout(run, x.label) > .5) && !(await hdAsk(run, `Buy ${x.label} for ${cost} Orbs?`, '', 'Buy'))) return {};
+      await buyShopItem(x.cat, x.item.id);
+      const got = await hdWait(() => ((myProfile && myProfile[x.def.ownedField]) || []).includes(x.item.id) || (window.FxShopPlus && FxShopPlus.isPending(x.cat, x.item.id) && 'late'), 2500);
+      return got === 'late' ? { ok: `Bought ${x.label}. It is on its way` } : got ? { ok: `Bought ${x.label} for ${cost} Orbs` } : hdMiss(`${x.label} was not bought. It costs ${cost} Orbs.`);
+    }
+    if (what === 'equip' || what === 'unequip') {
+      if (!x.own && x.cat !== 'titles') return hdMiss(`You don't own ${x.label}. It costs ${shopPriceOf(x.item).toLocaleString()} Orbs in the Shop.`);
+      if (itemWorn(x.cat, x.item.id) !== (what === 'equip')) await equipShopItem(x.cat, x.item.id, what === 'unequip');
+      return { ok: what === 'equip' ? `Equipped ${x.label}` : `Took off ${x.label}` };
+    }
+    await HD_ACTIONS.open(run, { name: 'Shop' });
+    const s = await hdWait(() => hdShown($('shop-search')) && $('shop-search')); if (s) hdPut(s, x.label);
+    return { ok: `Found ${x.label} in the Shop` };
+  },
+  async redeem(run, a) {
+    const code = hdSay(a.code).toUpperCase(); if (!code) return hdMiss('Say the code.');
+    if (!hdNamed(run, code) && !(await hdAsk(run, `Redeem the code ${code}?`, '', 'Redeem'))) return {};
+    if (typeof bankGuardAction === 'function' && !bankGuardAction('redeem codes')) return {};
+    await redeemWith(code); return { ok: `Redeemed ${code}` };
+  },
+  music(run, a) {
+    const what = hdSay(a.do || 'play').toLowerCase(), songs = ownedSongs(); if (!songs.length) return hdMiss('You don\'t own any music yet. The Shop has songs.');
+    if (what === 'stop') { musicStop(); return { ok: 'Stopped the music' }; }
+    if (what === 'next' || what === 'previous') { musicStep(what === 'next' ? 1 : -1); return { ok: `Playing ${(musicTrack || songs[0]).name || 'the next song'}` }; }
+    if (what === 'pause') { if (!musicAudio || musicPaused) return hdMiss('No music is playing.'); musicPauseToggle(); return { ok: 'Paused the music' }; }
+    if (musicAudio && !hdSay(a.song)) { if (musicPaused || musicAudio.paused) musicPauseToggle(); return { ok: 'The music is playing' }; }
+    const s = hdSay(a.song) ? hdOne(songs, a.song, x => x.name || x.title || '') : songs[0]; if (!s) return hdMiss(`You don't own a song called "${hdShort(hdSay(a.song), 40)}".`);
+    musicSync(s.id, 0, true); return { ok: `Playing ${s.name || s.title}` };
+  },
+  // (the Game BOT plays. It is the real Owner's alone since v4.87, because what it wins are real Orbs.)
+  async play_game(run, a) {
+    const f = hdSay(a.name) ? helldiveFind(a.name) : null, tile = f ? GAME_TILES.find(g => g.title === f.label) : GAME_TILES.find(g => gameWin && !gameWin.hidden && g.id === currentGameId);
+    if (!tile) { if (f && f.game) { await f.go(); return hdMiss(`I opened ${f.label}. I can only play the small games.`); } return hdMiss(`I can't play "${hdShort(hdSay(a.name) || 'that', 40)}". I can only play the small games.`); }
+    if (currentGameId !== tile.id || !gameWin || gameWin.hidden) { if (hd3dGame()) close3dGames(); closeModal('settings-modal'); openGame(tile.id); await hdWait(() => currentGameId === tile.id && gameWin && !gameWin.hidden, 3000); }
+    if (currentGameId !== tile.id) return hdMiss(`${tile.title} didn't open.`);
+    if (!gameBotAllowed()) return hdMiss(`I opened ${tile.title}. Only the Owner's games can play by themselves, so this one is yours to play.`);
+    gameBotSet(true); return { ok: `Playing ${tile.title} for you` };
+  },
+  stop_playing() { if (!gameBotOn) return hdMiss('I am not playing anything.'); gameBotSet(false); return { ok: 'Stopped playing' }; },
+  async slash(run, a) {
+    const text = hdSay(a.text).replace(/^\/*/, '/'), name = (/^\/(\w+)/.exec(text) || [])[1] || ''; if (!name || !hdChatOpen()) return hdMiss('Open a chat first.');
+    if (/^(?:helldive|clanker)$/i.test(name)) return {};
+    const first = text.split(/\s+/)[1] || '', typed = new RegExp(`(?:^|\\s)/${name}\\b`, 'i').test(run.words);   // (typed with its slash, or its name and what comes after it stand in the command)
+    if (!(new RegExp(`\\b${name}\\b`, 'i').test(run.words) && (typed || !first || hdNamed(run, helldiveWho(first) || first) || hdAbout(run, text.replace(/^\/\w+/, '')) > .5)) && !(await hdAsk(run, `Run this in ${currentTargetLabel(snapshotCurrentTarget())}?`, text, 'Run'))) return {};
+    const box = $('composer-input'), was = box.value; if (cmdMode) return hdMiss('Finish the command in your message box first.');
+    box.value = text; await sendMessage(); if (!box.value && was) fillComposer(was);
+    return { ok: `Ran ${hdShort(text, 60)}` };
+  },
+  async summarize() { if (!hdChatOpen()) return hdMiss('Open a chat first.'); await runClankerCommand('summarize'); return { ok: 'The summary is in the chat' }; },
+  async read_chat(run) {
+    if (!hdChatOpen()) return hdMiss('Open a chat first.');
+    if (!hdWantsChat(run.words) && !(await hdAsk(run, `Let Sapphire read the last messages in ${currentTargetLabel(snapshotCurrentTarget())}?`, '', 'Yes'))) return {};
+    await hdSettle(run);
+    run.chat = hdChat(); run.target = snapshotCurrentTarget();
+    return run.chat.length ? { ok: 'Read the last messages', chat: true } : hdMiss('There are no messages in this chat.');
+  },
+};
+// Does the actions one after another. { ok: [...], miss: [...], chat }
+async function hdDoAll(run, actions) {
+  const out = { ok: [], miss: [], chat: false };
+  for (const a of Array.isArray(actions) ? actions.slice(0, 12) : []) {
+    if (run.stop || myUid !== run.who) break;
+    const t = a && typeof a === 'object' ? String(a.type || '') : '', go = hasOwn(HD_ACTIONS, t) ? HD_ACTIONS[t] : t === 'open_view' ? HD_ACTIONS.open : null;
+    if (!go) { if (t) out.miss.push(`There is no action "${t.slice(0, 30)}".`); continue; }
+    let r;
+    try { r = (await go(run, a)) || {}; } catch (e) { r = hdMiss((e && e.message) || 'That did not work.'); }
+    if (run.stop) break;
+    if (r.ok) { out.ok.push(r.ok); run.bot.done.push(r.ok); renderHelldiveMsgs(); }
+    if (r.miss) { out.miss.push(r.miss); if (['press', 'type', 'pick', 'set', 'open', 'open_dm'].includes(t)) break; }   // (what comes after it counts on it)
+    if (r.chat) out.chat = true;
+    if (!r.ok && !r.miss && !r.calm) break;   // (somebody said no)
+  }
+  return out;
+}
+// A command Sapphire has to think about: she sees the page, says what to do, it happens, and she looks again as long as she wants to
+async function hdWork(run, prompt) {
+  const bot = run.bot, model = clankerModelId(), did = [];
+  const said = helldiveHistory.slice(0, -2).slice(-6).map(m => `${m.role === 'user' ? 'User' : 'You'}: ${[m.text, ...(m.done || [])].filter(Boolean).join('; ')}`).join('\n').slice(-1500);
+  if (hdWantsChat(run.words)) { run.chat = hdChat(); if (run.chat.length) { bot.done.push('Read the last messages'); renderHelldiveMsgs(); } }
+  let credits = 0, last = '', misses = 0;
+  for (let step = 0; step < HD_STEPS; step++) {
+    const screen = hdScreen(); run.controls = screen.controls;
+    const res = await orbsCall('ai', { action: 'clanker', mode: 'helldive', model, hint: prompt, step, screen: screen.text, did: did.slice(-14), said, messages: run.chat || [] });
+    if (run.stop || myUid !== run.who) return;
+    takeClankerModels(res.models);
+    credits += Number(res.tokensUsed) || 0; if (credits) bot.meta = `${credits.toLocaleString()} credits`;
+    const actions = Array.isArray(res.actions) ? res.actions : [], same = JSON.stringify(actions) + screen.text;
+    if (actions.length && same === last) { bot.text = bot.text || "I couldn't finish that."; return; }   // (the same again on the same page)
+    last = same;
+    const r = await hdDoAll(run, actions); if (run.stop) return;
+    bot.text = hdSay(res.reply) || (!actions.length && misses ? did[did.length - 1].replace(/^(?:Not )?[Dd]one: /, '') : '');
+    did.push(...r.ok.map(x => `Done: ${x}`), ...r.miss.map(x => `Not done: ${x}`));
+    misses = r.miss.length ? misses + 1 : 0;
+    const on = (res.look || r.chat || r.miss.length) && !run.no && misses < 3 && step < HD_STEPS - 1;
+    if (!on) {
+      if (r.miss.length) bot.text = r.miss[r.miss.length - 1];
+      // (it may only say that it did something when it did)
+      else if (!bot.done.length && !actions.length && /^(?:opening|opened|sending|sent|turning|turned|switching|switched|scheduling|scheduled|pressing|pressed)\b/i.test(bot.text)) bot.text = "I couldn't do that. Try it in other words.";
+      return;
+    }
+    if (!r.ok.length && !r.miss.length) return;
+    bot.text = ''; renderHelldiveMsgs();
+    await hdSettle(run); if (run.stop) return;
+  }
 }
 // Sapphire asks once per account on a device whether somebody is 13 or older, before anything goes to it. true: go on. Otherwise go
 // runs after they said yes.
@@ -20082,60 +20893,26 @@ function aiAgeOk(go) {
 async function sendHelldivePrompt(rawText) {
   const prompt = String(rawText || '').trim();
   if (!prompt || helldiveBusy) return;
-  if (!helldivePlain(prompt) && !aiAgeOk(() => { if ($('helldive-input')) $('helldive-input').value = ''; return sendHelldivePrompt(prompt); })) { if ($('helldive-input')) $('helldive-input').value = prompt; return; }
-  const model = clankerModelId(), who = myUid, target = snapshotCurrentTarget();   // (what it sends goes to the chat it was asked in)
-  helldiveBusy = true;
-  const sendBtn = $('helldive-send');
-  if (sendBtn) sendBtn.disabled = true;
-  helldiveHistory.push({ role: 'user', text: prompt });
-  const bot = { role: 'bot', wait: true };
-  helldiveHistory.push(bot);
+  const plain = helldivePlain(prompt);
+  if (!plain && !aiAgeOk(() => { if ($('helldive-input')) $('helldive-input').value = ''; return sendHelldivePrompt(prompt); })) { if ($('helldive-input')) $('helldive-input').value = prompt; return; }
+  const bot = { role: 'bot', wait: true, done: [], text: '' };
+  const run = hdRun = { who: myUid, words: hdWords(prompt), target: snapshotCurrentTarget(), sent: 0, stop: false, bot };   // (target: what it sends goes to the chat it was asked in)
+  helldiveBusy = true; hdSyncSend();
+  helldiveHistory.push({ role: 'user', text: prompt }, bot);
+  if (helldiveHistory.length > 80) helldiveHistory.splice(0, helldiveHistory.length - 80);
   renderHelldiveMsgs();
   try {
-    const plain = helldivePlain(prompt);
-    if (plain) {
-      bot.wait = false; bot.text = '';
-      const at = helldiveHistory.indexOf(bot); helldiveHistory.splice(at, 1);   // (a question it asks comes first, then what it did)
-      bot.done = await executeHelldiveActions(plain, prompt, target);
-      if (!bot.done.length && bot.done.miss) bot.text = bot.done.miss;
-      if (myUid === who && (bot.done.length || bot.text)) helldiveHistory.push(bot);
-      return;
-    }
-    const srcMsgs = Array.isArray(lastRawMessages) ? lastRawMessages.slice(-60) : [];
-    const compact = srcMsgs.map(m => {
-      if (!m || m.venionDeleted) return null;
-      const t = String(m.text || '').trim();
-      if (!t) return null;
-      const p = (m.uid && profileCache[m.uid]) || {};
-      return { who: displayNameOf(p) || m.username || m.uid || 'User', text: t };
-    }).filter(Boolean);
-    const res = await orbsCall('ai', { action: 'clanker', mode: 'helldive', model, hint: prompt, messages: compact });
-    if (myUid !== who) return;   // (logged out meanwhile)
-    takeClankerModels(res.models);
-    bot.wait = false;
-    bot.text = res.reply || '';
-    renderHelldiveMsgs();
-    bot.done = await executeHelldiveActions(res.actions, prompt, target);
-    // (it may only say that it did something when it did)
-    if (!bot.done.length && bot.done.miss) bot.text = bot.done.miss;
-    else if (!bot.done.length && !(res.actions || []).length && /^(?:opening|opened|sending|sent|turning|turned|switching|switched|scheduling|scheduled)\b/i.test(bot.text)) bot.text = "I couldn't do that. Try it in other words, for example: open my DM with a username.";
-    if (!bot.text && !bot.done.length) bot.text = 'Done.';
-    if (res.tokensUsed) bot.meta = `${res.tokensUsed.toLocaleString()} credits`;
+    if (plain) { const r = await hdDoAll(run, plain); if (!run.stop && r.miss.length) bot.text = r.miss[r.miss.length - 1]; } else await hdWork(run, prompt);
   } catch (e) {
-    bot.wait = false; bot.text = (e && e.message) || 'Could not reach SapphireAI.'; bot.meta = ''; bot.again = prompt;
-  } finally {
-    if (myUid === who) {
-      helldiveBusy = false;
-      if (sendBtn) sendBtn.disabled = false;
-      renderHelldiveMsgs();
-    }
+    if (!run.stop) { bot.text = (e && e.message) || 'Could not reach SapphireAI.'; bot.meta = ''; bot.again = prompt; }
   }
+  if (myUid === run.who) hdDone(run);
 }
 function wireHelldiveWindow() {
   const win = $('helldive-win'), head = $('helldive-drag'), closeBtn = $('helldive-close'), inp = $('helldive-input'), sendBtn = $('helldive-send');
   if (!win || !head || win.dataset.wired) return;
   win.dataset.wired = '1';
-  if (closeBtn) closeBtn.onclick = () => { helldiveCancelAsks(); win.classList.add('hidden'); };
+  if (closeBtn) closeBtn.onclick = () => { hdStop(); win.classList.add('hidden'); };
   const submit = () => {
     if (!inp) return;
     const v = inp.value.trim();
@@ -20144,7 +20921,7 @@ function wireHelldiveWindow() {
     inp.value = '';
     sendHelldivePrompt(v);
   };
-  if (sendBtn) sendBtn.onclick = submit;
+  if (sendBtn) sendBtn.onclick = () => { if (helldiveBusy) hdStop(); else submit(); };
   if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
   let drag = null;
   head.addEventListener('pointerdown', e => {
@@ -20180,7 +20957,7 @@ function renderClankerSettingsPane() {
     </div>
     <div class="clanker-card">
       <div class="clanker-card-title">HELLDIVE Window</div>
-      <div class="clanker-card-desc">A draggable, resizable window where you can talk to Sapphire and have it run Frixion actions for you. Uses <b>8x</b> SapphireAI credits.</div>
+      <div class="clanker-card-desc">Give Sapphire commands and it does them in Frixion: open pages, press buttons, send messages, change settings. It sees the page you are on, but it only reads a chat when your command is about it or you say yes. Uses <b>8x</b> SapphireAI credits. Simple commands like "open shop" are free.</div>
       <button type="button" class="btn-primary slim" id="clanker-open-helldive-btn">Open HELLDIVE</button>
     </div>
     <div class="clanker-card">
@@ -20219,63 +20996,6 @@ function renderClankerSettingsPane() {
   }
   const openBtn = $('clanker-open-helldive-btn');
   if (openBtn) openBtn.onclick = () => { closeModal('settings-modal'); openHelldiveWindow(); };
-}
-// target: the chat the command was given in, wherever they are by now
-async function executeHelldiveActions(actions, cmd = '', target = snapshotCurrentTarget()) {
-  const done = [], who = myUid, chatOpen = () => ['channel', 'dm', 'groupdm'].includes(target.view);
-  for (const a of (Array.isArray(actions) ? actions : [])) {
-    if (!a || typeof a !== 'object') continue;
-    if (myUid !== who) break;
-    const t = String(a.type || '');
-    try {
-      if (t === 'send_message' && typeof a.text === 'string' && a.text.trim()) {
-        const text = a.text.trim().slice(0, 4000);
-        if (!chatOpen()) { toast('Open a chat first.', 'error'); continue; }
-        if (!(await helldiveAsk(`Send this to ${currentTargetLabel(target)}?`, text, 'Send'))) continue;
-        await sendToCurrentConversation({ text, uid: myUid, username: (myProfile && myProfile.username) || myUid, createdAt: FieldValue.serverTimestamp() }, target);
-        done.push('Message sent');
-      } else if (t === 'draft_message' && typeof a.text === 'string') {
-        const text = a.text.slice(0, 4000);
-        if ($('composer-input').value.trim() && !(await helldiveAsk('Replace what is in your message box with this?', text, 'Replace'))) continue;
-        fillComposer(text); done.push('Written into your message box');
-      } else if (t === 'schedule_message' && typeof a.text === 'string' && a.text.trim()) {
-        const mins = Math.max(1, Math.min(43200, Number(a.delayMinutes) || 10));
-        const text = a.text.trim().slice(0, 4000);
-        if (!chatOpen()) { toast('Open a chat first.', 'error'); continue; }
-        if (!(await helldiveAsk(`Send this to ${currentTargetLabel(target)} in ${mins} minute${mins === 1 ? '' : 's'}?`, text, 'Schedule'))) continue;
-        if (await saveScheduledMessage(text, Date.now() + mins * 60000, target)) done.push(`Message scheduled in ${mins} minute${mins === 1 ? '' : 's'}`);
-      } else if (t === 'open' || t === 'open_view') {
-        const f = helldiveFind(String(a.name || a.view || ''));
-        if (f) { f.go(); done.push(`Opened ${f.label}`); } else done.miss = `I can't find "${String(a.name || a.view || '').trim().slice(0, 60)}".`;
-      } else if (t === 'open_dm' && typeof a.username === 'string' && a.username.trim()) {
-        const name = helldiveWho(a.username) || a.username.trim();
-        if (!hdKey(cmd).includes(hdKey(a.username)) && !(await helldiveAsk(`Open a DM with ${name}?`, '', 'Open'))) continue;
-        await startDMWith(name);
-        target = currentView === 'dm' && currentDMOtherUid === name ? snapshotCurrentTarget() : { view: 'none' };   // (what comes next is for this DM)
-        if (target.view === 'dm') done.push(`Opened DM with ${name}`); else done.miss = `I can't open a DM with ${name}. Check the username.`;
-      } else if (t === 'toggle_plugin' && typeof a.plugin === 'string') {
-        const pid = a.plugin.trim().toLowerCase();
-        const plugin = FRIXION_PLUGINS.find(p => p.id === pid);
-        if (plugin && await helldiveAsk(`Turn ${a.on ? 'on' : 'off'} the ${plugin.name || pid} plugin?`, '', a.on ? 'Turn on' : 'Turn off')) { setPluginEnabled(pid, !!a.on); done.push(`${plugin.name || pid} turned ${a.on ? 'on' : 'off'}`); }
-      } else if (t === 'set_theme' && typeof a.theme === 'string') {
-        const th = a.theme.trim().toLowerCase();
-        if (['dark', 'light', 'sync', 'ash', 'onyx'].includes(th)) {
-          applyTheme(th);
-          if (myUid) db.collection('users').doc(myUid).update({ theme: th }).catch(() => {});
-          done.push(`Theme: ${th.charAt(0).toUpperCase() + th.slice(1)}`);
-        }
-      } else if (t === 'set_dnd') {
-        const on = !!a.on;
-        if (myUid) db.collection('users').doc(myUid).update({ dnd: on }).catch(() => {});
-        done.push(`Do Not Disturb turned ${on ? 'on' : 'off'}`);
-      } else if (t === 'summarize') {
-        if (!chatOpen()) { toast('Open a chat first.', 'error'); continue; }
-        await runClankerCommand('summarize');
-        done.push('The summary is in the chat');
-      }
-    } catch (e) { toast((e && e.message) || 'HELLDIVE could not do that.', 'error'); }
-  }
-  return done;
 }
 async function runClankerCommand(rawArgs) {
   if (!isPluginEnabled('clankerplus')) {
@@ -30086,7 +30806,7 @@ function renderGrowGarden(){
   ggShovel=false; ggShopTab='seeds';
   stage.innerHTML='<div class="gg-game" id="gg-game"></div>';
   renderGardenAll();
-  startGGEngine();
+  startGGEngine(); document.addEventListener('keydown', ggKey); ggStartOrder();
   ggWatchStaffWeather();
   // pull in any admin-published custom seeds/sprinklers, then refresh the shop
   loadGardenContent().then(()=>{ if(currentGameId==='growgarden'){ renderGGShop(); updateGGBank(); } });
@@ -30287,13 +31007,32 @@ function ggBuyToBackpack(kind,id){
   renderGGShop(); updateGGBank(); saveGarden();
   showToast(it.name+' is in your backpack ('+ggBpCount(kind,id)+').');
 }
+// Typing in another window while a game is open (HELLDIVE, the chat over the game): the keys aren't the game's
+const typingBeside = e => !!(e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]') && !e.target.closest('#game-stage'));
+// Things in the backpack can be dragged into another order (games/ocrng/order.js, the one the 3D games use), and ` opens it
+let ggOrder=null, ggSorter=null;
+const ggOrderAt=()=>'frixion_order_growgarden_'+myUid;
+function ggStartOrder(){
+  const body=document.getElementById('gg-shopbody'); if(ggSorter){ ggSorter.stop(); ggSorter=null; } if(!body) return;
+  import('./games/ocrng/order.js').then(m=>{
+    if(!body.isConnected) return; ggOrder=m;
+    ggSorter=m.sortable(body,{ item:'.gg-bprow', key:e=>e.dataset.key, moved:keys=>m.keep(ggOrderAt(),keys), done:renderGGShop });
+    if(ggShopTab==='backpack') renderGGShop();
+  }).catch(()=>{});   // (without it the backpack stays in its own order)
+}
+function ggKey(e){
+  if(e.code!=='Backquote'||e.repeat||e.ctrlKey||e.metaKey||e.altKey||currentGameId!=='growgarden') return;
+  if(e.target.closest&&e.target.closest('input,textarea,select,[contenteditable="true"]')) return;
+  e.preventDefault(); if(ggShopTab==='backpack') ggSetShopTab(ggBeforeBp); else { ggBeforeBp=ggShopTab; ggSetShopTab('backpack'); }
+}
+let ggBeforeBp='seeds';
 function ggBackpackHtml(){
   const bp=ggBp(), rows=[];
-  GG_KINDS.forEach(kind=>Object.entries(bp[kind]).forEach(([id,n])=>{
-    if(!(n>0)||!ggOkId(id)) return;
+  const have=GG_KINDS.flatMap(kind=>Object.entries(bp[kind]).filter(([id,n])=>n>0&&ggOkId(id)).map(([id,n])=>({ kind, id, n, key:kind+'/'+id })));
+  (ggOrder?ggOrder.sorted(ggOrderAt(),have,x=>x.key):have).forEach(({kind,id,n,key})=>{
     const it=ggItem(kind,id);
-    rows.push(`<div class="gg-seed" onclick="ggBpPick('${kind}','${id}')"><span class="gg-seed-ic">${it?it.ic:'?'}</span><span class="gg-seed-mid"><span class="gg-seed-name">${escapeHtml(it?it.name:id)} &times;${n}</span><span class="gg-seed-meta">${kind==='seeds'?'Seed: pick it, then tap an empty plot':'Sprinkler: pick it, then tap one of your plants'}</span></span></div>`);
-  }));
+    rows.push(`<div class="gg-seed gg-bprow" data-key="${key}" onclick="ggBpPick('${kind}','${id}')"><span class="gg-seed-ic">${it?it.ic:'?'}</span><span class="gg-seed-mid"><span class="gg-seed-name">${escapeHtml(it?it.name:id)} &times;${n}</span><span class="gg-seed-meta">${kind==='seeds'?'Seed: pick it, then tap an empty plot':'Sprinkler: pick it, then tap one of your plants'}</span></span></div>`);
+  });
   return `<div class="gg-spr-note">Seeds and sprinklers you bought with Buy or got in a trade. Planting uses these before buying more. Trade them with other people in the Trades tab.</div>`
     +(rows.length?`<div class="gg-seedlist">${rows.join('')}</div>`:'<div class="gg-empty">Your backpack is empty. Use Buy in the Seeds or Sprinklers tab.</div>');
 }
@@ -30553,7 +31292,7 @@ async function ggPlotTap(i){
 // scroll box and is drawn new each time, so it used to jump back to the top (#139).
 let ggShopScrollTab='';
 function renderGGShop(){
-  const body=document.getElementById('gg-shopbody'); if(!body) return;
+  const body=document.getElementById('gg-shopbody'); if(!body||(ggSorter&&ggSorter.on)) return;   // (one is being dragged: after it)
   const list=body.querySelector('.gg-seedlist'), top=list&&ggShopScrollTab===ggShopTab?list.scrollTop:0;
   ggDrawShop(body);
   ggShopScrollTab=ggShopTab;
@@ -30840,7 +31579,7 @@ function startGGEngine(){ stopGGEngine(); ggEngine=setInterval(()=>{
     if(Date.now()-_ggSaveAt>20000) saveGarden();   // (only writes if something changed)
 }, 250); }
 function stopGGEngine(){ if(ggEngine){ clearInterval(ggEngine); ggEngine=null; } }
-function ggCleanup(){ stopGGEngine(); ggStopStaffWeather(); }
+function ggCleanup(){ stopGGEngine(); ggStopStaffWeather(); document.removeEventListener('keydown', ggKey); if(ggSorter){ ggSorter.stop(); ggSorter=null; } }
 
 // ============================================================
 //  LIQUID DASH  (v4.74 Hard-Demon GD overhaul: 7 modes, speed portals, mini mode, wave trail)
@@ -30933,7 +31672,7 @@ function gdInit(){
     running:false, dead:false, started:false, raf:0, colors:gdThemeColors() };
   gdSeed();
   gdCleanupListeners();
-  gdKeyHandler=function(e){ if((e.code==='Space'||e.key===' '||e.key==='ArrowUp'||e.key==='Up')&&currentGameId==='geodash'){ e.preventDefault(); if(e.repeat){ if(gdState) gdState.holding=true; } else gdDown(); } };
+  gdKeyHandler=function(e){ if(typingBeside(e)) return; if((e.code==='Space'||e.key===' '||e.key==='ArrowUp'||e.key==='Up')&&currentGameId==='geodash'){ e.preventDefault(); if(e.repeat){ if(gdState) gdState.holding=true; } else gdDown(); } };
   gdKeyUpHandler=function(e){ if((e.code==='Space'||e.key===' '||e.key==='ArrowUp'||e.key==='Up')&&gdState) gdState.holding=false; };
   gdPointerUp=function(){ if(gdState && !gameBotActive('geodash')) gdState.holding=false; };
   document.addEventListener('keydown', gdKeyHandler);
@@ -31343,7 +32082,7 @@ function snakeInit(){
   sharpCanvas(cv,cols*cell,rows*cell);
   snakeState={ cv, boxW:cv.parentElement.clientWidth, ctx:cv.getContext('2d'), cell, cols, rows, body:[], dir:{x:1,y:0}, nextDir:{x:1,y:0}, food:null, eaten:0, alive:false, started:false, colors:snakeColors(), touch:null, prev:null, stepAt:0, stepMs:130, raf:0, fx:[], eatAt:0, foodAt:0, dyingAt:0 };
   if(snakeKeyHandler) document.removeEventListener('keydown', snakeKeyHandler);
-  snakeKeyHandler=function(e){ if(currentGameId!=='snake'||!snakeState) return; const k=(e.key||'').toLowerCase(); let d=null;
+  snakeKeyHandler=function(e){ if(currentGameId!=='snake'||!snakeState||typingBeside(e)) return; const k=(e.key||'').toLowerCase(); let d=null;
     if(k==='arrowup'||k==='w') d={x:0,y:-1}; else if(k==='arrowdown'||k==='s') d={x:0,y:1}; else if(k==='arrowleft'||k==='a') d={x:-1,y:0}; else if(k==='arrowright'||k==='d') d={x:1,y:0}; else return;
     e.preventDefault(); if(!snakeState.started){ snakeStart(); return; }
     const cur=snakeState.dir; if(d.x===-cur.x&&d.y===-cur.y) return; snakeState.nextDir=d; };
@@ -31481,7 +32220,7 @@ function renderMerge(){
 function mergeInit(){
   mergeState={ grid:[[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]], score:0, highest:0, awarded:{}, over:false, touch:null, prevGrid:null, prevScore:0, spawnCell:null, mergedCells:[] };
   if(mergeKeyHandler) document.removeEventListener('keydown', mergeKeyHandler);
-  mergeKeyHandler=function(e){ if(currentGameId!=='merge'||!mergeState||mergeState.over) return; const k=(e.key||'').toLowerCase(); let dir=null;
+  mergeKeyHandler=function(e){ if(currentGameId!=='merge'||!mergeState||mergeState.over||typingBeside(e)) return; const k=(e.key||'').toLowerCase(); let dir=null;
     if(k==='arrowleft'||k==='a')dir='left'; else if(k==='arrowright'||k==='d')dir='right'; else if(k==='arrowup'||k==='w')dir='up'; else if(k==='arrowdown'||k==='s')dir='down'; else return;
     e.preventDefault(); mergeMove(dir); };
   document.addEventListener('keydown', mergeKeyHandler);
@@ -31712,7 +32451,7 @@ function renderDailyWord(){
   </div>`;
   dwBuildKeys(); dwDraw();
   if(dwKeyHandler) document.removeEventListener('keydown', dwKeyHandler);
-  dwKeyHandler=function(e){ if(currentGameId!=='dailyword'||!dwState) return; const k=e.key;
+  dwKeyHandler=function(e){ if(currentGameId!=='dailyword'||!dwState||typingBeside(e)) return; const k=e.key;
     if(k==='Enter'){ e.preventDefault(); dwSubmit(); } else if(k==='Backspace'){ e.preventDefault(); dwBack(); } else if(/^[a-zA-Z]$/.test(k)){ dwType(k.toLowerCase()); } };
   document.addEventListener('keydown', dwKeyHandler);
 }
@@ -32340,7 +33079,7 @@ function renderSudoku(){
   </div>`;
   suBuildPad(); suDraw();
   if(suKeyHandler) document.removeEventListener('keydown', suKeyHandler);
-  suKeyHandler=function(e){ if(currentGameId!=='sudoku'||!suState||suState.done) return; const k=e.key;
+  suKeyHandler=function(e){ if(currentGameId!=='sudoku'||!suState||suState.done||typingBeside(e)) return; const k=e.key;
     if(/^[1-9]$/.test(k)){ e.preventDefault(); suInput(+k); } else if(k==='Backspace'||k==='Delete'||k==='0'){ e.preventDefault(); suErase(); }
     else if(k==='ArrowLeft'&&suState.sel>0){ suState.sel--; suDraw(); } else if(k==='ArrowRight'&&suState.sel>=0&&suState.sel<80){ suState.sel++; suDraw(); }
     else if(k==='ArrowUp'&&suState.sel>=9){ suState.sel-=9; suDraw(); } else if(k==='ArrowDown'&&suState.sel>=0&&suState.sel<72){ suState.sel+=9; suDraw(); } };
@@ -32481,7 +33220,7 @@ function stInit(){
   sharpCanvas(cv,W,H);
   stState={ cv, boxW:cv.parentElement.clientWidth, ctx:cv.getContext('2d'), W, H, blockH:26, blocks:[], cur:null, speed:3, dir:1, running:false, over:false, raf:0, colors:stColors() };
   if(stKeyHandler) document.removeEventListener('keydown', stKeyHandler);
-  stKeyHandler=function(e){ if((e.code==='Space'||e.key===' ')&&currentGameId==='stack'){ e.preventDefault(); stDrop(); } };
+  stKeyHandler=function(e){ if((e.code==='Space'||e.key===' ')&&currentGameId==='stack'&&!typingBeside(e)){ e.preventDefault(); stDrop(); } };
   document.addEventListener('keydown', stKeyHandler);
   cv.onpointerdown=function(){ stDrop(); };
   stDraw();
@@ -32769,7 +33508,7 @@ function bkInit(){
   sharpCanvas(cv,W,H);
   bkState={ cv, boxW:cv.parentElement.clientWidth, ctx:cv.getContext('2d'), W, H, paddle:{x:W/2-45,w:90,h:12}, ball:null, bricks:[], lives:3, score:0, level:1, running:false, over:false, raf:0, colors:bkColors() };
   if(bkKeyHandler) document.removeEventListener('keydown', bkKeyHandler);
-  bkKeyHandler=function(e){ if(currentGameId!=='brick'||!bkState) return; const p=bkState.paddle; if(e.key==='ArrowLeft'){ e.preventDefault(); p.x=Math.max(0,p.x-28); } else if(e.key==='ArrowRight'){ e.preventDefault(); p.x=Math.min(bkState.W-p.w,p.x+28); } };
+  bkKeyHandler=function(e){ if(currentGameId!=='brick'||!bkState||typingBeside(e)) return; const p=bkState.paddle; if(e.key==='ArrowLeft'){ e.preventDefault(); p.x=Math.max(0,p.x-28); } else if(e.key==='ArrowRight'){ e.preventDefault(); p.x=Math.min(bkState.W-p.w,p.x+28); } };
   document.addEventListener('keydown', bkKeyHandler);
   cv.onpointermove=function(e){ if(!bkState) return; const rect=cv.getBoundingClientRect(), k=Math.min(rect.width/bkState.W,rect.height/bkState.H); const mx=(e.clientX-rect.left-(rect.width-bkState.W*k)/2)/k; bkState.paddle.x=Math.max(0,Math.min(bkState.W-bkState.paddle.w, mx-bkState.paddle.w/2)); };
   cv.onpointerdown=function(){ if(bkState&&!bkState.running&&!bkState.over) bkStart(); };
@@ -34456,13 +35195,13 @@ let ocrngOpenGen = 0, ocrngPending = false;
 // What the 3D games are made of (under games/, without .js). Asked for all at once: otherwise the browser only finds out
 // about the next file when it has read the one before.
 const GAME_FILES = {
-  slapfall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world',
-  ocrng: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/freecam ocrng/icons ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/phone ocrng/places ocrng/pops ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
+  slapfall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/order ocrng/phone ocrng/pops ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world',
+  ocrng: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/freecam ocrng/icons ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/order ocrng/phone ocrng/places ocrng/pops ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
   unusual: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-big unusual/floors-calm unusual/floors-dark unusual/floors-dread unusual/floors-far unusual/floors-fear unusual/floors-loud unusual/floors-night unusual/floors-odd unusual/hand unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
   hall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring hall/arch hall/carry hall/goods hall/rooms hall/rules hall/shops hall/ui ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/net unusual/sound unusual/things',
 };
 // (the limited games' shared part; each game's own files come from the server with its name)
-const MONTHLY_FILES = 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring monthly/engine monthly/hand monthly/icons monthly/room monthly/sound monthly/ui monthly/world ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build';
+const MONTHLY_FILES = 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring monthly/engine monthly/hand monthly/icons monthly/pack monthly/room monthly/sound monthly/ui monthly/world ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build';
 const gameAsked = {};
 function askForGame(id, flat) {
   if (gameAsked[id]) return; gameAsked[id] = true;
