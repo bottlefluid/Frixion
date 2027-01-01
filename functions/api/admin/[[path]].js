@@ -5448,7 +5448,7 @@ async function nvidiaModels(env) {
 const usdOf = v => (Number.isInteger(v) ? v : v.toFixed(2));
 async function realCatalog(env) {
   const has = aiProviderGroups(env).map(g => g.provider), list = [];
-  if (has.includes('claude')) for (const m of CLAUDE_MODELS) list.push({ id: realId(m), name: m.name, desc: `$${usdOf(m.price.in)} in, $${usdOf(m.price.out)} out per million tokens`, group: 'Claude' });
+  if (has.includes('claude')) for (const m of CLAUDE_MODELS) list.push({ id: realId(m), name: m.name, desc: `$${usdOf(m.price.in)} in, $${usdOf(m.price.out)} out per million tokens`, group: 'Claude', open: true });
   if (has.includes('nvidia')) {
     const now = await nvidiaModels(env), first = AI_FREE.map(m => m.model);
     const ids = [...first.filter(x => !now.length || now.includes(x)), ...now.filter(x => !first.includes(x)).sort((a, b) => aiNamed(a).localeCompare(aiNamed(b), 'en', { numeric: true }))];
@@ -5471,7 +5471,7 @@ function resolveSapphirePerm(id) {
 }
 
 function hasInfTokens(infDoc, name) {
-  return isRootOwner(ENV, name) || !!(infDoc && infDoc.data && infDoc.data.users && infDoc.data.users[name] === true);
+  return !!(infDoc && infDoc.data && infDoc.data.users && infDoc.data.users[name] === true);   // (the Owner too: only Claude is without a limit for them, claudeWho)
 }
 
 const CLAUDE_TAB_NOTE = `People switched on below use the Claude models in Sapphire and HELLDIVE. Everyone else uses the free ones. Claude counts ${TIMES} times as much against their daily tokens. Co-Owners are on from the start, with $${STAFF / 1e6} a day instead. You always have them, without a limit.`;
@@ -5490,6 +5490,8 @@ const AI_SYSTEM = { name: '', cap: Infinity, shared: true, left: Infinity };   /
 // How often an answer counts
 const aiTimes = (q, cfg, byClaude) => (byClaude && q.claude && q.claude.times > 1 ? q.claude.times : Number(cfg.tokenMultiplier) || 1);
 const aiFree = (q, byClaude) => !!(byClaude && q.claude && q.claude.free);
+// The day's tokens don't hold this answer back: infinite ones, or the Owner on a model they have without a limit
+const aiOpen = (q, cfg) => q.unlimitedTokens || !!(q.claude && q.claude.cap === Infinity && cfg && cfg.pick && cfg.pick.from === 'claude');
 
 function aiLimitsOf(u, infTokensOn = false, claude = null) {
   const isOwner = isRealOwner(u);
@@ -7578,7 +7580,7 @@ async function aiRoute(env, b, ctx = null) {
     }
     const usageData = (usageDoc && usageDoc.data) || {};
     const usedBefore = usageData.day === today ? Math.max(0, Number(usageData.used) || 0) : 0;   // (usage docs keep `used`; `tokens` never existed, so the cap never fired: fixed 2026-12-20)
-    if (!qInfo.unlimitedTokens && usedBefore >= qInfo.dailyTokens) {
+    if (!aiOpen(qInfo, modelCfg) && usedBefore >= qInfo.dailyTokens) {
       fail(429, aiLimitText(qInfo), { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, usedBefore) });
     }
     if (!cfg.configured) fail(503, 'SapphireAI isn\'t set up on this site yet.');
@@ -7634,7 +7636,7 @@ async function aiRoute(env, b, ctx = null) {
     // The most it can cost is taken first and what's left of it given back after, so many at once can't pass the daily limit
     const held = await commitAiUsageOnly(env, me.name, today, Math.max(1, Math.ceil((userPrompt.length / 4 + maxTok + AI_THINK_ROOM.low) * modelMult * modeMult)), qInfo.tier);
     if (!held) fail(409, 'Frixion is busy. Try again.');
-    if (held.added <= 0) fail(429, aiLimitText(qInfo), { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, held.used) });
+    if (held.added <= 0 && !aiOpen(qInfo, modelCfg)) fail(429, aiLimitText(qInfo), { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, held.used) });
     const giveBack = () => commitAiUsageOnly(env, me.name, today, -held.added, qInfo.tier).catch(() => {});
     // (as a stream, like the chat: a model only has to begin in time, however long the whole answer takes)
     const out = await callSapphireUpstreamWithAbort(env, [{ role: 'user', text: userPrompt }], maxTok, {
@@ -7909,7 +7911,7 @@ async function aiRoute(env, b, ctx = null) {
   async function executeChatRun({ chatId, runId, historyMsgs, modelCfg, effortCfg, permCfg, qInfo, usedBefore, needTitle, initialTitle, puterToken = '', forcePuter = false, emit, bgAbort, isStreamClosed, markCancelledWait }) {
     let opened;
     try {
-      opened = await openSapphireUpstreamStream(env, historyMsgs, qInfo.unlimitedTokens ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(128, qInfo.dailyTokens - usedBefore)), {
+      opened = await openSapphireUpstreamStream(env, historyMsgs, aiOpen(qInfo, modelCfg) ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(128, qInfo.dailyTokens - usedBefore)), {
         systemPrompt: buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle),
         modelCfg, effortCfg, temperature: effortCfg.temp, spender: aiSpender(qInfo, usedBefore), puterToken, storedPuterToken: puterToken, forcePuter,
       }, bgAbort.signal);
@@ -8312,8 +8314,8 @@ async function aiRoute(env, b, ctx = null) {
     const runOneModel = async (mCfg, roleName, extraMsg, histOverride, runOpts = {}) => {
       const maxAttempts = Number(runOpts.maxAttempts) > 0 ? Number(runOpts.maxAttempts) : (ultracode ? 6 : 10);
       const timeoutMs = Number(runOpts.timeoutMs) > 0 ? Number(runOpts.timeoutMs) : (ultracode ? 45000 : 90000);
-      const maxAllowedNow = qInfo.unlimitedTokens ? Infinity : Math.max(0, qInfo.dailyTokens - usedEst);
-      if (!qInfo.unlimitedTokens && usedEst >= qInfo.dailyTokens) {
+      const open = aiOpen(qInfo, mCfg), maxAllowedNow = qInfo.unlimitedTokens ? Infinity : Math.max(0, qInfo.dailyTokens - usedEst);
+      if (!open && usedEst >= qInfo.dailyTokens) {
         throw new Fail(429, 'Daily SapphireAI token limit reached during the Code run.');
       }
       const sysPrompt = buildSapphireCodeSystemPrompt({
@@ -8331,7 +8333,7 @@ async function aiRoute(env, b, ctx = null) {
       });
       const sendMsgs = extraMsg ? [...(histOverride || history), { role: 'user', text: extraMsg }] : (histOverride || history);
       const most = AI_CODE_TOKENS[effortCfg.id] || AI_CODE_TOKENS.medium;
-      const maxTok = qInfo.unlimitedTokens ? most : Math.min(most, Math.max(256, maxAllowedNow));
+      const maxTok = open ? most : Math.min(most, Math.max(256, maxAllowedNow));
       let res;
       try {
         res = await callSapphireUpstreamWithAbort(env, sendMsgs, maxTok, {
@@ -8927,8 +8929,8 @@ async function aiRoute(env, b, ctx = null) {
   }
 
   // Each answer is counted while it's written, so many at once would go past the day's tokens
-  const notTooMany = (chats, q, chatId) => {
-    if (!q.unlimitedTokens && chats.filter(c => c.id !== chatId && c.run && c.run.status === 'running').length >= AI_LIVE_RUNS) {
+  const notTooMany = (chats, q, chatId, cfg) => {
+    if (!aiOpen(q, cfg) && chats.filter(c => c.id !== chatId && c.run && c.run.status === 'running').length >= AI_LIVE_RUNS) {
       fail(429, `Sapphire is already answering in ${AI_LIVE_RUNS} other chats. Wait for one of them or stop it.`, { code: 'AI_BUSY' });
     }
   };
@@ -8991,7 +8993,7 @@ async function aiRoute(env, b, ctx = null) {
         code: 'AI_MODEL_PREMIUM', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured,
       });
     }
-    if (!qInfo.unlimitedTokens && usedBefore >= qInfo.dailyTokens) {
+    if (!aiOpen(qInfo, modelCfg) && usedBefore >= qInfo.dailyTokens) {
       fail(429, aiLimitText(qInfo), { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured });
     }
     if (!existingChat && initialChats.length >= qInfo.serverMaxChats) {
@@ -9036,7 +9038,7 @@ async function aiRoute(env, b, ctx = null) {
       if (!cur && chats.length >= qNow.serverMaxChats) {
         fail(409, `You've reached the ${qNow.serverMaxChats} saved conversation limit.`);
       }
-      notTooMany(chats, qNow, chatId);
+      notTooMany(chats, { ...qNow, claude: qInfo.claude }, chatId, modelCfg);
       const nextChat = {
         ...(cur || { id: chatId, createdAt: nowMs, pinned: false, archived: false }),
         title: needTitle ? initialTitle : cur.title,
@@ -9125,9 +9127,6 @@ async function aiRoute(env, b, ctx = null) {
     const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name), claudeWho(env, me.name, u, claudeDoc));
     // the daily cap counts here too (before, an answer or tool result started the run's count from 0)
     const usedBefore = usageDoc && usageDoc.data && usageDoc.data.day === today ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
-    if (!qInfo.unlimitedTokens && usedBefore >= qInfo.dailyTokens) {
-      fail(429, aiLimitText(qInfo), { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured });
-    }
     const puterToken = resolvePuterTokenFrom(b, puterDoc);
     const forcePuter = !!(b && b.forcePuter && env && env.TEST_TOKENS === '1');
     const chats = sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP);
@@ -9135,6 +9134,9 @@ async function aiRoute(env, b, ctx = null) {
     if (!existingChat || !existingChat.run) fail(404, 'Code session not found.');
 
     const modelCfg = pickModel(env, me.name, existingChat.run.model || existingChat.model);
+    if (!aiOpen(qInfo, modelCfg) && usedBefore >= qInfo.dailyTokens) {
+      fail(429, aiLimitText(qInfo), { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured });
+    }
     const effortCfg = resolveSapphireEffort(existingChat.run.effort || existingChat.effort);
     const permCfg = resolveSapphirePerm(existingChat.run.perm || existingChat.perm);
     const wantStream = !!(b && b.stream === true);
@@ -9161,7 +9163,7 @@ async function aiRoute(env, b, ctx = null) {
       const runSave = await mutateAiState(env, me.name, today, ({ chats: cList }) => {
         const cur = cList.find(x => x.id === cid);
         if (!cur || !cur.run || cur.run.id !== existingChat.run.id) return { abort: true };
-        notTooMany(cList, qInfo, cid);
+        notTooMany(cList, qInfo, cid, modelCfg);
         const updated = {
           ...cur,
           updatedAt: Date.now(),
@@ -9191,7 +9193,7 @@ async function aiRoute(env, b, ctx = null) {
       const runSave = await mutateAiState(env, me.name, today, ({ chats: cList }) => {
         const cur = cList.find(x => x.id === cid);
         if (!cur || !cur.run || cur.run.id !== existingChat.run.id) return { abort: true };
-        notTooMany(cList, qInfo, cid);
+        notTooMany(cList, qInfo, cid, modelCfg);
         const nextMsgs = cur.messages.map((m, idx) => (idx === cur.messages.length - 1 && m.question && !m.question.answer)
           ? { ...m, question: { ...m.question, answer: answerTxt } } : m);
         nextMsgs.push({ role: 'user', text: `Answer: ${answerTxt}`, at: Date.now() });
@@ -9223,7 +9225,7 @@ async function aiRoute(env, b, ctx = null) {
     const runSave = await mutateAiState(env, me.name, today, ({ chats: cList }) => {
       const cur = cList.find(x => x.id === cid);
       if (!cur || !cur.run || cur.run.id !== existingChat.run.id) return { abort: true };
-      notTooMany(cList, qInfo, cid);
+      notTooMany(cList, qInfo, cid, modelCfg);
       const updated = {
         ...cur,
         updatedAt: Date.now(),

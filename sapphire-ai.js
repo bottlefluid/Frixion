@@ -109,6 +109,8 @@
   const activeChat = () => state.chats.find(c => c.id === state.activeChatId) || null;
   // (the Owner's list has every model there is; `was` says which of the five each one stands for in older chats)
   const modelById = id => state.models.find(m => m.id === id) || state.models.find(m => m.was && m.was.includes(id)) || state.models.find(m => m.default) || state.models[0];
+  // the day's tokens are used up (`open`: a model that doesn't need any)
+  const usedUp = () => { const ch = activeChat(), m = modelById((ch && ch.model) || state.selectedModel); return !!(state.quota && !state.quota.unlimited && state.quota.remaining <= 0 && !(m && m.open)); };
   const effortById = id => state.efforts.find(e => e.id === id) || state.efforts.find(e => e.default) || state.efforts[0];
   const permById = id => state.perms.find(p => p.id === id) || state.perms.find(p => p.default) || state.perms[1];
 
@@ -314,7 +316,7 @@
       if (btn) btn.onclick = openGithubSettings;
       return;
     }
-    if (state.quota && !state.quota.unlimited && state.quota.remaining <= 0) {
+    if (usedUp()) {
       b.className = 'sai-banner is-warn';
       const upBtn = state.quota.tier === 'standard' ? '<button type="button" class="btn-primary" id="sai-upgrade-btn">Get a Subscription</button>' : '';
       b.innerHTML = `<span>You've reached your daily SapphireAI token limit. Resets at midnight ET.</span>${upBtn}`;
@@ -877,7 +879,7 @@
     btn.setAttribute('aria-label', 'Send message');
     btn.removeAttribute('title');
 
-    const blockedByQuota = state.quota && !state.quota.unlimited && state.quota.remaining <= 0;
+    const blockedByQuota = usedUp();
     const blockedByChats = !ch && lim.maxChats != null && state.chats.length >= lim.maxChats;
     btn.disabled = !inp.value.trim() || !state.configured || state.needsSql || blockedByQuota || blockedByChats || over;
   }
