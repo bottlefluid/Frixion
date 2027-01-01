@@ -66,7 +66,7 @@ import {
   deliveryRoute, applyFactory, isInstant, deliveryMsFor, makeDeliveryEntries, deliveryPaidFrom, deliveryAppendWrite,
   deliveryIndexWrites, deliveryShown, deliveryPending, pendingIdsByField, splitAmount, giftNotice, deliveryIndexPath,
 } from '../../_lib/frixion-delivery.js';
-import { holidayRoute, livePrice, staffPrices } from '../../_lib/frixion-holiday.js';
+import { dealsOpen, holidayRoute, livePrice, staffPrices } from '../../_lib/frixion-holiday.js';
 import { slapfallRoute, slapfallAccountGone } from '../../_lib/frixion-slapfall.js';
 import { unusualRoute, unusualAccountGone } from '../../_lib/frixion-unusual.js';
 import { jobsRoute, jobsAccountGone, jobsPath } from '../../_lib/frixion-jobs.js';
@@ -240,7 +240,7 @@ const envelopeDeps = () => ({
 const seasonDeps = () => ({
   caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, activeSubPlanOf, resolveEffectiveUser,
   assertNotBricked, jailCheck: (hk, u, env, name, what) => assertNotJailed(hk && hk.data, fail, what, Date.now(), u, env, name, JAIL_DEPS),
-  walletPath, hackUserPath, gubbyUserPath, jobsPath, ocrngPath, gubbyCreditWrites, eggCount: () => EGG_COUNT,
+  walletPath, hackUserPath, gubbyUserPath, jobsPath, ocrngPath, gubbyCreditWrites, earnCapOf, shopLeft, eggsLeft, wishesLeft, dealsOpen: (u, now) => dealsOpen(u, now, { SHOP }),
   USERNAME, isOwner: u => isRealOwner(u),     // (giving someone XP: the real Owner only, not Co-Owners)
   envelopesBack: (env, name, now) => envelopesBack(env, name, now, envelopeDeps()),
   yearOver, isRoot: isRootOwner,     // (testing a date: only OWNER_USERNAME)
@@ -1044,6 +1044,59 @@ const SET_TITLES = { ttl_stareater: 2500, ttl_deepdiver: 2000, ttl_whirlwind: 22
 const AVATAR_ITEMS = { av_shadowedface: 7500 };
 // The two documents the built-in prices come from; staffPrices() puts staff's edits on top.
 const PRICE_DOCS = ['shopPrices/builtin', 'config/shopOverrides'];
+// ---------- What is left for a player (the Seasonal Pass only gives quests they can do) ----------
+// The cheapest items they don't own, ten at most, out of the ones that are always for sale: the Great Shop Rush's, the Main
+// Hall's and the avatar items. Nothing has to be read for it. (Staff-made and built-in ones aren't looked at: whoever has
+// all of these gets no quest for new items.) coming: how many are on their way to them
+let allForSale = null;
+function shopLeft(u) {
+  if (!allForSale) {
+    const ids = Object.entries(GSR_CATS).flatMap(([cat, [code, max]]) => Array.from({ length: max }, (_, i) => [cat, `gsr_${code}_${String(i + 1).padStart(4, '0')}`]));
+    for (const id of Object.keys(HALL_GOODS)) if (own(SHOP, HALL_GOODS[id].cat)) ids.push([HALL_GOODS[id].cat, id]);
+    for (const id of Object.keys(AVATAR_ITEMS)) ids.push(['avatar', id]);
+    allForSale = ids.map(([cat, id]) => ({ f: SHOP[cat][0], id, price: priceOf(cat, id, null, null) })).filter(i => i.price != null).sort((a, b) => a.price - b.price);
+  }
+  const pend = pendingIdsByField(u, SHOP), has = {}, prices = [];
+  for (const [f] of Object.values(SHOP)) has[f] = has[f] || new Set([...(Array.isArray(u[f]) ? u[f] : []), ...(pend.get(f) || [])]);
+  for (const i of allForSale) { if (!has[i.f].has(i.id)) prices.push(i.price); if (prices.length >= 10) break; }
+  return { prices, coming: [...pend.values()].reduce((n, s) => n + s.size, 0) };
+}
+// The easter eggs they haven't found: all of them, and without the two hardest kinds. coming: found, still to be paid
+function eggsLeft(d) {
+  const found = eggList(d && d.found), later = eggList(d && d.later).filter(id => own(EGGS, id) && !found.includes(id));
+  const open = Object.keys(EGGS).filter(id => !found.includes(id) && !later.includes(id));
+  return { all: open.length, left: open.filter(id => !/[vl]/.test([].concat(EGGS[id])[0])).length, coming: later.length };
+}
+// Gifts come off somebody's wishlist, so a gift quest needs wishes of other people: what those cost, the cheapest first, and how
+// many gifts from `name` are on their way. Looked up once in ten minutes for everybody. null: it couldn't be read
+const WISHES_MS = 600000;
+let wishes = null;
+async function wishesLeft(env, name, now, u) {
+  if (!wishes || wishes.db !== env.SUPABASE_URL || Math.abs(now - wishes.at) >= WISHES_MS) wishes = { db: env.SUPABASE_URL, at: now, list: await allWishes(env, now).catch(() => null) };
+  const others = wishes.list && wishes.list.filter(p => p.name !== name);
+  const canGift = p => !(p.blocks.includes(name) && rankOf(u) <= p.rank);   // (as giftBuy asks it)
+  return others && { prices: others.filter(canGift).flatMap(p => p.prices).sort((a, b) => a - b), coming: others.reduce((n, p) => n + (p.from[name] || 0), 0) };
+}
+async function allWishes(env, now) {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return null;
+  const key = env.SUPABASE_SECRET_KEY;
+  const r = await globalThis.fetch(`${String(env.SUPABASE_URL).replace(/\/+$/, '')}/rest/v1/users?select=id&${encodeURIComponent('data->favorites->>0')}=not.is.null&limit=30`, { headers: { apikey: key, Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(4000) });
+  const rows = r.ok ? await r.json() : null;
+  if (!Array.isArray(rows)) return null;
+  const names = rows.map(x => x && x.id).filter(n => typeof n === 'string' && USERNAME.test(n));
+  const [prices, edits, ...found] = await fsGetMany(env, [...PRICE_DOCS, ...names.map(n => `users/${n}`), ...names.map(n => `users/${n}/meta/blocks`)]), people = found.slice(0, names.length), blocks = found.slice(names.length), builtin = staffPrices(prices, edits);
+  const list = people.map((p, i) => {
+    const t = p && p.data, gone = !t || t.terminated === true, from = {};
+    for (const e of gone || !Array.isArray(t.deliveries) ? [] : t.deliveries) if (e && typeof e.from === 'string') from[e.from] = (from[e.from] || 0) + 1;
+    const open = gone ? [] : [...new Set(eggList(t.favorites))].filter(k => eggWish(t, k)).map(k => [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)]).filter(([cat, id]) => ITEM_ID.test(id) && !deliveryPending(t, cat, id, SHOP));
+    return { name: names[i], from, wants: open, blocks: eggList(blocks[i] && blocks[i].data.list), rank: gone ? 0 : rankOf(t) };
+  });
+  // (a staff-made item is only for sale while its own document says so)
+  const docOf = (cat, id) => (SHOP[cat][2] ? `${SHOP[cat][2]}/${id}` : configDocFor(cat)), cost = (cat, id, doc) => (LIMITED_ID.test(id) && !own(HALL_GOODS, id) ? livePrice({ cat, id }, builtin, now) : priceOf(cat, id, builtin, doc));
+  const unsure = [...new Set(list.flatMap(p => p.wants.filter(([cat, id]) => !LIMITED_ID.test(id) && cost(cat, id, null) == null).map(([cat, id]) => docOf(cat, id))).filter(Boolean))].slice(0, 60);
+  const docs = new Map(unsure.length ? (await fsGetMany(env, unsure)).map((d, i) => [unsure[i], d]) : []);
+  return list.map(p => ({ name: p.name, from: p.from, blocks: p.blocks, rank: p.rank, prices: p.wants.map(([cat, id]) => cost(cat, id, docs.get(docOf(cat, id)) || null)).filter(n => n != null) }));
+}
 // What an item costs, or null when it isn't for sale: the built-in price (`builtin`, from staffPrices()), else the Great Shop Rush
 // generated catalog, else a bundle title's, a built-in avatar item's or one of the Main Hall's own goods', else the staff-made item's own, while it isn't
 // switched off.

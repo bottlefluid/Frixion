@@ -44,6 +44,7 @@
 // anything else a player's own page can write, and nothing from the Casino.
 import { MONTHLY_ITEMS, MONTHLY_LOG } from './frixion-monthly-items.js';
 import { eventAt, limitedItemById, CHRISTMAS_AT, CHRISTMAS_DAY_END, NEW_YEAR_AT, EVENTS, hash32, rng } from '../../holiday-data.js';
+import { SHIFTS_A_DAY } from '../../jobs/rules.js';
 import { JANUARY, POPPERS, NEWYEAR_ITEMS } from './frixion-newyears.js';
 import { FEBRUARY, LUNAR_PACK } from './frixion-lunar.js';
 import { MARCH, OVERGROWN_PACK } from './frixion-overgrown.js';
@@ -58,7 +59,7 @@ import { NOVEMBER, NOOB_PACK } from './frixion-noob.js';
 import { DECEMBER27, GLOBE_PACK } from './frixion-globe.js';
 import { BIRTHDAY, BIRTHDAY_ITEMS, PRESENT, STOPS, QUESTIONS, QUIZ_ORBS, QUIZ_WAIT, WALK_REWARDS, isPresentDay, birthdayOn, birthdayDoc, questionFor, stopDone, stopsDone, waitFor } from './frixion-birthday.js';
 import { EASTER, EASTER_ITEMS, EGGS, READY } from './frixion-easter.js';
-import { LUNARFEST, LUNARFEST_ITEMS, LUCKY, OPEN, animalsOut, riddleDay, riddlesOf } from './frixion-lunarfest.js';
+import { LUNARFEST, LUNARFEST_ITEMS, LUCKY, OPEN, RIDDLE_DAYS, animalsOut, riddleDay, riddlesOf } from './frixion-lunarfest.js';
 import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves, digsLeft, digUp, closedSquares, growTo, ticketsLeft, prizesLeft, closeCounter, raidPlan, raidCount, raidFair, MOST, dealsOpen, bargain, closeDeals, globeFrom, shakeGlobe, globeLook, globeView } from './frixion-season-extra.js';
 
 const DAY = 86400000, HOUR = 3600000;
@@ -231,24 +232,71 @@ const WEEKLY = {
 const MONTH_GAME = { '2027-01': ['freeze10', 'freeze', 'total'], '2027-02': ['cruise8', 'cruise', 'total'], '2027-05': ['heist5', 'heist', 'jobs'], '2027-07': ['space150', 'space', 'kills'], '2027-09': ['air60', 'air', 'kills'] };
 const monthGame = now => { const s = seasonAt(now); return (s && MONTH_GAME[s.id]) || null; };
 const monthGamePath = (now, name) => { const g = monthGame(now); return g && `referralCodes/mg_${g[1]}_${name}`; };
-const WHOLE_SHOP = 4000;     // (whoever owns this many items has about everything there is, so no quest asks them for new ones)
 const dayKey = now => new Date(now).toISOString().slice(0, 10);
 const dayStart = now => Math.floor(now / DAY) * DAY;
 const weekStart = now => dayStart(now) - ((new Date(now).getUTCDay() + 6) % 7) * DAY;
-// Everyone gets the same quests, picked from the date (without the ones that can't be done right now)
-function pickQuests(seed, fixed, pool, n) {
-  const R = rng(hash32('season|' + seed)), left = pool.slice(), out = fixed.slice();
-  while (out.length < fixed.length + n && left.length) out.push(left.splice(Math.floor(R() * left.length), 1)[0]);
+// ---------- Only quests this player can do ----------
+// (the user, 2027-01-01: "Make it so theres a feature where all the quests are doable. example: if you have all the easter
+// eggs you would not get an easter egg quest. or if you own all the shop items"). can: what's left for them, made in go():
+//   orbs (what they have), earn and cap (Orbs games can still pay today, and on a whole day), items (the cheapest in the
+//   Shop they don't own), gifts (wishlist items of other people; null: not known) and deals: each { prices, coming: on
+//   their way }, eggs { left, all, coming } (left: without the very hard ones), job, shifts (left today)
+// roomFor: how much more of something they can still get. days: whole days left after today
+function roomFor(c, can, days) {
+  if (c === 'items' || c === 'gifts' || c === 'deals') return can[c] ? can[c].prices.length + can[c].coming : Infinity;
+  if (c === 'eggs') return can.eggs.all + can.eggs.coming;
+  if (c === 'shifts') return (can.job || days > 0 ? can.shifts : 0) + SHIFTS_A_DAY * days;
+  if (c === 'tot') return can.earn + can.cap * days;
+  return Infinity;
+}
+const counterOf = q => (q.deals ? 'deals' : q.today ? '' : q.c);
+const stillPossible = (q, have, can, days) => !can || have + roomFor(counterOf(q), can, days) >= q.need;
+// Handed out only with a little room: what has to be bought costs no more than they have and the Orbs quest next to it
+// brings, one shift may go wrong, and no egg is a very hard one
+function canGive(q, can, days, brings) {
+  const c = counterOf(q);
+  if (!can) return true;
+  if (c === 'items' || c === 'gifts' || c === 'deals') return !!can[c] && can[c].prices.length >= q.need && can[c].prices.slice(0, q.need).reduce((t, n) => t + n, 0) <= can.orbs + brings;
+  if (c === 'eggs') return can.eggs.left >= q.need;
+  return roomFor(c, can, days) >= q.need + (c === 'shifts' ? 1 : 0);
+}
+// Everyone gets the same quests, in an order made from the date. Whoever can't do one gets the next in that order
+const dealsOn = t => { const e = eventAt(t); return !!e && e.deals.length > 0; };   // (asked for the whole day: a deal quest nobody could finish isn't one)
+function shuffled(seed, pool) {
+  const R = rng(hash32('season|' + seed)), left = pool.slice(), out = [];
+  while (left.length) out.push(left.splice(Math.floor(R() * left.length), 1)[0]);
   return out;
 }
-const dealsOn = t => { const e = eventAt(t); return !!e && e.deals.length > 0; };   // (asked for the whole day: a deal quest nobody could finish isn't one)
-const dailyQuests = (now, cur) => pickQuests(dayKey(now), ['orbs25', 'min40'], ['orbs60', 'win1', ...(cur.items < WHOLE_SHOP ? ['item3'] : []), 'gift2', 'mine20', 'shift2', 'roll400', ...(dealsOn(dayStart(now)) && dealsOn(dayStart(now) + DAY - 1) ? ['deal2'] : [])], 3);
-// (the month's game: only while it's open, and not in a week it closes in. Shifts: there are 3 a day, so not for somebody
-// who comes at the end of the week)
-const weeklyQuests = (now, cur, eggsLeft) => {
-  const g = monthGame(now), own = g && seasonAt(weekStart(now) + 7 * DAY - 1) === seasonAt(now) ? [g[0]] : [];
-  return pickQuests(dayKey(weekStart(now)), ['orbs20k', 'min240', ...own], ['chess5', 'win3', ...(cur.items < WHOLE_SHOP ? ['item10'] : []), 'gift5', 'mine120', ...(weekStart(now) + 7 * DAY - now > 2 * DAY ? ['shift6'] : []), 'roll2500', ...(eggsLeft >= 2 ? ['egg2'] : [])], 3 - own.length);
+// (the month's game: only while it's open, and not in a week it closes in)
+const questSet = {
+  d: { defs: DAILY, brings: 2500, days: () => 0, fixed: () => ['orbs25', 'min40'], n: () => 3, seed: dayKey,
+    pool: now => ['orbs60', 'win1', 'item3', 'gift2', 'mine20', 'shift2', 'roll400', ...(dealsOn(dayStart(now)) && dealsOn(dayStart(now) + DAY - 1) ? ['deal2'] : [])] },
+  w: { defs: WEEKLY, brings: 20000, days: now => Math.round((weekStart(now) + 6 * DAY - dayStart(now)) / DAY), fixed: now => ['orbs20k', 'min240', ...monthQuest(now)], n: now => 3 - monthQuest(now).length, seed: now => dayKey(weekStart(now)),
+    pool: () => ['chess5', 'win3', 'item10', 'gift5', 'mine120', 'shift6', 'roll2500', 'egg2'] },
 };
+const monthQuest = now => { const g = monthGame(now); return g && seasonAt(weekStart(now) + 7 * DAY - 1) === seasonAt(now) ? [g[0]] : []; };
+const spareQuests = (k, now, can, has = []) => { const s = questSet[k]; return shuffled(s.seed(now), s.pool(now)).filter(id => !has.includes(id) && canGive(s.defs[id], can, s.days(now), s.brings)); };
+const newQuests = (k, now, can) => [...questSet[k].fixed(now), ...spareQuests(k, now, can).slice(0, questSet[k].n(now))];
+// An event's quests are the same for everybody, so one that can't be done any more (everything owned, nobody wishes for
+// anything, too few days left) turns into the first of these that can. Its reward stays
+const STAND_INS = {
+  roll: { text: 'Roll 1,000 times in Overcontrol RNG', need: 1000, c: 'rolls' },
+  wins: { text: 'Win 3 online chess games', need: 3, c: 'wins' },
+  eggs: { text: 'Find 2 easter eggs', need: 2, c: 'eggs' },
+  shift: { text: 'Get paid for 4 shifts at your job', need: 4, c: 'shifts' },
+  mine: { text: 'Mine GubbyCoin for 90 minutes', need: 90, c: 'mined' },
+};
+const boxQuest = (q, x) => { const s = STAND_INS[obj(obj(x).alt)[q.id]]; return s ? { id: q.id, gives: q.gives, orbs: q.orbs, ...s } : q; };
+function boxPossible(box, q, x, have, can, now) {
+  const days = Math.max(0, Math.round((dayStart(box.earnUntil - 1) - dayStart(now)) / DAY));
+  if (q.own === 'days') return have + days >= q.need;
+  if (q.own === 'ft') return have + box.hunt.perDay * (days + 1) - (x.fd || []).length >= q.need;
+  if (q.own === 'rl') return have + riddlesLeft(now, x.rd) >= q.need;
+  if (q.per) return have + Math.max(0, num(x.n) - num(x.o)) + q.per * (days + 1) >= q.need;
+  return !q.c || stillPossible(q, have, can, days);
+}
+// (3 lantern riddles a day, each with one answer)
+const riddlesLeft = (now, answered) => { const d = riddleDay(now), all = now < LUNARFEST.stalls.riddles ? RIDDLE_DAYS : d < 0 ? 0 : RIDDLE_DAYS - d; return Math.max(0, all * 3 - (d < 0 ? 0 : Object.keys(obj(answered)).length)); };
 
 // ---------- Christmas Day ----------
 const GIFTS = {
@@ -305,9 +353,9 @@ export const passLevelOf = (raw, day, id) => { const s = seasonById(id); return 
 const totalXp = (doc, id, day) => num(doc.s[id] && doc.s[id].xp) + gameXpOf(day, id);
 
 // Brings a player's document up to now: today's and this week's quests, finished ones paid, gifts and poppers earned.
-// ctx: { now, u, day, gu, eggs, eggTotal, plan }. -> { doc, news: [{ text, xp?, gives?, kind?, orbs? }], orbs, items }
+// ctx: { now, u, day, gu, eggs, plan, can }. -> { doc, news: [{ text, xp?, gives?, kind?, orbs? }], orbs, items }
 export function advance(raw, ctx) {
-  const { now, u, day, plan } = ctx, doc = normDoc(raw), cur = countersOf(ctx), news = [], season = seasonAt(now), out = { doc, news, orbs: 0, items: [] };
+  const { now, u, day, plan, can } = ctx, doc = normDoc(raw), cur = countersOf(ctx), news = [], season = seasonAt(now), out = { doc, news, orbs: 0, items: [] };
   const today = dayKey(now), got = day && day.day === today ? num(day.got) : 0;
   const mult = (season ? season.boost : 1) * planMult(plan) * goldenMult(season, now), golden = goldenAt(season, now);
   if (golden && golden.on) { const st = seasonState(doc, season.id); if (!st.gh || st.gk !== golden.i) { st.gh = num(st.gh) + 1; st.gk = golden.i; } }     // (you were there for it)
@@ -315,19 +363,27 @@ export function advance(raw, ctx) {
   out.addXp = addXp;
   // (what you did since the last call still counts for the new day, unless that was long ago)
   const from = doc.c && now - num(doc.ca) < 36 * HOUR ? doc.c : cur;
-  if (doc.d.k !== today) doc.d = { k: today, b: from, q: dailyQuests(now, cur), done: [] };
-  const week = dayKey(weekStart(now)), old = (set, defs) => set.q.some(id => !defs[id]), weekly = () => weeklyQuests(now, cur, ctx.eggTotal - cur.eggs);
-  if (doc.w.k !== week) doc.w = { k: week, b: from, q: weekly(), done: [] };
+  if (doc.d.k !== today) doc.d = { k: today, b: from, q: newQuests('d', now, can), done: [] };
+  const week = dayKey(weekStart(now)), old = (set, defs) => set.q.some(id => !defs[id]);
+  if (doc.w.k !== week) doc.w = { k: week, b: from, q: newQuests('w', now, can), done: [] };
   // (quests that were replaced since: the new ones, and what you did since the day or week began counts for them)
-  if (old(doc.d, DAILY)) doc.d = { ...doc.d, q: dailyQuests(now, cur), done: [] };
-  if (old(doc.w, WEEKLY)) doc.w = { ...doc.w, q: weekly(), done: [] };
+  if (old(doc.d, DAILY)) doc.d = { ...doc.d, q: newQuests('d', now, can), done: [] };
+  if (old(doc.w, WEEKLY)) doc.w = { ...doc.w, q: newQuests('w', now, can), done: [] };
   // (something that wasn't counted when the day or week began counts from now on)
   for (const set of [doc.d, doc.w]) set.b = { ...cur, ...obj(set.b) };
   const coming = new Set(listOf(u, 'deliveries').map(e => obj(e).deal));   // (a deal still on its way could be cancelled again)
   const dealUses = () => Object.entries(obj(obj(u.holiday).uses)).filter(([id, at]) => Number(at) >= dayStart(now) && !coming.has(id)).length;
   const since = (b, c) => Math.max(0, cur[c] - num(obj(b)[c]));
   const value = (q, b) => (q.today ? got : q.deals ? dealUses() : q.c ? since(b, q.c) : 1);
-  for (const [set, defs] of [[doc.d, DAILY], [doc.w, WEEKLY]]) {
+  for (const [k, set, defs] of [['d', doc.d, DAILY], ['w', doc.w, WEEKLY]]) {
+    // (one that can't be done any more, for instance because they bought everything since: another one. What they did since
+    // the day or week began counts for it)
+    set.q = set.q.slice();
+    set.q.forEach((id, i) => {
+      if (set.done.includes(id) || stillPossible(defs[id], value(defs[id], set.b), can, questSet[k].days(now))) return;
+      const [next] = spareQuests(k, now, can, set.q);
+      if (next) set.q[i] = next;
+    });
     set.have = {};
     for (const id of set.q) {
       const q = defs[id];
@@ -340,25 +396,36 @@ export function advance(raw, ctx) {
   const box = boxAt(now);
   if (box) {
     const x = doc[box.id] = { n: 0, o: 0, q: [], g: 0, r: 0, days: 0, claims: 0, b: cur, ...obj(doc[box.id]) };
-    if (x.dk !== today) { if (box.daily || !x.dk) x.days++; x.dk = today; if (box.daily) { x.g = 0; x.r = 0; x.gd = {}; if (box.stalls) x.rd = {}; if (box.hunt) { x.fd = []; x.tk = dayKinds(box.hunt, x.kd || []); } x.n += box.free; if (box.free) news.push({ text: 'Today\'s party popper', gives: box.free, kind: box.kind }); } }
+    if (x.dk !== today) { if (box.daily || !x.dk) x.days++; x.dk = today; if (box.daily) { x.g = 0; x.r = 0; x.gd = {}; if (box.hunt) { x.fd = []; x.tk = dayKinds(box.hunt, x.kd || []); } x.n += box.free; if (box.free) news.push({ text: 'Today\'s party popper', gives: box.free, kind: box.kind }); } }
+    // (the riddles change at midnight Eastern, not with the rest of the day: answered ones stay answered until then)
+    if (box.stalls && x.rk !== riddleDay(now)) { x.rk = riddleDay(now); x.rd = {}; }
     const fromGames = Math.min(box.games.max, Math.floor((box.daily ? got : since(x.b, 'tot')) / box.games.per));
     if (fromGames > x.g) { news.push({ text: 'Orbs from games', gives: fromGames - x.g, kind: box.kind }); x.n += fromGames - x.g; x.g = fromGames; }
   }
   // Frixion's birthday: whoever is here on August 22 has the present. Left unopened, it opens by itself when the event ends
   if (isPresentDay(now) && !birthdayDoc(doc.bd).on) doc.bd = { ...birthdayDoc(doc.bd), on: 1 };
   if (now >= BIRTHDAY.endsAt && obj(doc.bd).on && !doc.bd.op) { doc.bd = { ...birthdayDoc(doc.bd), op: 1 }; out.orbs += PRESENT.orbs; out.items.push(...PRESENT.items); news.push({ note: `Your birthday present from August 22: a badge, a title and ${PRESENT.orbs.toLocaleString('en-US')} Orbs.` }); }
+  if (box) doc[box.id].b = { ...cur, ...obj(doc[box.id].b) };
   doc.c = cur; doc.ca = now;
-  boxQuests(out, now);
+  boxQuests(out, now, can);
   return out;
 }
 // The quests of Christmas Day and New Years: marks and pays the ones that are done. Also run after a claim or an opening,
 // because those count for a quest themselves. out: { doc, news, orbs, items, addXp }
-function boxQuests(out, now) {
+function boxQuests(out, now, can) {
   const box = boxAt(now), x = box && out.doc[box.id], cur = out.doc.c;
   if (!x) return;
   x.have = {};
-  for (const q of box.quests) {
-    const v = Math.min(q.need, q.own ? num(x[q.own]) : Math.max(0, cur[q.c] - num(obj(x.b)[q.c])));
+  const value = q => Math.min(q.need, q.own ? num(x[q.own]) : Math.max(0, cur[q.c] - num(obj(x.b)[q.c])));
+  for (const def of box.quests) {
+    // (not on Christmas Day: a stand-in is too much for one day)
+    let q = boxQuest(def, x);
+    if (can && box !== GIFTS && !x.q.includes(q.id) && !boxPossible(box, q, x, value(q), can, now)) {
+      const days = Math.max(0, Math.round((dayStart(box.earnUntil - 1) - dayStart(now)) / DAY)), taken = Object.values(obj(x.alt));
+      const next = Object.keys(STAND_INS).find(id => !taken.includes(id) && canGive(STAND_INS[id], can, days, 0));
+      if (next) { x.alt = { ...obj(x.alt), [q.id]: next }; q = boxQuest(def, x); }
+    }
+    const v = value(q);
     x.have[q.id] = x.q.includes(q.id) ? q.need : v;
     if (v < q.need || x.q.includes(q.id)) continue;
     x.q.push(q.id); x.n += q.gives;
@@ -369,7 +436,7 @@ function boxQuests(out, now) {
   if (box.allDone && x.q.length >= box.quests.length && !x.all) { x.all = true; out.items.push(box.allDone); out.news.push({ text: box.allText || 'Every resolution kept', item: box.allDone }); }
 }
 // what in the document is worth a write (the counters alone are, once they've changed)
-const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && d.w && [d.w.k, d.w.done], d && d.x, d && d.y, d && d.h, d && d.n, d && d.c, d && d.p, d && d.bd]);
+const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.q, d.d.done], d && d.w && [d.w.k, d.w.q, d.w.done], d && d.x, d && d.y, d && d.h, d && d.n, d && d.c, d && d.p, d && d.bd]);
 
 // ---------- What only the server has until its month begins ----------
 // items, fx (a file with their drawn effects), css with anims (moving theme backgrounds the page doesn't have), and event
@@ -440,7 +507,7 @@ function viewOf(doc, ctx, news = []) {
       ...(box.stalls ? stallsView(box, x, ctx.name, now, owned) : {}),
       ...(box.arms ? { arms: { carrots: num(x.ca), guns: box.arms.guns.map((g, i) => ({ id: g.id, name: g.name, price: g.price, top: g.top, owned: !i || (x.gu || []).includes(g.id) })) } } : {}),
       ...(box.hunt ? { hunt: huntView(box.hunt, x, ctx.name, now, owned) } : {}),
-      quests: box.quests.map(q => ({ id: q.id, text: q.text, need: q.need, have: x.have ? x.have[q.id] || 0 : 0, gives: q.gives, orbs: q.orbs || 0, done: (x.q || []).includes(q.id) })),
+      quests: box.quests.map(q => boxQuest(q, x)).map(q => ({ id: q.id, text: q.text, need: q.need, have: x.have ? x.have[q.id] || 0 : 0, gives: q.gives, orbs: q.orbs || 0, done: (x.q || []).includes(q.id) })),
       ...(box.allDone ? { allDone: { cat: (limitedItemById(box.allDone) || {}).cat, id: box.allDone, owned: owned(box.allDone) } } : {}),
       ...(box.welcome ? { welcome: { taken: !!x.wel, orbs: box.welcome.orbs, gives: box.welcome.gives, item: now < box.welcome.itemUntil ? box.welcome.item : null } } : {}),
     };
@@ -460,7 +527,7 @@ const birthdayView = (bd, name, now, u) => ({
 // The night market: today's riddles (with your answer and, only then, the right one), the zodiac animals and New Year's Day
 const dayRiddles = (name, now) => { const d = riddleDay(now); return d < 0 ? null : riddlesOf(d, rng(hash32(`riddle|${name}|${d}`))); };
 const stallsView = (box, x, name, now, owned) => ({
-  riddles: { from: box.stalls.riddles, endsAt: dayStart(now) + DAY, solved: num(x.rl), today: (dayRiddles(name, now) || []).map((q, i) => { const p = obj(x.rd)[i]; return { text: q.text, answers: q.answers, ...(Number.isInteger(p) ? { picked: p, right: q.right } : {}) }; }) },
+  riddles: { from: box.stalls.riddles, endsAt: box.stalls.riddles + (riddleDay(now) + 1) * DAY, solved: num(x.rl), today: (dayRiddles(name, now) || []).map((q, i) => { const p = obj(x.rd)[i]; return { text: q.text, answers: q.answers, ...(Number.isInteger(p) ? { picked: p, right: q.right } : {}) }; }) },
   animals: { names: box.animals, open: animalsOut(now), next: animalsOut(now) < box.animals.length ? box.earnFrom + animalsOut(now) * 2 * DAY : 0, solved: x.tg || [], title: { cat: 'titles', id: box.zodiac, owned: owned(box.zodiac) } },
   ...(now >= box.newyear.from && now < box.newyear.until ? { newyear: { taken: !!x.ny, orbs: box.newyear.orbs, gives: box.newyear.gives, item: box.newyear.item } } : {}),
 });
@@ -503,6 +570,19 @@ export async function seasonRoute(env, body, deps) {
   const allOf = SEASONS.find(s => s.goals && s.goals.of === 'all' && now >= s.from && now < s.until + CLAIM_AFTER) || null;
   const mg = monthGame(now), mgPath = monthGamePath(now, me.name), own = d => (d && d.data && d.data.auth === me.uid ? d.data : null);     // (a save belongs to one sign-in)
   let envBack = 0;     // (Orbs of your Red Envelopes that nobody took: they come back with the first status after their day)
+  // What's left for this player, so that no quest asks for something they can't do (see `can` at roomFor). Other people's
+  // wishlists are only looked at while a gift quest is open or a new set is made
+  async function whatsLeft({ u, day, eggs, job }, raw) {
+    const doc = obj(raw), d = obj(doc.d), w = obj(doc.w), box = boxAt(now), x = box && obj(doc[box.id]), today = dayKey(now), jobDay = obj(obj(job).day);
+    const open = (set, k) => set.k !== k || (set.q || []).some(id => (DAILY[id] || WEEKLY[id] || {}).c === 'gifts' && !(set.done || []).includes(id));
+    const asks = open(d, today) || open(w, dayKey(weekStart(now))) || !!box && box.quests.some(q => boxQuest(q, x).c === 'gifts' && !(x.q || []).includes(q.id));
+    const cap = deps.earnCapOf(u);
+    return {
+      orbs: infinite(u) ? Infinity : num(u.orbs), cap, earn: Math.max(0, cap - (day && day.day === today ? num(day.got) : 0)),
+      items: deps.shopLeft(u), eggs: deps.eggsLeft(eggs), deals: deps.dealsOpen(u, now), gifts: asks ? await deps.wishesLeft(env, me.name, now, u) : null,
+      job: !!obj(obj(job).job).id, shifts: Math.max(0, SHIFTS_A_DAY - (jobDay.d === today ? num(jobDay.shifts) : 0)) + (obj(obj(job).shift).id ? 1 : 0),
+    };
+  }
   async function go(act, giving) {
     for (let t = 0; t < 6; t++) {
       const [prof, kept, dayDoc, guDoc, eggDoc, wDoc, hkDoc, jobDoc, rngDoc, mgDoc, allDoc] = await fsGetMany(env, [`users/${me.name}`, path, `orbDays/${me.name}`, gubbyUserPath(me.name), `eggs/${me.name}`, walletPath(me.name), hackUserPath(me.name), deps.jobsPath(me.name), deps.ocrngPath(me.name), mgPath || path, ...(allOf ? [allPath(allOf.id)] : [])]);
@@ -514,7 +594,8 @@ export async function seasonRoute(env, body, deps) {
         assertNotBricked(u, wDoc && wDoc.data);
         jailCheck(hkDoc, u, env, me.name, giving);
       }
-      const ctx = { now, name: me.name, u, day: D ? D.day : dayDoc && dayDoc.data, gu: guDoc && guDoc.data, eggs: eggDoc && eggDoc.data, eggTotal: deps.eggCount(), job: own(jobDoc), rng: own(rngDoc), game: mg && { id: mg[1], n: num(obj(obj(own(mgDoc)).v)[mg[2]]) }, plan: T && T.data.plus === true ? TEST_PLAN : T && T.data.plus === false ? null : activeSubPlanOf(u, Date.now()) };
+      const ctx = { now, name: me.name, u, day: D ? D.day : dayDoc && dayDoc.data, gu: guDoc && guDoc.data, eggs: eggDoc && eggDoc.data, job: own(jobDoc), rng: own(rngDoc), game: mg && { id: mg[1], n: num(obj(obj(own(mgDoc)).v)[mg[2]]) }, plan: T && T.data.plus === true ? TEST_PLAN : T && T.data.plus === false ? null : activeSubPlanOf(u, Date.now()) };
+      const can = ctx.can = await whatsLeft(ctx, sDoc && sDoc.data);
       const before = gist(normDoc(sDoc && sDoc.data)), a = advance(sDoc && sDoc.data, ctx), c = { ...ctx, doc: a.doc, news: a.news, addXp: a.addXp, orbs: a.orbs, units: 0, items: a.items };
       if (D && D.more) c.addXp(D.more);
       // The levels you got since the last call go to everyone's total (a test only pretends to have one)
@@ -536,7 +617,7 @@ export async function seasonRoute(env, body, deps) {
       };
       grow();
       const extra = act ? await act(c) : null;
-      if (act) { boxQuests(c, now); count(); grow(); }
+      if (act) { boxQuests(c, now, can); count(); grow(); }
       const answer = () => ({ recap: deps.yearOver ? deps.yearOver(now) : 0, ...viewOf(a.doc, { ...ctx, u: c.items.length ? withItems(u, c.items, older) : u }, a.news), ...(T ? { test: { on: true, plus: !!ctx.plan && ctx.plan.rank >= PLUS_RANK } } : {}), ...(envBack > 0 ? { envelopesBack: envBack, note: `${envBack.toLocaleString('en-US')} Orbs from your Red Envelopes weren't opened. You have them back.` } : {}), ...(extra || {}) });
       if (T) { if (await saveTest(env, me.name, T, { doc: a.doc, t: D.t, items: [...new Set([...(T.data.items || []), ...c.items])].filter(id => !older.has(id)) }, deps)) return answer(); continue; }
       if (gist(a.doc) === before && !c.orbs && !c.units && !c.items.length) return answer();
@@ -665,7 +746,7 @@ export async function seasonRoute(env, body, deps) {
     if (action === 'test_quests') return go(c => {
       for (const [set, defs] of [[c.doc.d, DAILY], [c.doc.w, WEEKLY]]) for (const id of set.q) if (defs[id] && !set.done.includes(id)) { set.done.push(id); set.have = { ...obj(set.have), [id]: defs[id].need }; c.news.push({ text: defs[id].text, xp: c.addXp(defs[id].xp) }); }
       const box = boxAt(now), x = box && c.doc[box.id];
-      if (x) for (const q of box.quests) if (!x.q.includes(q.id)) { x.q.push(q.id); x.n += q.gives; c.news.push({ text: q.text, gives: q.gives, kind: box.kind }); }
+      if (x) for (const q of box.quests.map(y => boxQuest(y, x))) if (!x.q.includes(q.id)) { x.q.push(q.id); x.n += q.gives; c.news.push({ text: q.text, gives: q.gives, kind: box.kind }); }
     });
     fail(400, 'Unknown season action.');
   }

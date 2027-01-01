@@ -114,7 +114,7 @@ export const LUCKY = {
     { id: 'riddles', text: 'Solve 12 lantern riddles', need: 12, own: 'rl', gives: 3, orbs: 2500 },
     { id: 'animals', text: 'Lay 8 zodiac animals', need: 8, own: 'tn', gives: 2, orbs: 2000 },
     { id: 'pearls', text: 'Catch 200 pearls in Dragon Dance', need: 200, own: 'pl', gives: 2, orbs: 2000 },
-    { id: 'open', text: 'Open 30 lucky envelopes', need: 30, own: 'o', gives: 2, orbs: 2000 },
+    { id: 'open', text: 'Open 30 lucky envelopes', need: 30, own: 'o', per: 8, gives: 2, orbs: 2000 },
     { id: 'min', text: 'Play games for 5 hours', need: 300, c: 'min', gives: 2, orbs: 2000 },
     { id: 'orbs', text: 'Earn 50,000 Orbs from games', need: 50000, c: 'tot', gives: 2, orbs: 2500 },
     { id: 'gift', text: 'Gift people 3 items from the Shop', need: 3, c: 'gifts', gives: 1, orbs: 2000 },

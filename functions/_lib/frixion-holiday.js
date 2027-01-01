@@ -138,6 +138,18 @@ export function holidayStatus(u, builtin, now, deps) {
   };
 }
 
+// The deals this player can use right now: what each costs, the cheapest first, and how many of today's are on their
+// way (a quest of the Seasonal Pass asks for deals only if there are enough)
+export function dealsOpen(u, now, deps) {
+  const h = normHoliday(u && u.holiday), owns = haveOf(u, deps), adjust = adjustOf(u), prices = [], today = Math.floor(now / 86400000) * 86400000;
+  for (const kind of ['daily', 'weekly']) for (const d of dealsFor(kind, now, h.upgrades)) {
+    if ((Number(h.uses[d.id]) || 0) + dealCooldownMs(kind, h.upgrades) > now) continue;
+    const q = dealQuote(d, { priceOf: i => livePrice(i, null, now), owns, adjust });
+    if (q.ok) prices.push(q.final);
+  }
+  return { prices: prices.sort((a, b) => a - b), coming: new Set((Array.isArray(u && u.deliveries) ? u.deliveries : []).map(e => e && e.deal).filter(d => d && Number(h.uses[d]) >= today)).size };
+}
+
 // ---------- writes ----------
 const userWrite = (name, fields, tf, pre) => (Object.keys(fields).length
   ? { update: { name, fields }, updateMask: { fieldPaths: Object.keys(fields) }, ...(tf.length ? { updateTransforms: tf } : {}), currentDocument: pre }

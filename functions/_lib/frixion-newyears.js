@@ -47,7 +47,7 @@ export const POPPERS = {
     { id: 'gift', text: 'Gift people 3 items from the Shop', need: 3, c: 'gifts', gives: 1, orbs: 2000 },
     { id: 'shop', text: 'Get 5 new items from the Shop', need: 5, c: 'items', gives: 1, orbs: 1500 },
     { id: 'mine', text: 'Mine GubbyCoin for 20 minutes', need: 20, c: 'mined', gives: 1, orbs: 1500 },
-    { id: 'pop', text: 'Pop 12 party poppers', need: 12, own: 'o', gives: 1, orbs: 1500 },
+    { id: 'pop', text: 'Pop 12 party poppers', need: 12, own: 'o', per: 6, gives: 1, orbs: 1500 },
     { id: 'pass', text: 'Claim 15 rewards from January\'s Seasonal Pass', need: 15, own: 'claims', gives: 1, orbs: 1500 },
   ],
   questXp: 100, allDone: 'lim_e_pf_promise',

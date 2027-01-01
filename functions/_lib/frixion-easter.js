@@ -98,7 +98,7 @@ export const EGGS = {
     { id: 'won', text: 'Reach the goal in 15 rounds of the Easter games', need: 15, own: 'won', gives: 2, orbs: 2000 },
     { id: 'every', text: 'Reach the goal in all 8 Easter games', need: 8, own: 'games', gives: 2, orbs: 2000 },
     { id: 'guns', text: 'Own 4 guns in Bunny Shooter', need: 4, own: 'guns', gives: 2, orbs: 2000 },
-    { id: 'open', text: 'Open 40 painted eggs', need: 40, own: 'o', gives: 2, orbs: 2000 },
+    { id: 'open', text: 'Open 40 painted eggs', need: 40, own: 'o', per: 12, gives: 2, orbs: 2000 },
     { id: 'min', text: 'Play games for 5 hours', need: 300, c: 'min', gives: 2, orbs: 2000 },
     { id: 'orbs', text: 'Earn 50,000 Orbs from games', need: 50000, c: 'tot', gives: 2, orbs: 2500 },
     { id: 'chess', text: 'Finish 5 online chess games', need: 5, c: 'chess', gives: 1, orbs: 1500 },
