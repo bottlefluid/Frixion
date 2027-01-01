@@ -43,6 +43,8 @@ export function createWorld(scene, { quality, still, gloveModel }) {
       v.box = put(w, v.box, q.x, q.y - v.m.h, q.z, v.m, q.ry); for (const e of v.rim) e.box = put(w, e.box, q.x + e.r.x, q.y + (e.r.y || 0), q.z + e.r.z, e.r);
     }
   }
+  // Is a place (dx, dy, dz away from the middle of its floor) on or over a mover? The bowl is round (r), and its wall and rim (up to top) belong to it
+  const onto = (m, dx, dz, more) => (m.r ? Math.hypot(dx, dz) < m.r + more / 2 : Math.abs(dx) < m.w / 2 + more && Math.abs(dz) < m.d / 2 + more);
   const W = {
     get id() { return now && now.id; }, get place() { return now && now.place; }, get walk() { return now && now.walk; }, get movers() { return now ? now.movers : []; },
     has: id => done.has(real(id)), get: id => done.get(real(id)) || null,
@@ -51,18 +53,18 @@ export function createWorld(scene, { quality, still, gloveModel }) {
     // Everything that moves goes to where it is at t. on: the one you stand on, and pos goes along with it.
     tick(t, on, pos) {
       if (!now) return; shift(now, t);
-      if (on && !now.fresh && now.movers.includes(on)) { const d = on.d; if (Math.hypot(d.x, d.y, d.z) < 4) { pos.x += d.x; pos.y += d.y; pos.z += d.z; } }
+      if (on && !now.fresh && now.movers.includes(on)) { const d = on.d; pos.x += d.x; pos.y += d.y; pos.z += d.z; }   // (however far: the page may have been away for a minute)
       now.fresh = false;
     },
     tickAt(id, t) { const w = done.get(real(id)); if (w && w !== now) shift(w, t); },   // (the same in a place you aren't in)
     // the mover under someone's feet, or null
-    under(p, w = now) { if (w) for (const v of w.movers) if (Math.abs(p.y - v.at.y) < 0.2 && Math.abs(p.x - v.at.x) < v.m.w / 2 + 0.7 && Math.abs(p.z - v.at.z) < v.m.d / 2 + 0.7) return v; return null; },
+    under(p, w = now) { if (w) for (const v of w.movers) if (p.y - v.at.y > -0.2 && p.y - v.at.y < 0.2 + (v.m.top || 0) && onto(v.m, p.x - v.at.x, p.z - v.at.z, 0.7)) return v; return null; },
     // still over the mover you jumped from: you go along with it in the air too
-    above: (v, p) => p.y > v.at.y - 0.2 && Math.abs(p.x - v.at.x) < v.m.w / 2 + 0.7 && Math.abs(p.z - v.at.z) < v.m.d / 2 + 0.7,
+    above: (v, p) => p.y > v.at.y - 0.2 && onto(v.m, p.x - v.at.x, p.z - v.at.z, 0.7),
     // Others are shown a moment late, but what they stand on isn't: how far it went since.
     since(o, t, ago, out) {
       out.x = out.y = out.z = 0; if (!now) return out;
-      for (const v of now.movers) { if (Math.abs(o.x - v.at.x) > v.m.w / 2 + 8 || Math.abs(o.z - v.at.z) > v.m.d / 2 + 8) continue; const a = v.m.at(t - ago), y = a.y, x = a.x, z = a.z; if (o.y - y > -0.6 && o.y - y < 8 && Math.abs(o.x - x) < v.m.w / 2 + 0.7 && Math.abs(o.z - z) < v.m.d / 2 + 0.7) { out.x = v.at.x - x; out.y = v.at.y - y; out.z = v.at.z - z; return out; } }
+      for (const v of now.movers) { if (Math.abs(o.x - v.at.x) > v.m.w / 2 + 8 || Math.abs(o.z - v.at.z) > v.m.d / 2 + 8) continue; const a = v.m.at(t - ago), y = a.y, x = a.x, z = a.z; if (o.y - y > -0.6 && o.y - y < 8 && onto(v.m, o.x - x, o.z - z, 0.7)) { out.x = v.at.x - x; out.y = v.at.y - y; out.z = v.at.z - z; return out; } }
       return out;
     },
     update(dt, t, env) { if (!now) return; if (now.place.update) now.place.update(dt, t, env); now.kit.update(dt, t, env); U.uTime.value = t; },

@@ -1,4 +1,4 @@
-// Slapfall's arena: the Castle, high above the other islands. Only the balloon comes here. Five round towers and a keep around
+// Slapfall's arena: the Castle, high above the other islands. Only the bowl comes here. Five round towers and a keep around
 // a courtyard, with patched cloth over the towers, and a bronze cannon on a terrace that looks out over the whole arena.
 // All of it is laid out as seen from the cannon: x goes to the middle of the arena, z to the right.
 import { THREE, TAU, CLOTH, WOOD, ROPE, LIME, rng, noise, pick, blend, shade, smooth, isle, strip, tri, bush, tuft, flower, stitch, roundSolid } from './arena-ground.js';

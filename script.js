@@ -3608,6 +3608,8 @@ const BATCHES = [
     'Sapphire and HELLDIVE say that they are an AI and ask for your age once.',
     'Menus, pop-ups and the buttons on messages are solid in every theme. Nothing shows through them.',
     'The Long Freeze: picking up, dragging and throwing things also works with a free mouse, without mouse lock.',
+    'Slapfall: a big white bowl flies past every island and up to the Castle instead of the hot air balloon. It never stops, so jump in when it comes past.',
+    'Slapfall: SPECTATOR can fly up to the Castle from every island.',
     'Slapfall: the chat is under the Menu, Freecam and Chat buttons, and number keys no longer open menus.',
     'Frixion saves less often, so messages load and send more steadily.',
   ] },

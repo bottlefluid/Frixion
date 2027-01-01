@@ -49,7 +49,7 @@ export function createBot(act) {
     if (w !== b.w) { b.w = w; ways = w.ways || (w.ways = createWays(w)); run.enter(w); run.on = null; path = null; hop = 0; blown = []; }
     if (grow) ways.grow(2.5);
     if (b.away) { if (n < b.away) return; b.put(comeIn(people), 700); act.back(); }
-    { const v = run.on; if (v && Math.hypot(v.d.x, v.d.y, v.d.z) < 4) { run.pos.x += v.d.x; run.pos.y += v.d.y; run.pos.z += v.d.z; } }
+    { const v = run.on; if (v) { run.pos.x += v.d.x; run.pos.y += v.d.y; run.pos.z += v.d.z; } }
     I.x = I.z = 0; I.press = I.jump = false; I.face = null; if (aim && (aim.t -= dt) <= 0) aim = null;
     if (n < b.ice) ; else if (run.fly) { if (home) steer(run.pos, home.x, home.z, I); } else if (!run.down && !b.dead) { const who = pick(people, n); if (who) chase(who, n, dt); else { after = ''; idle(n, t); } if (aim) I.face = aim.a; }
     run.move(dt, I); run.on = run.ground ? act.under(run.pos, w) : run.on && act.above(run.on, run.pos) ? run.on : null;

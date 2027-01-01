@@ -564,10 +564,10 @@ function ability() {
   const x = -Math.sin(g.cam.yaw), z = -Math.cos(g.cam.yaw), air = !g.run.ground, q = g.run.pos; endEmote();
   g.run.blast(x, z); g.run.yaw = Math.atan2(x, z); wait(id); blast({ x: q.x - x, y: q.y + 2.2, z: q.z - z }, x, z, air); g.net.fx({ k: 'dash', dx: +x.toFixed(2), dz: +z.toFixed(2), i: air ? 1 : 0 });
 }
-// SPECTATOR: E lifts you off, and E again lets you down. You stay over the islands and above the clouds, and only who is
-// up there already flies as high as the Castle.
+// SPECTATOR: E lifts you off, and E again lets you down. You stay over the islands and above the clouds, and the Castle is
+// within reach from every island.
 function fly() {
-  const g = G, p = g.run, up = !p.free; p.float(up, { x: 0, z: 0, r: 260, low: (g.world.place.kill ?? -70) + 34, high: g.world.place.castle && p.pos.y < HIGH ? HIGH - 10 : 130 }); endEmote(); g.fx[up ? 'vanish' : 'appear'](chest(p.pos)); g.sfx.play(up ? 'ghostin' : 'ghostout', { volume: 0.5 }); g.sendSoon = true; show(true);
+  const g = G, p = g.run, up = !p.free; p.float(up, { x: 0, z: 0, r: 260, low: (g.world.place.kill ?? -70) + 34, high: 130 }); endEmote(); g.fx[up ? 'vanish' : 'appear'](chest(p.pos)); g.sfx.play(up ? 'ghostin' : 'ghostout', { volume: 0.5 }); g.sendSoon = true; show(true);
 }
 function blast(at, x, z, air) { G.fx.fart(at, { x, y: 0, z }, air ? 1.5 : 1); G.sfx.play('fart', { at, pitch: air ? 0.92 : 1 }); }
 function wait(id) { const of = GLOVE[id].cooldown * 1000; G.cools[id] = { id, until: now() + of, of }; show(true); }   // (each glove has its own)
