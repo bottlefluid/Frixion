@@ -6,7 +6,7 @@
 // Loaded deferred after script.js, before shop-plus.js and shop-holiday.js, which use window.FxSeason.
 (() => {
   'use strict';
-  const VIEW = './season-view.js?v=14', CSS = 'season.css?v=4';
+  const VIEW = './season-view.js?v=15', CSS = 'season.css?v=5';
   const RECAP = './recap.js?v=4', RECAP_CSS = 'recap.css?v=2';
   const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
   const T = { el: null };                                // the Owner's test: its bar at the top
@@ -235,7 +235,7 @@
     if (testing()) S.skew = 0;
     S.uid = id; S.st = null; S.at = 0; S.err = '';
     testBar();
-    S.due = id ? Date.now() + 7000 : 0;   // (after everything else has loaded: this also counts "Open Frixion")
+    S.due = id ? Date.now() + 7000 : 0;   // (after everything else has loaded)
     badge(); changed('user');
   }
 
@@ -260,7 +260,7 @@
     if (!id || isOverlay()) return;
     golden();
     if (S.due && Date.now() >= S.due) { S.due = 0; load(); }
-    // a new day (new quests, "Open Frixion" again) or a new month's pass (at midnight Eastern) while it's open
+    // a new day (new quests) or a new month's pass (at midnight Eastern) while it's open
     else if (S.st && !S.busy && [S.st.daily, S.st.season].some(x => x && now() >= x.endsAt) && Date.now() - S.at > MIN) S.due = Date.now() + Math.random() * 15000;
   }
   setInterval(tick, SEC);

@@ -69,12 +69,12 @@ import {
 import { holidayRoute, livePrice, staffPrices } from '../../_lib/frixion-holiday.js';
 import { slapfallRoute, slapfallAccountGone } from '../../_lib/frixion-slapfall.js';
 import { unusualRoute, unusualAccountGone } from '../../_lib/frixion-unusual.js';
-import { jobsRoute, jobsAccountGone } from '../../_lib/frixion-jobs.js';
+import { jobsRoute, jobsAccountGone, jobsPath } from '../../_lib/frixion-jobs.js';
 import { monthlyRoute, monthlyAccountGone } from '../../_lib/frixion-monthly.js';
 import { hallRoute, hallAccountGone, hallLoanCheck, hallPath, lateHalf } from '../../_lib/frixion-hall.js';
 import { venionRoute, venionAccountGone } from '../../_lib/frixion-venion.js';
 import { sweepAccount, dmLeftovers, goneMarkPath } from '../../_lib/frixion-gone.js';
-import { ocrngRoute, ocrngAccountGone } from '../../_lib/frixion-ocrng.js';
+import { ocrngRoute, ocrngAccountGone, ocrngPath } from '../../_lib/frixion-ocrng.js';
 import { envelopeRoute, envelopesBack, envelopePathsOf } from '../../_lib/frixion-envelopes.js';   // Red Envelopes in chat (Lunar New Year)
 import { voiceRoute, voiceAccountGone } from '../../_lib/frixion-voice.js';   // voice calls and screenshares: who may be in which room
 import { seasonRoute, seasonItems, seasonLog, seasonNow, seasonPath, gameXpFields, keepPath, keepOf } from '../../_lib/frixion-season.js';   // the Seasonal Pass, Christmas Day, New Years
@@ -240,7 +240,7 @@ const envelopeDeps = () => ({
 const seasonDeps = () => ({
   caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, activeSubPlanOf, resolveEffectiveUser,
   assertNotBricked, jailCheck: (hk, u, env, name, what) => assertNotJailed(hk && hk.data, fail, what, Date.now(), u, env, name, JAIL_DEPS),
-  walletPath, hackUserPath, gubbyUserPath, gubbyCreditWrites, eggCount: () => EGG_COUNT,
+  walletPath, hackUserPath, gubbyUserPath, jobsPath, ocrngPath, gubbyCreditWrites, eggCount: () => EGG_COUNT,
   USERNAME, isOwner: u => isRealOwner(u),     // (giving someone XP: the real Owner only, not Co-Owners)
   envelopesBack: (env, name, now) => envelopesBack(env, name, now, envelopeDeps()),
   yearOver, isRoot: isRootOwner,     // (testing a date: only OWNER_USERNAME)

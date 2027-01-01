@@ -130,7 +130,8 @@
 .sp-track { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--sp-edge) transparent; cursor: grab; border-radius: 12px; }
 .sp-track.is-drag { cursor: grabbing; user-select: none; }
 .sp-track.is-drag .sp-cell { pointer-events: none; }
-.sp-cols { display: flex; width: max-content; padding: 20px 56px 32px 128px; }   /* (the room at the bottom is for a milestone's Claim tag) */
+.sp-track { container-type: inline-size; }
+.sp-cols { display: flex; width: max-content; padding: 20px 56px 32px 128px; padding: 20px max(56px, calc(50cqw - 79px)) 32px max(128px, calc(50cqw - 58px)); }   /* (the room at the bottom is for a milestone's Claim tag, the room at the sides so that the first and the last level reach the middle too) */
 .sp-col { flex: none; width: 116px; display: flex; flex-direction: column; }
 .sp-col.is-ms { width: 172px; }
 .sp-slot { height: 132px; display: flex; justify-content: center; align-items: flex-end; }
@@ -381,7 +382,7 @@ body.is-mobile .sp-view::-webkit-scrollbar { display: none; }
   .sp-title, .ev-main h2 { font-size: 27px; }
   .sp-lvl-b { width: 72px; height: 72px; }
   .sp-lvl-t { width: auto; flex: 1; }
-  .sp-cols { padding: 34px 26px 32px 78px; }
+  .sp-cols { padding: 34px 26px 32px 78px; padding: 34px max(26px, calc(50cqw - 70px)) 32px max(78px, calc(50cqw - 52px)); }
   .sp-rows { width: 76px; background: linear-gradient(90deg, #14080e 62px, transparent); }
   .sp-ice .sp-rows { background: linear-gradient(90deg, #050e1a 62px, transparent); }
   .sp-rows span { left: 9px; width: 52px; font-size: 11px; }

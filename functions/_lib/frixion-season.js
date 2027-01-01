@@ -179,39 +179,59 @@ export const OWNED = ['ownedDecorations', 'ownedNameplates', 'ownedProfileEffect
 const NOT_BOUGHT = /^lim_[dgjceloahrvbtwyx]_/;      // (pass, gift and popper items don't count as something new from the Shop)
 const MINED_PER_MINUTE = 306113 * 60;
 const listOf = (u, f) => (u && Array.isArray(u[f]) ? u[f] : []);
-export function countersOf({ u, day, gu, eggs }) {
+// (job, rng and game: the saves of Jobs, Overcontrol RNG and the month's 3D game, when they're this sign-in's. Rolls are
+// handed out for 3 minutes at a time and count once those are used. had: the ones from before they were counted)
+export function countersOf({ u, day, gu, eggs, job, rng, game }) {
   let items = 0;
   for (const f of OWNED) for (const id of new Set(listOf(u, f))) if (!NOT_BOUGHT.test(id)) items++;   // (each once: a list may name one twice)
   return {
     tot: num(day && day.tot), min: num(u.stats && u.stats.gameMinutes), chess: num(u.chess && u.chess.games), wins: num(u.chess && u.chess.wins),
     gifts: num(u.buffs && u.buffs.gifts), items, mined: Math.floor(num(gu && gu.totalMinedUnits) / MINED_PER_MINUTE), eggs: Array.isArray(eggs && eggs.found) ? eggs.found.length : 0,
+    shifts: Object.values(obj(job && job.exp)).reduce((a, n) => a + num(n), 0), rolls: Math.max(0, num(rng && rng.rolls) - num(rng && rng.had)), ...(game ? { [game.id]: num(game.n) } : {}),
   };
 }
 
 // ---------- Quests ----------
 // c: a counter, since the day or week began. today: Orbs from games today. deals: event deals used today.
+// Nothing here is done on the side, not even by opening Frixion (the user, 2027-01-01: "make the passes a bit harder so
+// that you actually have to go out of your way to get them [...] I'm talking about the quests"). A quest that gets
+// another goal needs another id: whoever still has one that isn't in these lists gets today's new ones right away.
 const DAILY = {
-  show: { text: 'Open Frixion', need: 1, xp: 50 },
-  orbs1: { text: 'Earn 1,000 Orbs from games', need: 1000, xp: 60, today: true },
-  min20: { text: 'Play games for 20 minutes', need: 20, xp: 80, c: 'min' },
-  orbs5: { text: 'Earn 5,000 Orbs from games', need: 5000, xp: 100, today: true },
-  min60: { text: 'Play games for an hour', need: 60, xp: 120, c: 'min' },
-  chess1: { text: 'Finish an online chess game', need: 1, xp: 90, c: 'chess' },
-  item1: { text: 'Get a new item from the Shop', need: 1, xp: 80, c: 'items' },
-  gift1: { text: 'Gift someone an item from the Shop', need: 1, xp: 110, c: 'gifts' },
-  mine5: { text: 'Mine GubbyCoin for 5 minutes', need: 5, xp: 80, c: 'mined' },
-  deal1: { text: 'Use an event deal', need: 1, xp: 90, deals: true },
+  orbs25: { text: 'Earn 2,500 Orbs from games', need: 2500, xp: 90, today: true },
+  min40: { text: 'Play games for 40 minutes', need: 40, xp: 100, c: 'min' },
+  orbs60: { text: 'Earn 6,000 Orbs from games', need: 6000, xp: 120, today: true },
+  win1: { text: 'Win an online chess game', need: 1, xp: 120, c: 'wins' },
+  item3: { text: 'Get 3 new items from the Shop', need: 3, xp: 90, c: 'items' },
+  gift2: { text: 'Gift people 2 items from the Shop', need: 2, xp: 120, c: 'gifts' },
+  mine20: { text: 'Mine GubbyCoin for 20 minutes', need: 20, xp: 90, c: 'mined' },
+  shift2: { text: 'Get paid for 2 shifts at your job', need: 2, xp: 110, c: 'shifts' },
+  roll400: { text: 'Roll 400 times in Overcontrol RNG', need: 400, xp: 110, c: 'rolls' },
+  deal2: { text: 'Use 2 event deals', need: 2, xp: 100, deals: true },
 };
 const WEEKLY = {
-  worbs: { text: 'Earn 15,000 Orbs from games', need: 15000, xp: 200, c: 'tot' },
-  wmin: { text: 'Play games for 2 hours', need: 120, xp: 200, c: 'min' },
-  wchess: { text: 'Finish 3 online chess games', need: 3, xp: 200, c: 'chess' },
-  wwin: { text: 'Win an online chess game', need: 1, xp: 200, c: 'wins' },
-  witems: { text: 'Get 3 new items from the Shop', need: 3, xp: 200, c: 'items' },
-  wgift: { text: 'Gift people 2 items from the Shop', need: 2, xp: 220, c: 'gifts' },
-  wmine: { text: 'Mine GubbyCoin for 20 minutes', need: 20, xp: 200, c: 'mined' },
-  wegg: { text: 'Find an easter egg', need: 1, xp: 250, c: 'eggs' },
+  orbs20k: { text: 'Earn 20,000 Orbs from games', need: 20000, xp: 200, c: 'tot' },
+  min240: { text: 'Play games for 4 hours', need: 240, xp: 200, c: 'min' },
+  chess5: { text: 'Finish 5 online chess games', need: 5, xp: 220, c: 'chess' },
+  win3: { text: 'Win 3 online chess games', need: 3, xp: 240, c: 'wins' },
+  item10: { text: 'Get 10 new items from the Shop', need: 10, xp: 200, c: 'items' },
+  gift5: { text: 'Gift people 5 items from the Shop', need: 5, xp: 220, c: 'gifts' },
+  mine120: { text: 'Mine GubbyCoin for 2 hours', need: 120, xp: 200, c: 'mined' },
+  egg2: { text: 'Find 2 easter eggs', need: 2, xp: 250, c: 'eggs' },
+  shift6: { text: 'Get paid for 6 shifts at your job', need: 6, xp: 200, c: 'shifts' },
+  roll2500: { text: 'Roll 2,500 times in Overcontrol RNG', need: 2500, xp: 220, c: 'rolls' },
+  // one in the month's own 3D game, while it's open
+  freeze10: { text: 'Survive 10 nights in The Long Freeze', need: 10, xp: 250, c: 'freeze' },
+  cruise8: { text: 'Survive 8 days on The Jade Empress', need: 8, xp: 250, c: 'cruise' },
+  heist5: { text: 'Finish 5 break-ins in Ten Vaults', need: 5, xp: 250, c: 'heist' },
+  space150: { text: 'Shoot down 150 aliens in Last Orbit', need: 150, xp: 250, c: 'space' },
+  air60: { text: 'Shoot down 60 planes in Squadron', need: 60, xp: 250, c: 'air' },
 };
+// Which month has such a game: [its quest, its id in frixion-monthly.js, what its save counts there]. The other months'
+// games can be played to their end, so a quest in them might not be possible any more.
+const MONTH_GAME = { '2027-01': ['freeze10', 'freeze', 'total'], '2027-02': ['cruise8', 'cruise', 'total'], '2027-05': ['heist5', 'heist', 'jobs'], '2027-07': ['space150', 'space', 'kills'], '2027-09': ['air60', 'air', 'kills'] };
+const monthGame = now => { const s = seasonAt(now); return (s && MONTH_GAME[s.id]) || null; };
+const monthGamePath = (now, name) => { const g = monthGame(now); return g && `referralCodes/mg_${g[1]}_${name}`; };
+const WHOLE_SHOP = 4000;     // (whoever owns this many items has about everything there is, so no quest asks them for new ones)
 const dayKey = now => new Date(now).toISOString().slice(0, 10);
 const dayStart = now => Math.floor(now / DAY) * DAY;
 const weekStart = now => dayStart(now) - ((new Date(now).getUTCDay() + 6) % 7) * DAY;
@@ -222,8 +242,13 @@ function pickQuests(seed, fixed, pool, n) {
   return out;
 }
 const dealsOn = t => { const e = eventAt(t); return !!e && e.deals.length > 0; };   // (asked for the whole day: a deal quest nobody could finish isn't one)
-const dailyQuests = now => pickQuests(dayKey(now), ['show', 'orbs1', 'min20'], ['orbs5', 'min60', 'chess1', 'item1', 'gift1', 'mine5', ...(dealsOn(dayStart(now)) && dealsOn(dayStart(now) + DAY - 1) ? ['deal1'] : [])], 2);
-const weeklyQuests = (now, eggsLeft) => pickQuests(dayKey(weekStart(now)), ['worbs', 'wmin'], ['wchess', 'wwin', 'witems', 'wgift', 'wmine', ...(eggsLeft ? ['wegg'] : [])], 3);
+const dailyQuests = (now, cur) => pickQuests(dayKey(now), ['orbs25', 'min40'], ['orbs60', 'win1', ...(cur.items < WHOLE_SHOP ? ['item3'] : []), 'gift2', 'mine20', 'shift2', 'roll400', ...(dealsOn(dayStart(now)) && dealsOn(dayStart(now) + DAY - 1) ? ['deal2'] : [])], 3);
+// (the month's game: only while it's open, and not in a week it closes in. Shifts: there are 3 a day, so not for somebody
+// who comes at the end of the week)
+const weeklyQuests = (now, cur, eggsLeft) => {
+  const g = monthGame(now), own = g && seasonAt(weekStart(now) + 7 * DAY - 1) === seasonAt(now) ? [g[0]] : [];
+  return pickQuests(dayKey(weekStart(now)), ['orbs20k', 'min240', ...own], ['chess5', 'win3', ...(cur.items < WHOLE_SHOP ? ['item10'] : []), 'gift5', 'mine120', ...(weekStart(now) + 7 * DAY - now > 2 * DAY ? ['shift6'] : []), 'roll2500', ...(eggsLeft >= 2 ? ['egg2'] : [])], 3 - own.length);
+};
 
 // ---------- Christmas Day ----------
 const GIFTS = {
@@ -290,9 +315,14 @@ export function advance(raw, ctx) {
   out.addXp = addXp;
   // (what you did since the last call still counts for the new day, unless that was long ago)
   const from = doc.c && now - num(doc.ca) < 36 * HOUR ? doc.c : cur;
-  if (doc.d.k !== today) doc.d = { k: today, b: from, q: dailyQuests(now), done: [] };
-  const week = dayKey(weekStart(now));
-  if (doc.w.k !== week) doc.w = { k: week, b: from, q: weeklyQuests(now, ctx.eggTotal > cur.eggs), done: [] };
+  if (doc.d.k !== today) doc.d = { k: today, b: from, q: dailyQuests(now, cur), done: [] };
+  const week = dayKey(weekStart(now)), old = (set, defs) => set.q.some(id => !defs[id]), weekly = () => weeklyQuests(now, cur, ctx.eggTotal - cur.eggs);
+  if (doc.w.k !== week) doc.w = { k: week, b: from, q: weekly(), done: [] };
+  // (quests that were replaced since: the new ones, and what you did since the day or week began counts for them)
+  if (old(doc.d, DAILY)) doc.d = { ...doc.d, q: dailyQuests(now, cur), done: [] };
+  if (old(doc.w, WEEKLY)) doc.w = { ...doc.w, q: weekly(), done: [] };
+  // (something that wasn't counted when the day or week began counts from now on)
+  for (const set of [doc.d, doc.w]) set.b = { ...cur, ...obj(set.b) };
   const coming = new Set(listOf(u, 'deliveries').map(e => obj(e).deal));   // (a deal still on its way could be cancelled again)
   const dealUses = () => Object.entries(obj(obj(u.holiday).uses)).filter(([id, at]) => Number(at) >= dayStart(now) && !coming.has(id)).length;
   const since = (b, c) => Math.max(0, cur[c] - num(obj(b)[c]));
@@ -471,10 +501,11 @@ export async function seasonRoute(env, body, deps) {
   // One go at it: reads everything, brings the document up to now, lets `act` change it, and saves it all together.
   // act(c) may set c.orbs, c.units and c.items (what to give) and returns what to add to the answer.
   const allOf = SEASONS.find(s => s.goals && s.goals.of === 'all' && now >= s.from && now < s.until + CLAIM_AFTER) || null;
+  const mg = monthGame(now), mgPath = monthGamePath(now, me.name), own = d => (d && d.data && d.data.auth === me.uid ? d.data : null);     // (a save belongs to one sign-in)
   let envBack = 0;     // (Orbs of your Red Envelopes that nobody took: they come back with the first status after their day)
   async function go(act, giving) {
     for (let t = 0; t < 6; t++) {
-      const [prof, kept, dayDoc, guDoc, eggDoc, wDoc, hkDoc, allDoc] = await fsGetMany(env, [`users/${me.name}`, path, `orbDays/${me.name}`, gubbyUserPath(me.name), `eggs/${me.name}`, walletPath(me.name), hackUserPath(me.name), ...(allOf ? [allPath(allOf.id)] : [])]);
+      const [prof, kept, dayDoc, guDoc, eggDoc, wDoc, hkDoc, jobDoc, rngDoc, mgDoc, allDoc] = await fsGetMany(env, [`users/${me.name}`, path, `orbDays/${me.name}`, gubbyUserPath(me.name), `eggs/${me.name}`, walletPath(me.name), hackUserPath(me.name), deps.jobsPath(me.name), deps.ocrngPath(me.name), mgPath || path, ...(allOf ? [allPath(allOf.id)] : [])]);
       const T = test && testIn(kept), sDoc = T ? { data: T.data.doc } : kept, D = T && testDay(T, dayDoc && dayDoc.data, now);
       if (test && !T) fail(409, 'The test is over.');
       if (!T && !act && !envBack && deps.envelopesBack && Object.values(obj(kept && kept.data.re)).some(x => now >= x)) { envBack = await deps.envelopesBack(env, me.name, now) || -1; continue; }
@@ -483,7 +514,7 @@ export async function seasonRoute(env, body, deps) {
         assertNotBricked(u, wDoc && wDoc.data);
         jailCheck(hkDoc, u, env, me.name, giving);
       }
-      const ctx = { now, name: me.name, u, day: D ? D.day : dayDoc && dayDoc.data, gu: guDoc && guDoc.data, eggs: eggDoc && eggDoc.data, eggTotal: deps.eggCount(), plan: T && T.data.plus === true ? TEST_PLAN : T && T.data.plus === false ? null : activeSubPlanOf(u, Date.now()) };
+      const ctx = { now, name: me.name, u, day: D ? D.day : dayDoc && dayDoc.data, gu: guDoc && guDoc.data, eggs: eggDoc && eggDoc.data, eggTotal: deps.eggCount(), job: own(jobDoc), rng: own(rngDoc), game: mg && { id: mg[1], n: num(obj(obj(own(mgDoc)).v)[mg[2]]) }, plan: T && T.data.plus === true ? TEST_PLAN : T && T.data.plus === false ? null : activeSubPlanOf(u, Date.now()) };
       const before = gist(normDoc(sDoc && sDoc.data)), a = advance(sDoc && sDoc.data, ctx), c = { ...ctx, doc: a.doc, news: a.news, addXp: a.addXp, orbs: a.orbs, units: 0, items: a.items };
       if (D && D.more) c.addXp(D.more);
       // The levels you got since the last call go to everyone's total (a test only pretends to have one)

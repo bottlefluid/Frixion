@@ -81,7 +81,7 @@ export async function ocrngRoute(env, body, deps) {
       if (!isOwner(u)) fail(403, 'Only the Owner can do that.');
       const them = who === me.name ? prof : other;
       if (!them) fail(404, 'There is no such player.');
-      s = { ...await saveOf(them.data.authUid || '', doc, top, now), rolls: wipe ? 0 : n, next: null };
+      s = { ...await saveOf(them.data.authUid || '', doc, top, now), rolls: wipe ? 0 : n, had: wipe ? 0 : n, next: null };
       if (wipe) { s.best = 'common'; top = without(top, who); }
     }
     if (s) { const rolls = place(top.rolls, { name: who, n: s.rolls }, byRolls), rare = place(top.rare, { name: who, best: s.best }, byAura); if (rolls !== top.rolls || rare !== top.rare) top = { ...top, rolls, rare }; }
@@ -98,9 +98,10 @@ export async function ocrngRoute(env, body, deps) {
     const s = { auth: uid, rolls: 0, best: 'common', room: START, at: now, next: null };
     if (doc) return doc.data.auth === uid ? { ...s, ...doc.data, room: Math.min(HOLDS, doc.data.room + Math.max(0, now - doc.data.at) / EACH), at: now } : s;
     const old = top.first.find(x => x.name === who);
-    if (old) return { ...s, rolls: old.n, room: HOLDS };
+    if (old) return { ...s, rolls: old.n, had: old.n, room: HOLDS };     // (had: not rolled now, so not for a quest: frixion-season.js)
     const [save] = top.least ? await fsGetMany(env, [`rngSaves/${who}`]) : [];
-    return save ? { ...s, rolls: Math.min(top.least, had(save.data)) } : s;
+    const was = save ? Math.min(top.least, had(save.data)) : 0;
+    return save ? { ...s, rolls: was, had: was } : s;
   }
   function take(s, n) { const k = Math.min(n, BATCH, Math.floor(s.room)); s.room -= k; return k; }
   function add(s, n, best) { s.rolls = Math.min(MOST, s.rolls + n); s.best = rarer(s.best, best); }

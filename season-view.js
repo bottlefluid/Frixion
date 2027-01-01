@@ -389,21 +389,31 @@ function paintPass() {
   P.el.innerHTML = inLight(s, () => passHTML(s));
   P.el.scrollTop = top;
   const track = P.el.querySelector('.sp-track');
-  if (keep != null) track.scrollLeft = keep; else toLevel(P.sel.row === 'e' ? 'inf' : Math.max(P.sel.lv && stateOf(s, P.sel.row, P.sel.lv) === 'ready' ? P.sel.lv : 0, s.xp.level), false);
+  if (keep != null) track.scrollLeft = keep; else { toLevel(P.sel.row === 'e' ? 'inf' : Math.max(P.sel.lv && stateOf(s, P.sel.row, P.sel.lv) === 'ready' ? P.sel.lv : 0, s.xp.level), false); const e = edges(track); track.scrollLeft = Math.max(e.l, Math.min(e.r, track.scrollLeft)); }
   wireTrack(track);
+  if (P.slide && Date.now() - P.slide.at < 900) toLevel(P.slide.lv);   // (painted anew while it was on its way)
   wireFxPreviews(P.el.querySelector('.sp-cols'));
   runStage();
   const own = P.el.querySelector('.sp-own'), look = LOOKS[lookName(s.season)];
   if (own) wireFxPreviews(own);
   if (own && look.wire) look.wire(own, s, OWN);
 }
+// Brings a level to the middle. Whatever is clicked slides there (the user, 2027-01-01: "if I click ice cube it slides and
+// goes to the middle"), also the first and the last ones: the row has room for it at both ends (.sp-cols in season.css).
 function toLevel(lv, smooth = true) {
   const track = P.el.querySelector('.sp-track'), col = track && track.querySelector(`[data-col="${lv}"]`);
-  if (col) track.scrollTo({ left: col.offsetLeft - (track.clientWidth - col.clientWidth) / 2, behavior: smooth && !fxStill() ? 'smooth' : 'auto' });
+  if (!col) return;
+  track.scrollTo({ left: col.offsetLeft - (track.clientWidth - col.clientWidth) / 2, behavior: smooth && !fxStill() ? 'smooth' : 'auto' });
+}
+const slideTo = lv => { P.slide = { lv, at: Date.now() }; toLevel(lv); };
+// How far the row goes without showing that room: where it opens, and where the arrows end
+function edges(track) {
+  const box = track.firstElementChild, css = getComputedStyle(box), side = track.parentElement.querySelector('.sp-rows');
+  return { l: Math.max(0, parseFloat(css.paddingLeft) - side.offsetWidth - 12), r: Math.min(track.scrollWidth - track.clientWidth, box.offsetWidth - parseFloat(css.paddingRight) + 56 - track.clientWidth) };
 }
 // Drag the track with the mouse (a finger scrolls it by itself)
 function wireTrack(track) {
-  const arrows = () => { const a = P.el.querySelectorAll('.sp-arrow'); if (a.length < 2) return; a[0].disabled = track.scrollLeft < 4; a[1].disabled = track.scrollLeft > track.scrollWidth - track.clientWidth - 4; };
+  const arrows = () => { const a = P.el.querySelectorAll('.sp-arrow'); if (a.length < 2) return; const e = edges(track); a[0].disabled = track.scrollLeft < e.l + 4; a[1].disabled = track.scrollLeft > e.r - 4; };
   track.addEventListener('scroll', arrows, { passive: true });
   arrows();
   let from = null;
@@ -415,6 +425,7 @@ function wireTrack(track) {
     if (!from.moved) { from.moved = true; track.setPointerCapture(e.pointerId); track.classList.add('is-drag'); }
     track.scrollLeft = from.left - d / (window.uiZoom || 1);
   });
+  for (const ev of ['wheel', 'touchstart', 'pointerdown']) track.addEventListener(ev, () => { P.slide = null; }, { passive: true });   // (moving it by hand wins)
   const end = () => { if (from && from.moved) { track.__dragged = Date.now(); track.classList.remove('is-drag'); } from = null; };
   track.addEventListener('pointerup', end); track.addEventListener('pointercancel', end);
 }
@@ -451,7 +462,7 @@ const listWords = a => (a.length < 2 ? a[0] || '' : `${a.slice(0, -1).join(', ')
 function chooseNext(lv) {
   const s = F.state(), at = lv === undefined ? pickLevels(s).find(l => stateOf(s, 'f', l) === 'ready') : lv;
   if (at === undefined) return;
-  pick('f', at); toLevel(at);
+  pick('f', at); slideTo(at);
   P.el.querySelector('.sp-stage').scrollIntoView({ block: 'nearest', behavior: fxStill() ? 'auto' : 'smooth' });
 }
 // What a month's own part (LOOK.extra and LOOK.wire in its file) works with: the element is .sp-own, own() its memory
@@ -809,17 +820,17 @@ document.addEventListener('click', e => {
   if (!b || b.disabled) return;
   const act = b.dataset.sv, track = b.closest('.sp-track');
   if (track && Date.now() - (track.__dragged || 0) < 250) return;   // (that was a drag)
-  if (act === 'cell') pick(b.dataset.row, num(b.dataset.lv));
+  if (act === 'cell') { pick(b.dataset.row, num(b.dataset.lv)); slideTo(b.dataset.row === 'e' ? 'inf' : num(b.dataset.lv)); }
   else if (act === 'three') { P.look = num(b.dataset.i); P.el.querySelector('.sp-stage').innerHTML = stageHTML(F.state()); runStage(); const on = P.el.querySelector('.sp-three-i.is-on'); if (on) on.focus({ preventScroll: true }); }
   else if (act === 'choose') { const c = b.closest('[data-lv]'); chooseNext(c ? num(c.dataset.lv) : undefined); }
   else if (act === 'goal') claim({ action: 'claim', season: P.season, row: 'g', level: num(b.dataset.n) });
-  else if (act === 'claim-here') { const c = b.closest('.sp-cell'); P.sel = { row: c.dataset.row, lv: num(c.dataset.lv) }; claim({ action: 'claim', season: P.season, row: c.dataset.row, level: num(c.dataset.lv) }); }
+  else if (act === 'claim-here') { const c = b.closest('.sp-cell'); P.sel = { row: c.dataset.row, lv: num(c.dataset.lv) }; slideTo(c.dataset.row === 'e' ? 'inf' : num(c.dataset.lv)); claim({ action: 'claim', season: P.season, row: c.dataset.row, level: num(c.dataset.lv) }); }
   else if (act === 'claim') claim({ action: 'claim', season: P.season, row: P.sel.row, level: P.sel.lv, ...(b.dataset.pick ? { pick: b.dataset.pick } : {}) });
   else if (act === 'to') { const to = P.el.querySelector(b.dataset.to); if (to) to.scrollIntoView({ behavior: fxStill() ? 'auto' : 'smooth', block: to.offsetHeight > P.el.clientHeight ? 'start' : 'center' }); }
   else if (act === 'claim-all') claim({ action: 'claim_all', season: P.season });
   else if (act === 'claim-prev') claim({ action: 'claim_all', season: F.state().prev.id });
   else if (act === 'plans') openPremiumModal();
-  else if (act === 'left' || act === 'right') { const t = P.el.querySelector('.sp-track'); t.scrollBy({ left: (act === 'left' ? -1 : 1) * t.clientWidth * .75, behavior: fxStill() ? 'auto' : 'smooth' }); }
+  else if (act === 'left' || act === 'right') { const t = P.el.querySelector('.sp-track'), e = edges(t); P.slide = null; t.scrollTo({ left: act === 'left' ? Math.max(e.l, t.scrollLeft - t.clientWidth * .75) : Math.min(e.r, t.scrollLeft + t.clientWidth * .75), behavior: fxStill() ? 'auto' : 'smooth' }); }
   else if (act === 'wear') once(b, async () => { await equipShopItem(b.dataset.cat, b.dataset.id, !!b.dataset.off); if (over && over.el.contains(b)) { if (wearing({ cat: b.dataset.cat, id: b.dataset.id })) { b.textContent = 'Equipped'; b.dataset.sv = ''; } } else if (passShown() && b.closest('.sp-own')) paintPass(); else if (passShown() && P.sel) pick(P.sel.row, P.sel.lv, P.look); });
   else if (act === 'close') closeOver();
   else if (act === 'open') openBoxes(b.dataset.kind, num(b.dataset.n) || 1);
