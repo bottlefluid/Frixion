@@ -68,7 +68,7 @@ export const rng = s => () => { s |= 0; s = (s + 0x6D2B79F5) | 0; let t = Math.i
 // an evening: { tide: how high the water gets, waves: [{ size: how strong, foes: [kinds], way: which way they come }], hard }
 export function evening(b, d) {
   const r = rng(b * 1000 + d * 7 + 3), over = Math.max(0, d - DAYS), D = Math.min(d, DAYS), step = b * DAYS + D - 1, n = Math.min(9, 3 + Math.floor((D + 1) / 2) + (b > 1 ? 1 : 0) + Math.floor(over / 3)), boss = d % DAYS === 0;
-  const all = (20 + D * 11) * (1 + b * 0.62) * Math.pow(1.15, over), hard = (1 + step * 0.125 + step * step * 0.0046) * (b ? 0.55 + 0.45 * Math.min(1, (D - 1) / 4) : 1) * Math.pow(1.09, over) * (boss && b === 4 ? 0.8 : 1), kinds = COME.filter(k => step >= k[1]), waves = [];
+  const all = (20 + D * 11) * (1 + b * 0.62) * Math.pow(1.15, over), hard = (1 + step * 0.125 + step * step * 0.0046) * (b ? 0.42 + 0.58 * Math.min(1, (D - 1) / 5) : 1) * Math.pow(1.09, over) * (boss && b === 4 ? 0.8 : 1), kinds = COME.filter(k => step >= k[1]), waves = [];
   for (let i = 0; i < n; i++) {
     let left = all * (0.6 + 0.8 * i / (n - 1)) / n * (boss && i === n - 1 ? 0.8 : 1); const foes = [], pick = [], m = 1 + Math.floor(r() * Math.min(3, kinds.length)); for (let q = 0; q < m; q++) { let s = r() * kinds.reduce((a, k) => a + k[2] * (step - k[1] < 3 ? 1.7 : 1), 0); pick.push((kinds.find(k => (s -= k[2] * (step - k[1] < 3 ? 1.7 : 1)) <= 0) || kinds[0])[0]); }
     let q = 0; while (left > 0.5 && foes.length < 40) { let k = pick[q++ % pick.length]; if (FOES[k].c > left + 2) k = left < 2 ? 'hopper' : 'crab'; foes.push(k); left -= FOES[k].c; } if (boss && i === n - 1) foes.unshift(BEACHES[b].boss);

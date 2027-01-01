@@ -6,7 +6,7 @@ import { LEVELS, LEVEL_NAMES } from '../ocrng/card.js';
 import { popsWanted } from '../ocrng/pops.js';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const num = n => (n >= 1e9 ? (n / 1e9).toFixed(1).replace(/\.0$/, '') + 'b' : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'm' : Math.round(n).toLocaleString('en-US'));
+export const num = n => (typeof n === 'string' ? n : n >= 1e9 ? (n / 1e9).toFixed(1).replace(/\.0$/, '') + 'b' : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'm' : Math.round(n).toLocaleString('en-US'));
 export const POPS = [
   { s: '.mg-win', move: 'window', key: () => 'win', page: el => el.dataset.page, body: '.mg-body', items: '.mg-row, .mg-card, .mg-set' }, { s: '.mg-title', move: 'left', items: '.mg-go button, .mg-go p' }, { s: '.mg-prompt', move: 'up' }, { s: '.mg-says p', move: 'up' }, { s: '.mg-now', move: 'top', key: el => el.dataset.k }, { s: '.mg-hint', move: 'up' },
   { s: '.mg-big', move: 'big', t: 420 }, { s: '.mg-bars', move: 'left', hud: true }, { s: '.mg-burger', move: 'left', hud: true }, { s: '.mg-bar', move: 'bottom', hud: true }, { s: '.mg-top', move: 'top', hud: true }, { s: '.mg-count', move: 'right', key: el => el.dataset.k }, { s: '.oc-bubble', move: 'pop' }, { s: '.mg-turn', move: 'fade' },
@@ -55,7 +55,7 @@ export function createUi(g, H) {
     const b = win.querySelector('.mg-body'), top = b && win.dataset.page === page ? b.scrollTop : 0, f = win.contains(document.activeElement) && document.activeElement.dataset.f ? { f: document.activeElement.dataset.f } : null, keep = {}; if (win.dataset.page === page) win.querySelectorAll('[data-f]').forEach(x => { keep[x.dataset.f] = x.value; });
     html = h; win.innerHTML = h; win.dataset.page = page; win.classList.toggle('wide', !!p.wide); win.querySelector('.mg-body').scrollTop = top; win.querySelectorAll('[data-f]').forEach(x => { if (keep[x.dataset.f] !== undefined) x.value = keep[x.dataset.f]; }); if (f) { const x = win.querySelector(`[data-f="${f.f}"]`); if (x) x.focus(); }
   }
-  function open(id, a = null) { if (!pageOf(id)) return; page = id; arg = a; html = ''; sure = ''; if (id === 'board') board = null; if (id === 'friends') rooms = null; draw(); win.classList.remove('hidden'); shade.classList.remove('hidden'); el.classList.add('is-open'); g.sfx.play('click'); if (g.keys) for (const k in g.keys) g.keys[k] = g.keys[k] && 'wasd '.includes(k); H.opened(); }
+  function open(id, a = null) { if (!pageOf(id)) return; page = id; arg = a; html = ''; sure = ''; if (id === 'board') board = null; if (id === 'friends') rooms = null; draw(); q('.mg-says').textContent = ''; win.classList.remove('hidden'); shade.classList.remove('hidden'); el.classList.add('is-open'); g.sfx.play('click'); if (g.keys) for (const k in g.keys) g.keys[k] = g.keys[k] && 'wasd '.includes(k); H.opened(); }
   function close() { if (!page) return; const p = pageOf(page); page = null; win.classList.add('hidden'); shade.classList.add('hidden'); el.classList.remove('is-open'); if (p.closed) p.closed(g); H.closed(); }
   // ---------------- what a button does ----------------
   const form = k => { const x = win.querySelector(`[data-f="${k}"]`); return x ? x.value : ''; }, fail = e => { say(e && e.message ? e.message : 'That did not work. Try again.', 'bad'); g.sfx.play('no'); };

@@ -64,7 +64,7 @@ export async function enter(id, quiet) {
   await wait(60); g.veil.to = 0; g.rooted = false; going = false;
 }
 export async function leave(quiet) {
-  if (going) return; going = true; g.rooted = true; g.veil.to = 1; M.drop(); await wait(g.still || quiet ? 40 : 420); if (!g) return; const id = w && w.in; closeTemple(); if (w) { w.in = ''; const d = id && (id === 'end' ? map.gateDoor : map.doors[id]); if (d) { const x = d.x + sin(d.ry) * 9, z = d.z + cos(d.ry) * 9; g.run.put(x, map.walk.floor(x, d.y + 6, z, 0.7) + 0.1, z, d.ry); g.cam.yaw = d.ry + PI; } dirty(); } await wait(60); if (!g) return; g.veil.to = 0; g.rooted = false; going = false; if (id) goalText();
+  if (going) return; going = true; g.rooted = true; g.veil.to = 1; M.drop(); await wait(g.still || quiet ? 40 : 420); if (!g) return; const id = w && w.in; closeTemple(); if (w) { w.in = ''; const d = id && (id === 'end' ? map.gateDoor : map.doors[id]); if (d) { const e = id === 'night' ? 9 : 18, x = d.x + sin(d.ry) * e, z = d.z + cos(d.ry) * e; g.run.put(x, map.walk.floor(x, d.y + 6, z, 0.7) + 0.1, z, d.ry); g.cam.yaw = d.ry + PI; } dirty(); } await wait(60); if (!g) return; g.veil.to = 0; g.rooted = false; going = false; if (id) goalText();
 }
 function closeTemple() { if (T) { T.dispose(); T = null; folk.clear(); folk.all.push(...(folk.keep || [])); folk.keep = null; rubble.clear(); show(true); } pl = map; g.world.walk = map.walk; g.world.land = map.land; g.run.enter({ walk: map.walk, place: g.world }); M.enter(map); folk.enter(map); g.focus = null; }
 const wait = ms => new Promise(r => setTimeout(r, ms));

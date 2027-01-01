@@ -122,8 +122,8 @@ function lastSave() { const g = G, l = []; for (const b of [g.save1 && g.save1.b
 const friends = { list: new Set(), at: 0 }, friendly = uid => friends.list.has(uid) || !!(G.party && G.party.has(uid)), welcome = () => [...friends.list, ...(G.party || [])];
 // The items' pictures are drawn while the title is up already, a few in a frame, so nobody waits for them. What is on the screen comes first.
 function drawPics(g, gone) {
-  const want = new Set(); g.pics = new Proxy({}, { get(o, k) { if (!(k in o) && typeof k === 'string') want.add(k); return o[k]; } }); for (const k of g.spec.picFirst || []) want.add(k); let n = 0, since = performance.now(), long = 16;
-  pictures(g.spec.pics, g.spec.picTurn, { size: isTouch() ? 120 : 150, into: g.pics, want, gone, wait: async () => { const t = performance.now(); if (++n % 8 === 0 && !gone()) g.ui.draw(); if (t - since < Math.max(9, long * 0.5)) return; await frames(1); since = performance.now(); long = Math.min(80, since - t); } }).then(() => { if (!gone()) g.ui.draw(); }).catch(e => console.warn(e));
+  const want = new Set(); g.pics = new Proxy({}, { get(o, k) { if (!(k in o) && typeof k === 'string') want.add(k); return o[k]; } }); for (const k of g.spec.picFirst || []) want.add(k); let n = 0, owed = 0, since = performance.now(), long = 16;
+  pictures(g.spec.pics, g.spec.picTurn, { size: isTouch() ? 120 : 150, into: g.pics, want, gone, wait: async () => { const t = performance.now(); const due = [...want].filter(k => g.spec.pics[k] && !Object.hasOwn(g.pics, k)).length; if ((++n % 8 === 0 || owed && !due) && !gone()) g.ui.draw(); owed = due; if (t - since < Math.max(9, long * 0.5)) return; await frames(1); since = performance.now(); long = Math.min(80, since - t); } }).then(() => { if (!gone()) g.ui.draw(); }).catch(e => console.warn(e));
 }
 // ---------------- a lobby in place of the title screen ----------------
 // The game's own place is built while you walk around in the lobby already, a little in every picture

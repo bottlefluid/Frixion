@@ -60,7 +60,7 @@ const made = (r, budget, i, only) => { const kinds = Object.entries(CRAFT).filte
 export function waves(i) {
   const s = STOPS[i], r = rng(i * 131 + 17), size = 5 + s.r * 1.7 + s.k * 0.5;
   if (s.kind === 'fight') { const n = 4 + Math.floor(s.r / 3); return Array.from({ length: n }, (_, w) => made(r, size * (0.65 + 0.7 * w / (n - 1)), i)); }
-  if (s.kind === 'guard') return Array.from({ length: 5 }, (_, w) => made(r, size * (0.6 + w * 0.12), i)); if (s.kind === 'nest') return Array.from({ length: 12 }, () => made(r, size * 0.5, i)); if (s.kind === 'run') return Array.from({ length: 6 }, () => made(r, size * 0.45, i, ['dart', 'burr', 'stinger', 'leech']));
+  if (s.kind === 'guard') return Array.from({ length: 5 }, (_, w) => made(r, size * (0.5 + w * 0.11), i)); if (s.kind === 'nest') return Array.from({ length: 12 }, () => made(r, size * 0.5, i)); if (s.kind === 'run') return Array.from({ length: 6 }, () => made(r, size * 0.45, i, ['dart', 'burr', 'stinger', 'leech']));
   if (s.kind === 'boss') return Array.from({ length: 8 }, () => made(r, size * 0.42, i, ['dart', 'burr', 'stinger', 'leech'])); return [];
 }
 export const fallWave = w => made(rng(w * 977 + 5), 5 + w * 0.9, Math.min(47, w * 2)), fallHard = w => hard(w * 1.6), fallHarm = w => harm(w * 1.4);

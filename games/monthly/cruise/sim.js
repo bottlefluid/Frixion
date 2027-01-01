@@ -57,7 +57,7 @@ export function createSim(g, map, V) {
   function shot(who, n, s = 60) {
     if (!w || down > 0 || w.gate || w.dragon.hp <= 0 || D.mode === 'under') return; const soft = D.mode === 'slam' && D.t > 4 && D.t < 6.6 ? R.DRAGON.soft : 1, k = n * soft * (s < 6 ? 1.5 : 1); w.dragon.hp = max(0, w.dragon.hp - k); D.lost += k; w.hit = true; say('struck', { n: round(k), w: who, h: round(w.dragon.hp / w.dragon.max * 1000) / 10, s: round(s) }); if (w.dragon.hp > 0) return;
     if (day() === R.DAYS && !w.won) { w.gate = 1; B.forEach(b => slay(b)); plan = []; begin('rest', { side: 1 }); w.fires = {}; say('gate', 1); V.push('a'); V.push('h'); return; }
-    w.drove++; did('stagger'); const q = 1 + floor(day() / 9) + (w.won ? 2 : 0); put('scale', q); did('scales', q); say('stagger', { q, coins: 24 + day() * 2 }); down = R.DRAGON.rest[0] + (R.DRAGON.rest[1] - R.DRAGON.rest[0]) * min(1, day() / 28); D = { mode: 'under', m: { side: D.m.side || 1, seed: 1, z: 0 }, t: 0, step: 0, lost: 0 }; w.dragon.mode = 'under'; w.dragon.m = D.m; V.push('a'); V.push('d');
+    w.drove++; did('stagger'); if (D.mode === 'coil') did('coil'); const q = 1 + floor(day() / 9) + (w.won ? 2 : 0); put('scale', q); did('scales', q); say('stagger', { q, coins: 24 + day() * 2 }); down = R.DRAGON.rest[0] + (R.DRAGON.rest[1] - R.DRAGON.rest[0]) * min(1, day() / 28); D = { mode: 'under', m: { side: D.m.side || 1, seed: 1, z: 0 }, t: 0, step: 0, lost: 0 }; w.dragon.mode = 'under'; w.dragon.m = D.m; V.push('a'); V.push('d');
   }
 
   // ---------------- the way over the decks ----------------
