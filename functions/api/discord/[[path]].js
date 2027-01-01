@@ -62,12 +62,24 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 class Fail extends Error { constructor(status, message, extra) { super(message); this.status = status; this.extra = extra; } }
 const fail = (status, message, extra) => { throw new Fail(status, message, extra); };
 
-export async function onRequest({ request, env, params }) {
+// The Realtime Database's rules publish themselves (functions/_lib/frixion-rules.js). The timer comes by every 10 seconds anyway,
+// so once a minute this asks the main site, which has the key, to look. Only from the site the timer calls, never from a copy.
+let rulesAsked = 0;
+function askRules(ctx, url) {
+  if (url.hostname !== 'equilibrium-incarnate.pages.dev' || Date.now() - rulesAsked < 55000) return;
+  rulesAsked = Date.now();
+  const asked = fetch('https://frixionbeta.pages.dev/api/admin/rules-auto', { method: 'POST' }).then(r => { if (!r.ok) console.error('rules: the main site says', r.status); }, e => console.error('rules:', e));
+  try { ctx.waitUntil(asked); } catch (_) {}
+}
+
+export async function onRequest(ctx) {
+  const { request, env, params } = ctx;
   ENV = env;
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   const route = [].concat(params.path || []).join('/'), url = new URL(request.url);
   try {
     if (route === 'info' && request.method === 'GET') return json(await info(env, url));
+    if (route === 'tick' && request.method === 'POST') askRules(ctx, url);
     if (!env.DISCORD_BOT_TOKEN) fail(503, 'The Discord bridge is not set up on this site yet.');
     if (route === 'pull' && request.method === 'GET') return json(await pull(env, url));
     if (request.method === 'POST') {

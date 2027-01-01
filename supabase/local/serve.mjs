@@ -456,7 +456,7 @@ const ENVS = {
     AUTH_URL: 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/liquidalt', TEST_TOKENS: '1',
     OWNER_USERNAME: process.env.OWNER_USERNAME || 'Tester',
     // (Publish Rules: the file of this checkout goes to the Realtime Database emulator)
-    RTDB_RULES_URL: 'http://127.0.0.1:9000/.settings/rules.json?ns=liquidalt-default-rtdb',
+    RTDB_RULES_URL: 'http://127.0.0.1:9000/.settings/rules.json?ns=liquidalt-default-rtdb', RULES_AUTO: process.env.RULES_AUTO || '',   // (RULES_AUTO=1: newer rules go online by themselves here too)
     ASSETS: { fetch: async r => { const f = path.join(ROOT, path.normalize(new URL(r.url).pathname)); return fs.existsSync(f) ? new Response(fs.readFileSync(f)) : new Response('', { status: 404 }); } },
     UNUSUAL_SHIFT_MS: process.env.UNUSUAL_SHIFT_MS || '0', UNUSUAL_OPEN: process.env.UNUSUAL_OPEN || '', HALL_OPEN: process.env.HALL_OPEN || '',
     // (voice calls are signed with the service account's key online; here with one made for this run)

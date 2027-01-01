@@ -25124,7 +25124,8 @@ if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows
 // public.fx_status (the newest file in supabase/sql) compares every part of the database with how it was tested; the rules
 // let a place be read that the ones before them didn't. Both change here with the files. (After a change to database.rules.json:
 // raise rulesVersion there, and write 'rulesVersion/<it>' here.
-// The Publish Rules button puts the file online, and never one with a lower rulesVersion than the live one)
+// The server publishes the file by itself within a minute or two of an update, and never one whose rulesVersion isn't higher than
+// the live one. The Publish Rules button is for when that didn't work)
 const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'rulesVersion/503';
 const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
 const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
@@ -25143,9 +25144,11 @@ async function renderDatabaseTab() {
   // server that can't, asks for the place only the newest rules let anyone read.
   const place = () => (rtdb ? soon(rtdb.ref(NEWEST_RULES).once('value').then(() => true, e => /permission/i.test(String(e && (e.code || e.message))) ? false : null)) : null);
   const root = isRootOwnerNow();
+  let auto = null, stuck = '';   // (what the server last did by itself, and why it can't reach the live rules)
   const [sql, rules] = await Promise.all([
     soon(sbClient.rpc('fx_status').then(r => r.error ? (/^(PGRST202|42883)$/.test(r.error.code) ? { sql: 0 } : null) : r.data, () => null)),
-    root ? soon(orbsCall('rules', { action: 'check' }).then(r => r.state !== 'old')).catch(() => null).then(v => (v === null ? place() : v)) : place(),
+    root ? soon(orbsCall('rules', { action: 'check' }).then(r => { auto = r.auto && r.auto.n === r.n ? r.auto : null; return r.state !== 'old'; }))
+      .catch(e => { stuck = (e && !e.offline && e.message) || ''; return null; }).then(v => (v === null ? place() : v)) : place(),
   ]);
   if (!realOwner()) return;
   const line = (ok, text) => `<div class="dbs-line"><i class="dbs-dot ${ok === true ? 'ok' : ok === false ? 'bad' : ''}"></i><span>${esc(text)}</span></div>`;
@@ -25162,8 +25165,8 @@ async function renderDatabaseTab() {
           run + '<button type="button" class="btn-secondary slim" id="dbs-copy">Copy the List</button>', `<pre class="dbs-wrong">${esc(wrong.join('\n'))}</pre>`)
       : part('SQL (Supabase)', true, `Everything is in place. ${Number(sql.parts || 0).toLocaleString()} parts checked.`))
     + (rules === null ? part('Realtime Database rules (Firebase)', null, "Couldn't check the rules.")
-      : rules ? part('Realtime Database rules (Firebase)', true, 'The newest rules are published.')
-      : part('Realtime Database rules (Firebase)', false, "The newest rules aren't published yet.", (root ? '<button type="button" class="btn-primary slim" id="dbs-publish">Publish Rules</button>' : '')
+      : rules ? part('Realtime Database rules (Firebase)', true, auto && auto.self && auto.at ? `The newest rules were published automatically on ${new Date(auto.at).toLocaleString('en-US', clockOpts({ month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.` : 'The newest rules are published.' + (/Google key/.test(stuck) ? " Automatic publishing doesn't work: Frixion's Google key isn't allowed to change the rules." : ''))
+      : part('Realtime Database rules (Firebase)', false, "The newest rules aren't published yet." + (stuck || (auto && auto.why) ? ' ' + (stuck || auto.why) : ''), (root ? '<button type="button" class="btn-primary slim" id="dbs-publish">Publish Rules</button>' : '')
           + link(DB_RAW + 'database.rules.json', 'Open the File') + link(DB_RULES_PAGE, 'Open the Rules Page')))
     + `<div class="admin-block"><div class="ab-title">SapphireAI</div><div id="dbs-ai">${line(null, 'Checking...')}</div></div>`
     + foot;

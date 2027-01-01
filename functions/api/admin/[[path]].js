@@ -79,7 +79,7 @@ import { envelopeRoute, envelopesBack, envelopePathsOf } from '../../_lib/frixio
 import { voiceRoute, voiceAccountGone } from '../../_lib/frixion-voice.js';   // voice calls and screenshares: who may be in which room
 import { seasonRoute, seasonItems, seasonLog, seasonNow, seasonPath, gameXpFields } from '../../_lib/frixion-season.js';   // the Seasonal Pass, Christmas Day, New Years
 import { recapRoute, yearOver, recapPath } from '../../_lib/frixion-recap.js';   // the plugin Yearly Overviews
-import { rulesRoute } from '../../_lib/frixion-rules.js';   // Publish Rules in the Owner Panel's Database tab
+import { rulesRoute, rulesAuto } from '../../_lib/frixion-rules.js';   // Publish Rules in the Owner Panel's Database tab
 import { LIMITED_ID } from '../../../holiday-data.js';
 import { GOODS as HALL_GOODS } from '../../../games/hall/rules.js';
 import { cardFrozen } from '../../_lib/frixion-fbi.js';
@@ -109,7 +109,10 @@ export async function onRequest(context) {
     if (route === 'login-names' && request.method === 'POST') return json(await loginNames(env, request, await request.json().catch(() => ({}))));
     if (route === 'guest' && request.method === 'POST') return json(await guestLogin(env, request));
     if (route === 'set-owner' && request.method === 'POST') return json(await setOwnerRole(env, await request.json().catch(() => ({}))));
-    if (route === 'ip' && request.method === 'GET') return json(await ipCheck(env, request));
+    if (route === 'ip' && request.method === 'GET') {   // (every opened Frixion asks this once, so it's also when newer rules get noticed)
+      waitUntil(rulesAuto(env, request, rulesDeps()).catch(e => console.error('rules:', e)));
+      return json(await ipCheck(env, request));
+    }
     if (route === 'seen' && request.method === 'POST') return json(await ipSeen(env, request, await request.json().catch(() => ({}))));
     if (route === 'claims' && request.method === 'POST') return json(await setClaims(env, await request.json().catch(() => ({}))));
     if (route === 'earn' && request.method === 'POST') return json(await earn(env, await request.json().catch(() => ({}))));
@@ -165,6 +168,7 @@ export async function onRequest(context) {
     if (route === 'recap' && request.method === 'POST') return json(await recapRoute(env, await request.json().catch(() => ({})), recapDeps(env)));
     if (route === 'slapfall' && request.method === 'POST') return json(await slapfallRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'venion' && request.method === 'POST') return json(await venionRoute(env, await request.json().catch(() => ({})), venionDeps()));
+    if (route === 'rules-auto' && request.method === 'POST') return json(await rulesAuto(env, request, rulesDeps()));
     if (route === 'rules' && request.method === 'POST') return json(await rulesRoute(env, request, await request.json().catch(() => ({})), rulesDeps()));
     if (route === 'hall' && request.method === 'POST') return json(await hallRoute(env, await request.json().catch(() => ({})), hallDeps()));
     if (route === 'jobs' && request.method === 'POST') return json(await jobsRoute(env, await request.json().catch(() => ({})), jobsDeps()));
@@ -241,7 +245,7 @@ const seasonDeps = () => ({
   yearOver, isRoot: isRootOwner,     // (testing a date: only OWNER_USERNAME)
 });
 // The Realtime Database's rules (functions/_lib/frixion-rules.js): the root Owner's Publish Rules button
-const rulesDeps = () => ({ caller, mine, fsGetMany, resolveEffectiveUser, isRoot: isRootOwner, fail, slowDown, googleToken });
+const rulesDeps = () => ({ caller, mine, fsGetMany, resolveEffectiveUser, isRoot: isRootOwner, fail, slowDown, googleToken, fsGet, fsPatch });
 // Yearly Overviews (functions/_lib/frixion-recap.js)
 const recapDeps = env => ({
   caller, mine, fsGetMany, fsCommit, setDocWrite, fail, slowDown, resolveEffectiveUser, isOwner: u => isRealOwner(u), eggTiers: EGGS, isRoot: isRootOwner, dbCall: (name, args) => callDb(env, name, args),
