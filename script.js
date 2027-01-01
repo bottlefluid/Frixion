@@ -25126,7 +25126,7 @@ if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows
 // raise rulesVersion there, and write 'rulesVersion/<it>' here.
 // The server publishes the file by itself within a minute or two of an update, and never one whose rulesVersion isn't higher than
 // the live one. The Publish Rules button is for when that didn't work)
-const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'rulesVersion/503';
+const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'rulesVersion/504';
 const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
 const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
 const DB_RULES_PAGE = 'https://console.firebase.google.com/project/liquidalt/database/liquidalt-default-rtdb/rules';
