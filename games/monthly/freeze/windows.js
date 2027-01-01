@@ -16,7 +16,7 @@ const tile = (g, id, n, a, on) => cell(g, id, `${a}:${id}`, { name: R.ITEM[id].n
 // The sheet of paper next to the squares: what is picked, large, what it takes and the button
 const sheet = (g, id, name, text, rest = '') => `<aside class="fz-sheet"><div class="fz-show">${pic(g, id)}</div><h4>${name}</h4><p>${text}</p>${rest}</aside>`;
 const order = o => R.ITEMS.map(i => i.id).filter(k => o[k] > 0), need = (g, me, w, cost) => (w.easy ? '' : `<div class="fz-need">${Object.entries(cost).map(([k, n]) => { const h = (me.bag[k] || 0) + (w.crate[k] || 0); return `<span class="${h >= n ? 'ok' : 'no'}" title="${R.ITEM[k].name}">${pic(g, k)}<b>${num(min(h, 9999))}/${n}</b></span>`; }).join('')}</div>`);
-let sel = null, amount = 'all', base = null, made = null, put = null, role = null, leaf = 'letters', read = null, came = null;
+let sel = null, amount = 'all', base = null, made = null, put = null, role = null, seen = null, leaf = 'letters', read = null, came = null;
 
 const has = (me, w, r) => (r.level ? r.level <= w.bench : r.coat ? me.coat >= r.coat : r.bag ? me.level >= r.bag : r.gear ? me.shoes : r.tool ? (r.tool === 'torch' ? me.torch > 120 : me.tools.includes(r.tool) || { axe2: ['axe3', 'axe4'], axe3: ['axe4'], spear: ['spear2'], bow: ['crossbow'] }[r.tool]?.some(t => me.tools.includes(t))) : false);
 const picOf = r => (r.level ? 'bench' + r.level : r.coat ? 'coat' + r.coat : r.bag ? 'bag' + r.bag : r.gear || r.tool || r.item), doing = i => (i.eat ? (i.id === 'tea' ? 'Drink' : 'Eat') : i.heal ? 'Use' : '');
@@ -58,9 +58,9 @@ export const pages = {
       return `<nav class="fz-tabs">${marks.map(([id, n, c]) => `<button type="button" data-a="leaf:${id}"${leaf === id ? ' class="on"' : ''}>${n}<b>${c}</b></button>`).join('')}</nav><div class="fz-book">${inside}</div>`;
     },
     act(g, a) { const [k, v] = a.split(':'); if (k === 'leaf') { leaf = v; g.sfx.play('click'); } if (k === 'read') { read = +v; g.sfx.play('click'); } g.ui.show(); }, closed() { came = null; } },
-  roles: { name: 'Roles', wide: true, head: g => `<span class="fz-room">${num((g.save1 && g.save1.me && g.save1.me.embers) || 0)} Embers</span>`,
-    body(g) {
-      const v = (g.save1 && g.save1.me) || R.fresh(); if (!role) role = v.role; const r = R.ROLE[role], mine = v.roles.includes(r.id), on = v.role === r.id; return `<div class="fz-split"><div><div class="fz-grid fz-four">${R.ROLES.map(x => cell(g, FACE[x.id], 'see:' + x.id, { name: x.name, on: x.id === role, ok: x.id === v.role, lock: !v.roles.includes(x.id), note: v.roles.includes(x.id) ? '' : `${x.cost} Embers` })).join('')}</div></div>
+  roles: { name: 'Roles', wide: true, closed() { role = seen = null; }, head: g => `<span class="fz-room">${num((g.save1 && g.save1.me && g.save1.me.embers) || 0)} Embers</span>`,
+    body(g, a) {
+      const v = (g.save1 && g.save1.me) || R.fresh(); if (a && a !== seen) role = seen = a; if (!role) role = v.role; const r = R.ROLE[role], mine = v.roles.includes(r.id), on = v.role === r.id; return `<div class="fz-split"><div><div class="fz-grid fz-four">${R.ROLES.map(x => cell(g, FACE[x.id], 'see:' + x.id, { name: x.name, on: x.id === role, ok: x.id === v.role, lock: !v.roles.includes(x.id), note: v.roles.includes(x.id) ? '' : `${x.cost} Embers` })).join('')}</div></div>
         ${sheet(g, FACE[r.id], r.name, r.text, `<div class="fz-do"><button type="button" class="mg-btn${on ? '' : ' main'}" data-a="role:${r.id}"${on || (!mine && v.embers < r.cost) ? ' disabled' : ''}>${on ? 'Picked' : mine ? 'Pick' : `${r.cost} Embers`}</button></div>`)}</div><p class="fz-foot">Every night gives an Ember, every tenth night five more. A role counts from your next game on.</p>`;
     },
     act(g, a) { if (a.startsWith('see:')) { role = a.slice(4); g.sfx.play('click'); g.ui.show(); } if (a.startsWith('role:')) g.ask('role', { id: a.slice(5) }).then(() => { g.sfx.play('buy'); g.ui.show(); }).catch(e => { g.ui.say(e.message, 'bad'); g.sfx.play('no'); }); } },

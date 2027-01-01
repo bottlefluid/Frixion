@@ -10,6 +10,9 @@
 //   start(g, data, as)  data: the saved world or null, as: 'own' (alone, or others may come) or 'guest'
 //   tick(g, dt, t)      every picture while somebody plays       after(g, dt, t)   the same, once you have moved
 //   pack(g)             what is saved                            stop(g)           the game goes away
+//   lobby               a second spec (Object.create of the first) for a place you walk around in before you play, in place of the title
+//                       screen: its own build, start, tick, near and so on. It is there first, the game's place is built behind it.
+//                       Both builds then return root (a THREE.Group), and friends meet there in rooms of their own (id + '-lobby')
 //   use(g), near(g), slots(g), pick(g, i), tell(g), joined, left, event, state, owner, move(g, IN, dt), camera(g, dt)
 // Frixion's server (functions/_lib/frixion-monthly.js) keeps the saves, says when a game is open and counts what counts.
 // ============================================================
@@ -49,31 +52,31 @@ export async function play(spec, { early = false, join: friend = null, base } = 
   const g = G = {
     spec, early, me: { uid: me.uid, name: me.name }, root: shell(spec), listeners: [], others: new Map(), looks: new Map(), keys: {}, joy: { x: 0, y: 0 }, press: false, still: calm(), sfx: QUIET, closed: false, bubbles: new Map(), mode: 'load', dirty: false, savedAt: 0, clock: 0, at: 0, t: 0,
     cam: { yaw: 0, pitch: 0.3, zoom: 19, dist: 19, side: 0, kp: 0, kr: 0, vp: 0, vr: 0, up: 4.4 }, turn: createTurn(), free: createFreecam({ far: spec.far || 160, speed: 34, still: () => !!(G && G.still), changed: freeChanged }), veil: { is: 0, to: 0 }, own: { safe: false, fly: false, speed: 1, jump: 1, size: 1 }, owner: false, held: null, pace: 1, rooted: false, size: 1, used: 0,
-    now, on, say: (t, k) => g.ui && g.ui.say(t, k), kick, bubble, emote, endEmote, hold, saveSoon: () => { g.dirty = true; }, save, ask, close: () => stop(), clamp, grab, drop, freecam, playAs, toTitle, setting, count: 0, pointer, ground: (x, z) => g.world.land ? g.world.land.ground(x, z) : 0, send: (type, data, to) => g.room.send(type, data, to), get host() { return g.room.isHost; }, get low() { return isLow(g.settings.graphics); }, get size1() { return g.room.size; },
+    now, on, say: (t, k) => g.ui && g.ui.say(t, k), kick, bubble, emote, endEmote, hold, saveSoon: () => { g.dirty = true; }, save, ask, close: () => stop(), clamp, grab, drop, freecam, playAs, toTitle, setting, talk: path => { if (path) chat(path); else if (g.chat) { g.chat.destroy(); g.chat = null; } }, letGo: uid => remove(uid), saved: () => { const l = lastSave(); return l ? l.w : null; }, count: 0, pointer, ground: (x, z) => g.world.land ? g.world.land.ground(x, z) : 0, send: (type, data, to) => g.room.send(type, data, to), get host() { return g.room.isHost; }, get low() { return isLow(g.settings.graphics); }, get size1() { return g.room.size; },
   };
   g.settings = readSettings(spec, api); const gone = () => g.closed || G !== g, step = (v, t) => { const b = $q('.mg-load i b'); if (b) b.style.width = Math.round(v * 100) + '%'; };
   document.body.appendChild(g.root); document.body.classList.add('monthly-open'); if (isTouch()) g.unwhole = wholeScreen(spec.look.back || '#10141c');
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__mgDebug = { state: () => G, THREE };   // (for test scripts on your own computer)
   try {
     await Promise.all(styles.filter(Boolean)); await sleep(30); if (gone()) return;
-    g.room = createRoom(api.rtdb, api.firebase, g.me.uid, spec.id, {
+    const L = spec.lobby, hooks = {
       ...(api.personOf ? { nameOf: uid => api.personOf(uid).then(p => p && p.name) } : {}),
-      joined: (uid, d) => { if (g.room.host === g.me.uid && !g.room.isAll && !friendly(uid)) { g.room.kick(uid); return; } add(uid, d); if (now() - g.joinedAt > 2500) tellAll(`${d.name || uid} joined the game.`); if (spec.joined) spec.joined(g, uid); g.ui.show(); }, changed: update,
-      left: uid => { const o = g.others.get(uid); if (!o) return; tellAll(`${o.data.name || uid} left the game.`); remove(uid); if (spec.left) spec.left(g, uid); g.ui.show(); },
-      pos: heard, event: (from, type, data) => { if (g.mode === 'play') spec.event(g, from, type, data); }, state: (key, data) => { if (g.mode === 'play') spec.state(g, key, data); else (g.early1 ||= new Map()).set(key, data); },
-      over: why2 => { if (g.mode !== 'play') return; const t = why2 === 'elsewhere' ? 'You opened this game somewhere else.' : why2 === 'out' ? 'You were taken out of this game.' : `${g.hostName || 'The host'} closed the game.`; toTitle(false); g.ui.say(t, 'bad'); },
-    });
+      joined: (uid, d) => { if (g.room.host === g.me.uid && !g.room.isAll && !friendly(uid)) { g.room.kick(uid); return; } add(uid, d); if (!g.lobby && now() - g.joinedAt > 2500) tellAll(`${d.name || uid} joined the game.`); if (g.spec.joined) g.spec.joined(g, uid); g.ui.show(); }, changed: update,
+      left: uid => { const o = g.others.get(uid); if (!o) return; if (!g.lobby) tellAll(`${o.data.name || uid} left the game.`); remove(uid); if (g.spec.left) g.spec.left(g, uid); g.ui.show(); },
+      pos: heard, event: (from, type, data) => { if (g.mode === 'play') g.spec.event(g, from, type, data); }, state: (key, data) => { if (g.mode === 'play') g.spec.state(g, key, data); else (g.early1 ||= new Map()).set(key, data); },
+      over: why2 => { if (g.mode !== 'play') return; if (g.lobby) { g.spec.over(g, why2); return; } const t = why2 === 'elsewhere' ? 'You opened this game somewhere else.' : why2 === 'out' ? 'You were taken out of this game.' : `${g.hostName || 'The host'} closed the game.`; toTitle(false); g.ui.say(t, 'bad'); },
+    }; g.rooms = { game: createRoom(api.rtdb, api.firebase, g.me.uid, spec.id, hooks) }; if (L) { g.rooms.lobby = createRoom(api.rtdb, api.firebase, g.me.uid, spec.id + '-lobby', hooks); g.game = spec; g.spec = L; g.lobby = true; g.places = {}; } g.room = g.rooms.lobby || g.rooms.game;
     begin(spec.id, g.settings.graphics); renderer(); LOOK.uGlow.value = 1; LOOK.uLamp.value = 1; const state = ask('state'); state.catch(() => {}); step(0.08);
     try { g.sfx = createSound(spec.sounds); g.sfx.set({ sound: g.settings.sound }); } catch (e) {}
-    g.puffs = createPuffs(g.scene, g.still, g.low); g.world = await spec.build(g, v => { step(0.08 + v * 0.6); return sleep(0); }); if (gone()) return;
+    g.puffs = createPuffs(g.scene, g.still, g.low); g.world = await g.spec.build(g, v => { step(0.08 + v * 0.6); return sleep(0); }); if (gone()) return; if (L) g.places.lobby = g.world;
     g.closet = createCloset(spec.models || {}, spec.hold || {}, spec.uses || {}, { still: g.still, low: g.low }); g.pics = {}; step(0.7);
     let S = null; try { S = await state; } catch (e) { if (e && e.status === 403) throw e; g.offline = true; } if (gone()) return; if (S) { g.save1 = S; g.owner = !!S.owner; g.skew = (+S.now || Date.now()) - Date.now(); }
     g.p = createPerson(g.scene, { name: g.me.name, glove: null, still: g.still, low: g.low, mine: true }); g.hand = createHand(g.closet, g.p, { still: g.still }); g.p.root.visible = false; g.run = createRunner(HOOKS); g.touch = isTouch(); g.ui = createUi(g, UI); input(); g.pops = createPops(g.root, [...POPS, ...(spec.pops || [])]); if (!spec.own) dressMe();
     if (g.world.walk) { g.run.enter({ walk: g.world.walk, place: g.world }); g.run.put(0, g.ground(0, 0) + 0.1, 0, 0); }
     g.ring = createEmoteRing({ host: g.root, corner: 12, touch: () => g.touch, still: () => g.still, onPick: e => { emote(e.id); grab(); } }); on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true);
-    spec.title(g, 0, 0); const bad = await warm(g.gl, g.scene, g.camera, { over: gone, step: v => step(0.7 + v * 0.3) }); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; }
-    begun(); g.at = performance.now(); g.mode = 'title'; g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return; step(1); on(document, 'visibilitychange', () => { if (document.hidden) save(true); }); on(window, 'pagehide', () => save(true));
-    if (!early && api.playing) api.playing(spec.name); await sleep(60); if (gone()) return; $q('.mg-load').classList.add('gone'); setTimeout(() => { if (!gone()) $q('.mg-load').remove(); }, 700); g.ui.title(true); g.pops.enter(); if (spec.pics) drawPics(g, gone);
+    if (L) L.start(g); else spec.title(g, 0, 0); const bad = await warm(g.gl, g.scene, g.camera, { over: gone, step: v => step(0.7 + v * 0.3) }); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; }
+    begun(); g.at = performance.now(); g.mode = L ? 'play' : 'title'; if (L) { g.p.root.visible = true; g.savedAt = g.at; } g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return; step(1); on(document, 'visibilitychange', () => { if (document.hidden) save(true); }); on(window, 'pagehide', () => save(true));
+    if (!early && api.playing) api.playing(spec.name); await sleep(60); if (gone()) return; $q('.mg-load').classList.add('gone'); setTimeout(() => { if (!gone()) $q('.mg-load').remove(); }, 700); if (L) { g.ui.play(); g.ui.show(); } else g.ui.title(true); g.pops.enter(); if (spec.pics) drawPics(g, gone); if (L) { g.ready = later(g, gone); g.ready.catch(() => {}); if (g.offline) g.ui.say('The server can\'t be reached. Your game is saved in this browser until it can.', 'bad'); }
     if (friend && spec.friends) playAs({ room: friend }).catch(e => g.ui.say(e.message, 'bad'));
   } catch (e) {
     if (gone() || gaveUp(g.gl)) return; console.error(e); api.toast(e && e.said ? e.message : `${spec.name} could not load. Try again in a moment.${why(e)}`, 'error'); stop();
@@ -81,9 +84,9 @@ export async function play(spec, { early = false, join: friend = null, base } = 
 }
 export function stop() {
   const g = G; if (!g || g.closed) return; if (g.mode === 'play') save(true); g.closed = true; begun(); cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect();
-  if (g.room) g.room.end(); if (!g.early && API().playing) API().playing(''); if (g.pops) g.pops.stop(); for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
+  for (const k in g.rooms || {}) g.rooms[k].end(); if (!g.early && API().playing) API().playing(''); if (g.pops) g.pops.stop(); for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
   g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o)); if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {});
-  try { if (g.world) g.spec.stop(g); } catch (e) { console.warn(e); } g.others.forEach(o => { o.hand.dispose(); o.p.dispose(); }); if (g.hand) g.hand.dispose(); if (g.p) g.p.dispose(); if (g.closet) g.closet.dispose(); if (g.world && g.world.dispose) g.world.dispose(); if (g.puffs) g.puffs.dispose(); g.sfx.dispose();
+  try { if (g.world) g.spec.stop(g); if (g.lobby) g.game.stop(g); else if (g.game) g.game.lobby.stop(g); } catch (e) { console.warn(e); } g.others.forEach(o => { o.hand.dispose(); o.p.dispose(); }); if (g.hand) g.hand.dispose(); if (g.p) g.p.dispose(); if (g.closet) g.closet.dispose(); for (const w of g.places ? Object.values(g.places) : [g.world]) if (w && w.dispose) w.dispose(); if (g.puffs) g.puffs.dispose(); g.sfx.dispose();
   if (g.gl) { freeShared(); freeShapes(); freeWeather(); g.gl.dispose(); g.gl.forceContextLoss(); } leave(); g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('monthly-open'); G = null;
 }
 export const isOpen = () => !!G;
@@ -96,7 +99,7 @@ function shell(spec) {
   const r = document.createElement('div'); r.id = 'monthly'; r.dataset.game = spec.id; for (const k in spec.look) r.style.setProperty('--' + k, spec.look[k]);
   r.innerHTML = `<canvas class="mg-canvas"></canvas><div class="mg-edge"></div><div class="mg-red"></div><div class="mg-bubbles"></div>
   <div class="mg-pad hidden"><div class="mg-stick"><i></i></div><button type="button" class="mg-b mg-b-use hidden"></button><button type="button" class="mg-b mg-b-item hidden" aria-label="Use"></button><button type="button" class="mg-b mg-b-more hidden"></button><button type="button" class="mg-b mg-b-jump" aria-label="Jump"><svg viewBox="0 0 48 48"><path d="M13 27L24 15l11 12M24 16v21"/></svg></button><button type="button" class="mg-b mg-b-down" aria-label="Down"><svg viewBox="0 0 48 48"><path d="M13 21l11 12 11-12M24 32V11"/></svg></button></div>
-  <div class="mg-lock hidden"></div><div class="mg-veil"></div><div class="mg-load"><b>${spec.name}</b><i><b></b></i></div>
+  <div class="mg-lock hidden"></div><div class="mg-veil"></div><div class="mg-wait hidden"><i></i></div><div class="mg-load"><b>${spec.name}</b><i><b></b></i></div>
   <div class="mg-turn hidden"><b>Turn your phone sideways</b><button type="button" class="mg-out">Leave</button></div>`; return r;
 }
 
@@ -106,34 +109,47 @@ function ask(action, body = {}, o) { const g = G, p = queue.then(() => API().mon
 // The world is written down every two minutes when something has changed, and when you go. A copy stays in this browser, in case the server can't be reached.
 const kept = () => `monthly.${G.spec.id}${G.early ? '.e' : ''}.${G.me.uid}`;
 function save(now1) {
-  const g = G; if (!g || g.mode !== 'play' || !g.dirty || !g.host || g.saving) return; let blob; try { blob = JSON.stringify({ v: 1, t: Date.now() + (g.skew || 0), w: g.spec.pack(g) }); } catch (e) { console.error(e); return; } g.dirty = false; g.savedAt = performance.now(); try { localStorage.setItem(kept(), blob); } catch (e) {}
+  const g = G; if (!g || g.mode !== 'play' || g.lobby || !g.dirty || !g.host || g.saving) return; let blob; try { blob = JSON.stringify({ v: 1, t: Date.now() + (g.skew || 0), w: g.spec.pack(g) }); } catch (e) { console.error(e); return; } g.dirty = false; g.savedAt = performance.now(); try { localStorage.setItem(kept(), blob); } catch (e) {}
   const sum = g.spec.sum ? g.spec.sum(g) : '', since = (g.save1 && g.save1.wiped) || 0; if (now1) { API().monthlyCall('save', { game: g.spec.id, early: g.early || undefined, blob, sum, since }, blob.length < 60000 ? { keepalive: true } : undefined).catch(() => {}); return; } g.saving = true; ask('save', { blob, sum, since }).then(a => { if (G === g) { g.saving = false; if (a && a.gone) { reset(a.wiped); return; } g.offline = false; if (g.save1) { g.save1.blob = blob; g.save1.sum = sum; } } }, () => { if (G === g) { g.saving = false; g.dirty = true; g.savedAt = performance.now() - 60000; } });
 }
 // The Owner has reset you while you were playing: back to the title screen, and nothing of the old world is kept.
-function reset(wiped) { const g = G; g.save1 = { ...(g.save1 || {}), blob: null, sum: '', wiped }; try { localStorage.removeItem(kept()); } catch (e) {} toTitle(false); g.ui.title(true); g.ui.say('Your progress in this game was reset.', 'bad'); ask('play').catch(() => {}); }
+function reset(wiped) { const g = G; g.save1 = { ...(g.save1 || {}), blob: null, sum: '', wiped }; try { localStorage.removeItem(kept()); } catch (e) {} toTitle(false); if (!g.game) g.ui.title(true); g.ui.say('Your progress in this game was reset.', 'bad'); ask('play').catch(() => {}); }
 // what was saved last: the server's or this browser's
 function lastSave() { const g = G, l = []; for (const b of [g.save1 && g.save1.blob, (() => { try { return localStorage.getItem(kept()); } catch (e) { return null; } })()]) { try { const v = b && JSON.parse(b); if (v && v.w) l.push(v); } catch (e) {} } const gone = (g.save1 && g.save1.wiped) || 0; return l.filter(v => v.t > gone).sort((a, b) => b.t - a.t)[0] || null; }
 
 // ---------------- from the title screen into the game and back ----------------
-const friends = { list: new Set(), at: 0 }, friendly = uid => friends.list.has(uid);
+// (party: who started with you from the lobby. They may come in, friends or not)
+const friends = { list: new Set(), at: 0 }, friendly = uid => friends.list.has(uid) || !!(G.party && G.party.has(uid)), welcome = () => [...friends.list, ...(G.party || [])];
 // The items' pictures are drawn while the title is up already, a few in a frame, so nobody waits for them. What is on the screen comes first.
 function drawPics(g, gone) {
-  const want = new Set(); g.pics = new Proxy({}, { get(o, k) { if (!(k in o) && typeof k === 'string') want.add(k); return o[k]; } }); let n = 0, since = performance.now(), long = 16;
+  const want = new Set(); g.pics = new Proxy({}, { get(o, k) { if (!(k in o) && typeof k === 'string') want.add(k); return o[k]; } }); for (const k of g.spec.picFirst || []) want.add(k); let n = 0, since = performance.now(), long = 16;
   pictures(g.spec.pics, g.spec.picTurn, { size: isTouch() ? 120 : 150, into: g.pics, want, gone, wait: async () => { const t = performance.now(); if (++n % 8 === 0 && !gone()) g.ui.draw(); if (t - since < Math.max(9, long * 0.5)) return; await frames(1); since = performance.now(); long = Math.min(80, since - t); } }).then(() => { if (!gone()) g.ui.draw(); }).catch(e => console.warn(e));
 }
-async function playAs({ fresh = false, room = null } = {}) {
+// ---------------- a lobby in place of the title screen ----------------
+// The game's own place is built while you walk around in the lobby already, a little in every picture
+async function later(g, gone) {
+  const spec = g.game; let W; try { W = await spec.build(g, v => { g.done = v * 0.7; return frames(1); }); if (gone()) { try { W.dispose(); } catch (e) {} return; } W.root.visible = false; g.places.game = W; } catch (e) { console.error(e); throw Object.assign(new Error(`${spec.name} could not load. Close it and try again.`), { said: true }); }
+  const bad = await warm(g.gl, g.scene, g.camera, { root: W.root, over: gone, piece: 7, step: v => { g.done = 0.7 + v * 0.3; } }); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; } g.done = 1;
+}
+async function waitReady() { const g = G, el = $q('.mg-wait'); if (g.done !== 1) { const t = setInterval(() => { if (G !== g) { clearInterval(t); return; } el.classList.remove('hidden'); el.firstChild.style.width = Math.round((g.done || 0) * 100) + '%'; }, 200); try { await g.ready; } finally { clearInterval(t); el.classList.add('hidden'); } } else await g.ready; }
+function place(home) { const g = G, P = g.places; g.lobby = home; g.spec = home ? g.game.lobby : g.game; g.room = home ? g.rooms.lobby : g.rooms.game; g.world = home ? P.lobby : P.game; P.lobby.root.visible = home; if (P.game) P.game.root.visible = !home; for (const l of g.lamps) l.intensity = 0; g.focus = null; g.cam.near = undefined; g.run.enter({ walk: g.world.walk, place: g.world }); }
+function home() { const g = G; place(true); g.party = null; g.hostName = ''; g.mode = 'play'; g.p.root.visible = true; g.spec.start(g); g.ui.play(); g.ui.show(); }
+async function back() { const g = G; g.mode = 'going'; g.veil.to = 1; await sleep(g.still ? 60 : 380); if (G !== g || g.closed) return; end(); g.game.idle(g); home(); await frames(3); if (G === g) { g.veil.to = 0; g.lockFree = false; } }
+// group: who comes along from the lobby. wait: the one who leads is only just opening it
+async function playAs({ fresh = false, room = null, group = null, wait = false } = {}) {
   const g = G; if (g.mode === 'going') return; const was = g.mode; g.mode = 'going'; g.sfx.resume(); g.veil.to = 1; g.ui.close(); await sleep(g.still ? 60 : 380); if (G !== g || g.closed) return;
   try {
-    if (was === 'play') { g.mode = 'play'; save(true); end(); g.mode = 'going'; } if (API().friends) { const l = await API().friends().catch(() => []); friends.list = new Set(l.map(f => f.uid)); }
-    g.joinedAt = now(); g.early1 = new Map(); if (room) { await g.room.join(room, { name: g.me.name, look: g.look || 0 }); g.hostName = (g.room.roster[room] || {}).name || room; for (let i = 0; i < 40 && !g.early1.size; i++) await sleep(100); }
+    if (was === 'play') { g.mode = 'play'; save(true); end(); g.mode = 'going'; } if (g.game) { g.room = g.rooms.game; g.party = group && group.length ? new Set(group) : null; } if (API().friends) { const l = await API().friends().catch(() => []); friends.list = new Set(l.map(f => f.uid)); }
+    g.joinedAt = now(); g.early1 = new Map(); if (room) { for (let i = 0; ; i++) try { await g.room.join(room, { name: g.me.name, look: g.look || 0 }); break; } catch (e) { if (!wait || i > 14 || G !== g) throw e; await sleep(900); } g.hostName = (g.room.roster[room] || {}).name || room; for (let i = 0; i < 40 && !g.early1.size; i++) await sleep(100); }
+    if (g.party && !room) await openRoom(false).catch(() => {}); if (g.game) { await waitReady(); if (G !== g || g.closed) return; place(false); }
     if (fresh) { const f = await ask('fresh').catch(() => null); if (g.save1) { g.save1.blob = null; g.save1.wiped = (f && f.wiped) || Date.now() + (g.skew || 0); } try { localStorage.removeItem(kept()); } catch (e) {} } const data = room || fresh ? null : lastSave();
-    g.mode = 'play'; g.p.root.visible = !g.spec.own; g.cam.near = undefined; g.dirty = !room; g.savedAt = performance.now(); g.spec.start(g, data && data.w, room ? 'guest' : 'own'); if (room) for (const [k, d] of g.early1) g.spec.state(g, k, d); g.early1 = null; if (room) chat(`monthly/rooms/${room}/chat`); g.ui.title(false); g.ui.show(); ask('play', room ? { host: room } : {}).catch(() => {});
-  } catch (e) { console.error(e); if (G !== g) return; g.mode = 'title'; g.room.leave(); g.veil.to = 0; g.ui.title(true); throw e; }
+    g.mode = 'play'; g.p.root.visible = !g.spec.own; g.cam.near = undefined; g.dirty = !room; g.savedAt = performance.now(); g.spec.start(g, data && data.w, room ? 'guest' : 'own'); if (room) for (const [k, d] of g.early1) g.spec.state(g, k, d); g.early1 = null; if (room) chat(`monthly/rooms/${room}/chat`); else if (g.room.on && g.spec.opened) g.spec.opened(g); if (g.game) g.ui.play(); else g.ui.title(false); g.ui.show(); ask('play', room ? { host: room } : {}).catch(() => {});
+  } catch (e) { console.error(e); if (G !== g) return; g.room.leave(); if (g.chat) { g.chat.destroy(); g.chat = null; } for (const uid of [...g.others.keys()]) remove(uid); g.veil.to = 0; if (g.game) home(); else { g.mode = 'title'; g.ui.title(true); } throw e; }
   await frames(3); if (G === g) { g.veil.to = 0; g.lockFree = false; }
 }
 function end() { const g = G; g.spec.leave && g.spec.leave(g); g.free.stop(true); for (const uid of [...g.others.keys()]) remove(uid); if (g.chat) { g.chat.destroy(); g.chat = null; } g.room.leave(); hold(null); endEmote(); setLock(false); g.p.root.visible = false; }
-function toTitle(saves = true) { const g = G; if (g.mode !== 'play') return; if (saves) save(); g.ui.close(); end(); g.mode = 'title'; if (g.spec.idle) g.spec.idle(g); g.ui.title(true); }
-async function openRoom(all) { const g = G; if (g.room.on || g.early) return; const l = API().friends ? await API().friends().catch(() => []) : []; friends.list = new Set(l.map(f => f.uid)); g.joinedAt = now(); await g.room.open({ name: g.me.name, look: g.look || 0 }, { name: g.me.name, all, ok: [...friends.list] }); chat(g.room.chatPath()); if (g.spec.opened) g.spec.opened(g); }
+function toTitle(saves = true) { const g = G; if (g.mode !== 'play' || g.lobby) return; if (saves) save(); g.ui.close(); if (g.game) { back(); return; } end(); g.mode = 'title'; if (g.spec.idle) g.spec.idle(g); g.ui.title(true); }
+async function openRoom(all) { const g = G; if (g.room.on || g.early) return; const l = API().friends ? await API().friends().catch(() => []) : []; friends.list = new Set(l.map(f => f.uid)); g.joinedAt = now(); await g.room.open({ name: g.me.name, look: g.look || 0 }, { name: g.me.name, all, ok: welcome() }); chat(g.room.chatPath()); if (g.mode === 'play' && g.spec.opened) g.spec.opened(g); }
 const tellAll = t => { if (G.chat) G.chat.system(t, '#bdbdbd'); else G.ui.say(t); };
 
 const UI = {
@@ -152,7 +168,7 @@ function renderer() {
   g.hemi = new THREE.HemisphereLight('#dfe9f7', '#8d97a8', 1.3); g.sun = new THREE.DirectionalLight('#ffffff', 1.8); g.sun.castShadow = true; g.sun.shadow.mapSize.setScalar(q === 'high' ? 2048 : 1024); const w = spec.shade || 56; Object.assign(g.sun.shadow.camera, { left: -w, right: w, top: w, bottom: -w, near: 1, far: 260 }); g.sun.shadow.bias = -0.0007; g.sun.shadow.normalBias = 0.06; g.scene.add(g.hemi, g.sun, g.sun.target); g.sunAt = new THREE.Vector3(0.45, 1, 0.55).normalize();
   g.lamps = []; for (let i = 0; i < (spec.lamps ?? 2); i++) { const l = new THREE.PointLight('#ffffff', 0, 60, 1.3); l.position.set(0, -80, 0); g.scene.add(l); g.lamps.push(l); }   // (always there: a light that comes or goes makes every material new, and the picture stands still)
   g.scene.fog = new THREE.Fog('#c9d8e8', 60, 900);
-  g.fit = () => { const [w1, h] = shownAs(); if (w1 === g.w && h === g.h && g.zoomed === window.uiZoom) return false; g.w = w1; g.h = h; g.zoomed = window.uiZoom; g.sharp = maxRatio(); gl.setPixelRatio(g.sharp); gl.setSize(w1, h, false); g.camera.aspect = w1 / h; g.camera.updateProjectionMatrix(); g.sideways = isTouch() && h > w1; $q('.mg-turn').classList.toggle('hidden', !g.sideways); return true; };
+  g.fit = () => { const [w1, h] = shownAs(); if (w1 === g.w && h === g.h && g.zoomed === window.uiZoom) return false; g.w = w1; g.h = h; g.zoomed = window.uiZoom; g.root.style.setProperty('--big', g.touch ? 1 : clamp(innerHeight / (window.uiZoom || 1) / 860, 1, 1.5).toFixed(3)); g.sharp = maxRatio(); gl.setPixelRatio(g.sharp); gl.setSize(w1, h, false); g.camera.aspect = w1 / h; g.camera.updateProjectionMatrix(); g.sideways = isTouch() && h > w1; $q('.mg-turn').classList.toggle('hidden', !g.sideways); return true; };
   g.fit(); on(window, 'resize', g.fit); if (screen.orientation) on(screen.orientation, 'change', g.fit); g.sizes = new ResizeObserver(() => { if (G === g && g.fit() && g.mode !== 'load') gl.render(g.scene, g.camera); }); g.sizes.observe(g.root); on($q('.mg-turn'), 'click', e => { if (e.target.closest('.mg-out')) stop(); else { g.asked1 = false; full(); } });
 }
 function adapt(raw) {
@@ -200,7 +216,7 @@ function loop(at) {
   const g = G; if (!g) return; g.raf = requestAnimationFrame(loop); const raw = Math.max(0, at - g.at) / 1000, dt = Math.min(raw, 0.1), S = g.spec; g.at = at; g.t += dt; const t = g.t; adapt(raw); tickAir(t, g.still);
   if (g.mode === 'play') {
     if (g.free.on) { g.turn.tick(dt, g.free, FLOOR, ROOF); g.free.move(dt, g.keys, g.joy, !!(g.chat && g.chat.typing) || over()); } else g.turn.tick(dt, g.cam, S.low ?? -1.1, S.high ?? 1.35);
-    if (g.room.on && g.room.isHost && !g.room.isAll && API().friends && at - friends.at > 30000) { friends.at = at; API().friends().then(l => { if (G !== g) return; friends.list = new Set(l.map(f => f.uid)); g.room.allow([...friends.list]); }).catch(() => {}); }
+    if (g.room.on && g.room.isHost && !g.room.isAll && API().friends && at - friends.at > 30000) { friends.at = at; API().friends().then(l => { if (G !== g) return; friends.list = new Set(l.map(f => f.uid)); g.room.allow(welcome()); }).catch(() => {}); }
     try { S.tick(g, dt, t); } catch (e) { if ((g.slips = (g.slips || 0) + 1) < 6) console.error(e); } if (!S.own && !g.sideways) you(dt, t); if (S.after) S.after(g, dt, t); everyone(dt, t); mouseTick(dt); if (g.pressing && !g.free.on && !g.ui.isOpen && S.use) S.use(g, false); camera(dt); g.free.view(dt, g.camera, g.run.pos); prompt(dt);
     if (g.dirty && performance.now() - g.savedAt > 120000) save();
   } else if (g.mode !== 'load') S.title(g, dt, t);

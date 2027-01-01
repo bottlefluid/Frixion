@@ -102,6 +102,7 @@ export const EGGS = [
   { id: 'dance', name: 'Night Dance', orbs: 250, how: 'You danced under the northern lights, and they danced with you.', hint: 'On some nights the sky moves. Move with it.' },
   { id: 'rap', name: 'Knock, Knock', orbs: 250, how: 'You knocked on the ice in the Coal Mine. Something knocked back.', hint: 'There is light behind the ice at the end of the mine. Be polite.' },
   { id: 'stare', name: 'Eye to Eye', orbs: 500, how: 'You looked at the Rime until it looked away.', hint: 'The Rime is afraid of light. Stand in yours when it comes, and do not look away.' },
+  { id: 'feet', name: 'Warm Feet', orbs: 100, how: 'You sat at the fire in the lobby and were in no hurry.', hint: 'Before the trip there is time to get warm. Take a seat.' },
 ], EGG = Object.fromEntries(EGGS.map(e => [e.id, e]));
 export const score = v => v.total;
 export const act = {

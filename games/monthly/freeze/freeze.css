@@ -76,3 +76,9 @@ html[data-epilepsy] .fz-feed .in { animation: none; }
 @media (prefers-reduced-motion: reduce) { .fz-feed .in { animation: none; } }
 /* warmth only shows when it gets low. The frost at the edge of the screen says the rest */
 #monthly[data-game=freeze] .mg-ui:not(.fz-cold) .mg-gauge[data-b=warm] { display: none; }
+/* the window of a sled in the lobby: the camp, how many people, go */
+.fz-camp { display: grid; grid-template-columns: 124px minmax(0, 1fr); align-items: center; gap: 0 14px; padding: 16px 22px 18px; text-align: left; } .fz-camp .fz-show { width: 124px; height: 104px; } .fz-camp h4 { font-size: 30px; } .fz-camp .fz-crew, .fz-camp .fz-do { grid-column: 1 / -1; } .fz-camp .fz-do { margin-top: 12px; }
+.fz-crew { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; } .fz-crew span { font: 400 19px/1 var(--display); color: #4a2a13; } #monthly[data-game=freeze] .fz-crew .mg-seg button { min-width: 44px; min-height: 42px; }
+.mg-touch .fz-camp { grid-template-columns: 84px minmax(0, 1fr); padding: 10px 16px 12px; } .mg-touch .fz-camp .fz-show { width: 84px; height: 70px; } .mg-touch .fz-camp h4 { font-size: 24px; }
+/* roles: picture, price and name under each other */
+.fz-four .fz-cell img { width: 62%; height: 60%; margin-top: 0; } .fz-four .fz-cell small { top: auto; bottom: 21px; line-height: 15px; } .mg-touch .fz-four .fz-cell small { bottom: 17px; font-size: 13px; }

@@ -32,6 +32,9 @@ body.monthly-open { overflow: hidden; }
 .mg-ui[data-mode=title] :is(.mg-burger, .mg-head, .mg-counts, .mg-bars, .mg-bar, .mg-prompt, .mg-hint, .mg-name, .mg-marks), .mg-ui[data-mode=load] > * { display: none; }
 .mg-free :is(.mg-burger, .mg-head, .mg-counts, .mg-bars, .mg-bar, .mg-marks) { opacity: 0; pointer-events: none; }
 
+.mg-ui[data-mode=lobby] :is(.mg-bars, .mg-bar, .mg-name) { display: none; } .mg-ui[data-mode=lobby] .mg-prompt { bottom: 34px; }
+.mg-wait { position: absolute; z-index: 31; left: 50%; bottom: 18%; width: min(280px, 60%); height: 6px; margin-left: calc(min(280px, 60%) / -2); border-radius: 3px; background: rgba(255, 255, 255, .16); overflow: hidden; } .mg-wait.hidden { display: none; } .mg-wait i { display: block; width: 0; height: 100%; border-radius: 3px; background: var(--main); transition: width .25s; }
+
 /* ---------- while you play ---------- */
 .mg-ui .mg-burger { position: absolute; left: calc(12px + var(--sl)); top: 12px; z-index: 4; width: 44px; height: 44px; padding: 10px; border-radius: var(--round); background: var(--plate); transition: background .15s; } .mg-ui .mg-burger:hover { background: var(--over); } .mg-burger svg { display: block; width: 24px; height: 24px; }
 .mg-menu { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; } .mg-ui .mg-menu button { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 14px; border-radius: var(--round); background: var(--panel); font-size: 16.5px; font-weight: 700; text-align: left; transition: background .15s; } .mg-ui .mg-menu button:hover { background: var(--over); } .mg-menu svg { flex: none; width: 25px; height: 25px; color: var(--main); } .mg-menu span { flex: 1; } .mg-ui .mg-menu kbd { background: rgba(255, 255, 255, .13); color: var(--text); }
@@ -98,3 +101,5 @@ label.mg-set { cursor: pointer; } .mg-sw { position: absolute; opacity: 0; point
 #monthly .oc-chat { left: calc(12px + var(--sl)); top: 64px; width: 330px; } .mg-touch .oc-chat { max-width: 230px; }
 html[data-epilepsy] #monthly :is(.mg-gauge span, .mg-load) { animation: none; } @media (prefers-reduced-motion: reduce) { #monthly .mg-gauge span { animation: none; } }
 .mg-touch .mg-win.wide { width: min(720px, calc(var(--w) - 60px)); } @media (max-width: 700px) { .mg-touch .mg-win, .mg-touch .mg-win.wide { width: calc(var(--w) - 20px); } }
+/* big screens: what stands on the screen grows with it (--big: engine.js, fit) */
+#monthly .mg-ui > :is(.mg-burger, .mg-head, .mg-counts, .mg-bars, .mg-bar, .mg-prompt, .mg-hint, .mg-name, .mg-says, .mg-big, .mg-win, .mg-title), #monthly .oc-chat { zoom: var(--big, 1); } #monthly .mg-ui > :is(.mg-win, .mg-title) { --w: calc(100vw / var(--ui-zoom, 1) / var(--big, 1)); --h: calc(100vh / var(--ui-zoom, 1) / var(--big, 1)); }
