@@ -38,7 +38,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=206">
+<link rel="stylesheet" href="style.css?v=207">
 <link rel="stylesheet" href="casino.css?v=7">
 <link rel="stylesheet" href="voice.css?v=3">
 </head>
@@ -1799,23 +1799,32 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <div class="modal-overlay hidden" id="admin-panel-modal">
   <div class="modal-box wide admin-box">
     <div class="modal-header-row"><h2 id="admin-panel-title">Admin Panel</h2><span class="x" data-close="admin-panel-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
+    <div class="admin-groups" id="admin-groups">
+      <button type="button" class="admin-group on" data-admin-group="people">People</button>
+      <button type="button" class="admin-group hidden" data-admin-group="devices">Devices</button>
+      <button type="button" class="admin-group" data-admin-group="chat">Chat</button>
+      <button type="button" class="admin-group" data-admin-group="shop">Shop<span class="shop-tab-count hidden" data-shop-waiting></span></button>
+      <button type="button" class="admin-group" data-admin-group="games">Games</button>
+      <button type="button" class="admin-group hidden" data-admin-group="database">Database</button>
+    </div>
     <div class="admin-tabs">
-      <button class="admin-tab on" data-admin-tab="players" id="admin-tab-players">Players</button>
-      <button class="admin-tab" data-admin-tab="emojis">Emojis</button>
-      <button class="admin-tab" data-admin-tab="stickers">Stickers</button>
-      <button class="admin-tab" data-admin-tab="filter">Filter</button>
-      <button class="admin-tab" data-admin-tab="codes">Codes</button>
-      <button class="admin-tab" data-admin-tab="conversations">Conversations</button>
-      <button class="admin-tab" data-admin-tab="shopmanage">Shop<span class="shop-tab-count hidden" data-shop-waiting></span></button>
-      <button class="admin-tab" data-admin-tab="quests">Games</button>
-      <button class="admin-tab hidden" data-admin-tab="systemhub" id="admin-tab-systemhub">System Hub</button>
-      <button class="admin-tab hidden" data-admin-tab="ranks" id="admin-tab-ranks">Ranks</button>
-      <button class="admin-tab hidden" data-admin-tab="devices" id="admin-tab-devices">Devices</button>
-      <button class="admin-tab hidden" data-admin-tab="ips" id="admin-tab-ips">IP</button>
-      <button class="admin-tab hidden" data-admin-tab="purgeperms" id="admin-tab-purgeperms">Purge Perms</button>
-      <button class="admin-tab hidden" data-admin-tab="infai" id="admin-tab-infai">Infinite AI Tokens</button>
-      <button class="admin-tab hidden" data-admin-tab="database" id="admin-tab-database">Database</button>
-      <button class="admin-tab hidden" data-admin-tab="events" id="admin-tab-events">Events</button>
+      <button type="button" class="admin-tab on" data-admin-tab="players" data-group="people" id="admin-tab-players">Players</button>
+      <button type="button" class="admin-tab hidden" data-admin-tab="systemhub" data-group="people" id="admin-tab-systemhub">System Hub</button>
+      <button type="button" class="admin-tab hidden" data-admin-tab="ranks" data-group="people" id="admin-tab-ranks">Ranks</button>
+      <button type="button" class="admin-tab hidden" data-admin-tab="purgeperms" data-group="people" id="admin-tab-purgeperms">Purge Perms</button>
+      <button type="button" class="admin-tab hidden" data-admin-tab="infai" data-group="people" id="admin-tab-infai">Infinite AI Tokens</button>
+      <button type="button" class="admin-tab hidden" data-admin-tab="devices" data-group="devices" id="admin-tab-devices">Devices</button>
+      <button type="button" class="admin-tab hidden" data-admin-tab="ips" data-group="devices" id="admin-tab-ips">IP</button>
+      <button type="button" class="admin-tab" data-admin-tab="filter" data-group="chat">Filter</button>
+      <button type="button" class="admin-tab" data-admin-tab="emojis" data-group="chat">Emojis</button>
+      <button type="button" class="admin-tab" data-admin-tab="stickers" data-group="chat">Stickers</button>
+      <button type="button" class="admin-tab" data-admin-tab="conversations" data-group="chat">Conversations</button>
+      <button type="button" class="admin-tab" data-admin-tab="shopmanage" data-group="shop">Items<span class="shop-tab-count hidden" data-shop-waiting></span></button>
+      <button type="button" class="admin-tab" data-admin-tab="codes" data-group="shop">Codes</button>
+      <button type="button" class="admin-tab" data-admin-tab="quests" data-group="games">Grow a Garden</button>
+      <button type="button" class="admin-tab" data-admin-tab="cc" data-group="games">Cookie Clicker</button>
+      <button type="button" class="admin-tab hidden" data-admin-tab="events" data-group="games" id="admin-tab-events">Events</button>
+      <button type="button" class="admin-tab hidden" data-admin-tab="database" data-group="database" id="admin-tab-database">Database</button>
     </div>
 
     <div class="admin-pane" id="admin-pane-players">
@@ -1849,23 +1858,35 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="ab-title">Waiting for Approval</div>
         <div id="shop-waiting-list"></div>
       </div>
-      <div class="shop-mgr-tabs">
-        <button type="button" class="shop-mgr-tab on" data-shop-section="decorations">Decorations</button>
-        <button type="button" class="shop-mgr-tab" data-shop-section="masks">Avatar Masks</button>
-        <button type="button" class="shop-mgr-tab" data-shop-section="avatar">Avatar Items</button>
-        <button type="button" class="shop-mgr-tab" data-shop-section="themes">Themes</button>
-        <button type="button" class="shop-mgr-tab" data-shop-section="banners">Banners</button>
-        <button type="button" class="shop-mgr-tab" data-shop-section="badges">Badges</button>
-        <button type="button" class="shop-mgr-tab" data-shop-section="titles">Titles</button>
-        <button type="button" class="shop-mgr-tab" data-shop-section="nameplates">Nameplates</button>
-        <button type="button" class="shop-mgr-tab" data-shop-section="effects">Profile Effects</button>
-        <button type="button" class="shop-mgr-tab" data-shop-section="frames">Profile Frames</button>
-        <button type="button" class="shop-mgr-tab" data-shop-section="music">Music</button>
-        <button type="button" class="shop-mgr-tab" data-shop-section="bundles">Bundles</button>
-        <button type="button" class="shop-mgr-tab hidden" data-shop-section="pings" id="shop-mgr-pings-tab">Pings</button>
-        <button type="button" class="shop-mgr-tab hidden" data-shop-section="bankcards" id="shop-mgr-bankcards-tab">Bank Cards</button>
+      <div class="tab-pick" id="shop-mgr-pick">
+        <button type="button" class="tab-pick-btn" aria-haspopup="true" aria-expanded="false"><span>Decorations</span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <small class="hint">Click any item below (published or built-in) to edit it.</small>
+        <div class="tab-pick-menu">
+          <div class="tab-pick-col">
+            <b>Avatar</b>
+            <button type="button" class="shop-mgr-tab on" data-shop-section="decorations">Decorations</button>
+            <button type="button" class="shop-mgr-tab" data-shop-section="masks">Avatar Masks</button>
+            <button type="button" class="shop-mgr-tab" data-shop-section="avatar">Avatar Items</button>
+          </div>
+          <div class="tab-pick-col">
+            <b>Profile</b>
+            <button type="button" class="shop-mgr-tab" data-shop-section="banners">Banners</button>
+            <button type="button" class="shop-mgr-tab" data-shop-section="nameplates">Nameplates</button>
+            <button type="button" class="shop-mgr-tab" data-shop-section="effects">Profile Effects</button>
+            <button type="button" class="shop-mgr-tab" data-shop-section="frames">Profile Frames</button>
+            <button type="button" class="shop-mgr-tab" data-shop-section="badges">Badges</button>
+            <button type="button" class="shop-mgr-tab" data-shop-section="titles">Titles</button>
+          </div>
+          <div class="tab-pick-col">
+            <b>More</b>
+            <button type="button" class="shop-mgr-tab" data-shop-section="themes">Themes</button>
+            <button type="button" class="shop-mgr-tab" data-shop-section="music">Music</button>
+            <button type="button" class="shop-mgr-tab" data-shop-section="bundles">Bundles</button>
+            <button type="button" class="shop-mgr-tab hidden" data-shop-section="pings" id="shop-mgr-pings-tab">Pings</button>
+            <button type="button" class="shop-mgr-tab hidden" data-shop-section="bankcards" id="shop-mgr-bankcards-tab">Bank Cards</button>
+          </div>
+        </div>
       </div>
-      <small class="hint shop-mgr-hint">Click any item below (published or built-in) to edit it.</small>
       <div class="admin-block shop-mgr-section" data-shop-section="decorations masks">
         <div class="ab-title" id="deco-creator-title">Create an Avatar Decoration</div>
         <div class="ab-row" style="margin-bottom:14px;">
@@ -2360,12 +2381,8 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     </div>
 
     <div class="admin-pane hidden" id="admin-pane-quests">
-      <div class="shop-mgr-tabs">
-        <button type="button" class="shop-mgr-tab on" data-quest-section="gag">GAG</button>
-        <button type="button" class="shop-mgr-tab" data-quest-section="cc">CC</button>
-      </div>
       <div class="quest-section" data-quest-section="gag">
-        <small class="hint shop-mgr-hint">Grow a Garden: create custom seeds, sprinklers and pets. Everything you publish appears in the game's shop for every player.</small>
+        <small class="hint shop-mgr-hint">Create custom seeds, sprinklers and pets. Everything you publish appears in the game's shop for every player.</small>
         <div class="shop-mgr-tabs">
           <button type="button" class="shop-mgr-tab on" data-gag-section="seeds">Seeds</button>
           <button type="button" class="shop-mgr-tab" data-gag-section="sprinklers">Sprinklers</button>
@@ -2462,8 +2479,10 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         </div>
       </div>
 
-      <div class="quest-section hidden" data-quest-section="cc">
-        <small class="hint shop-mgr-hint">Cookie Clicker: create upgrades and items. Everything you publish appears in the game's shop for every player immediately.</small>
+    </div>
+    <div class="admin-pane hidden" id="admin-pane-cc">
+      <div class="quest-section" data-quest-section="cc">
+        <small class="hint shop-mgr-hint">Create upgrades and items. Everything you publish appears in the game's shop for every player immediately.</small>
         <div class="shop-mgr-tabs">
           <button type="button" class="shop-mgr-tab on" data-cc-section="upgrades">Upgrades</button>
           <button type="button" class="shop-mgr-tab" data-cc-section="items">Items</button>
@@ -2995,7 +3014,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 </div>
 
 <script defer src="voice.js?v=3"></script>
-<script defer src="script.js?v=308"></script>
+<script defer src="script.js?v=309"></script>
 <script defer src="bank.js?v=18"></script>
 <script defer src="hacker.js?v=20"></script>
 <script defer src="jailshop.js?v=4"></script>
