@@ -31,7 +31,6 @@ import { wholeScreen } from '../ocrng/phone.js';
 
 const API = () => window.FrixionGameAPI;
 const TURN = 0.0315;   // radians a pixel at camera speed 1, as in Overcontrol RNG
-const PANELS = ['shop', 'inventory', 'settings', 'daily', 'convert', 'invite', 'emotes', 'owner'];
 const NEW = 2000;     // how long after coming in nobody can slap you
 const BOT = '#bot';   // a bot is in g.others under the name of whose game it runs in, this and its number
 let G = null;
@@ -732,7 +731,6 @@ function input() {
     if (!g.playing) return; wake();
     if (key === '.' || (ringOpen() && g.ring.key(e))) { if (key === '.' && !e.repeat) toggleRing(); eat(); return; }
     if (key === '/') { eat(); g.chat.focus(); return; }
-    if (/^[1-8]$/.test(key)) { if (!e.repeat) panel(PANELS[key - 1]); eat(); return; }
     if (key === 'p') { if (!e.repeat) freecam(); eat(); return; }
     if (!['w', 'a', 's', 'd', ' ', 'e', 'shift'].includes(key) && !(key === 'q' && g.free.on)) return;
     if (!e.repeat && !g.free.on) { if (key === ' ') g.press = true; if (key === 'e') ability(); if (key === 'shift' && !g.touch && g.settings.shiftLock) setLock(!g.lock); }

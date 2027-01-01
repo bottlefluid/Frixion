@@ -12,7 +12,7 @@
 //   ability: { name, passive, second, until, of, on, frozen } | null, hp, owner, bots: [{ i, name, glove, area }] (the Owner's),
 //   room: { of, beaten } | null (in BOT MODE: whose, and how many bots you slapped),
 //   settings: { sound: 0..1, music: 0..1, shake, camera: 0.2..3, graphics: 'lowest' | 'low' | 'medium' | 'high', names, shiftLock } }      (times in ms)
-// While a menu is open it keeps Esc, Tab, and 1 to 8 for the other menus. You can still walk and jump (slapfall.js).
+// Menus open with their buttons only, never with a number key (the Owner's word, 2027-01-01). While one is open it keeps Esc and Tab. You can still walk and jump (slapfall.js).
 import { goOut } from '../ocrng/pops.js';
 import { LEVELS, LEVEL_NAMES } from '../ocrng/card.js';
 import { FREE_ICON } from '../ocrng/freecam.js';
@@ -423,7 +423,6 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
       const l = [...room.querySelectorAll('button, input, [tabindex="0"]')].filter(n => !n.disabled && !n.closest('[inert]') && n.getClientRects().length), i = l.indexOf(document.activeElement); if (!l.length) return;
       if (e.shiftKey ? i <= 0 : i === l.length - 1 || !room.contains(document.activeElement)) { e.preventDefault(); l[e.shiftKey ? l.length - 1 : 0].focus(); } e.stopPropagation(); return;
     }
-    if (/^[1-8]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target.nodeName === 'INPUT' && e.target.type !== 'range')) { e.stopPropagation(); e.preventDefault(); if (!e.repeat && !V.ask && !V.crate) toggle(MENUS[+e.key - 1][0]); }
   }, true);
   on(document, 'pointerdown', e => { tabbed = false; if (!q('.sfu-drop').hidden && !(e.target instanceof Element && e.target.closest('.sfu-corner'))) corner(false); }, true);
   const timer = setInterval(tick, 100); hud();

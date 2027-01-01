@@ -73,11 +73,15 @@ body.slapfall-open { overflow: hidden; }
 #slapfall .sf-out { margin-top: 10px; padding: 12px 28px; border: 0; border-radius: 8px; background: #B23A26; color: var(--cream); font: inherit; font-weight: 800; touch-action: manipulation; }
 #slapfall .sf-out:active { background: #8F2D1D; }
 
-/* ---------- chat: Overcontrol RNG's (../ocrng/chat.js, chat.css), beside the Menu and chat buttons ---------- */
-#slapfall .oc-chat { top: 10px; left: calc(216px + var(--sl)); width: max(250px, min(330px, calc(var(--w) * .25))); }
+/* ---------- chat: Overcontrol RNG's (../ocrng/chat.js, chat.css), under the Menu, chat and freecam buttons. It ends above the
+   menus on the left, and in a low window it moves beside them while they are out ---------- */
+#slapfall .oc-chat { top: 62px; left: calc(12px + var(--sl)); width: max(250px, min(330px, calc(var(--w) * .25))); transition: opacity .25s, left .3s cubic-bezier(.3, .8, .3, 1); }
+#slapfall .oc-chat-log { max-height: min(150px, calc(var(--h) * .5 - 354px)); }
+#slapfall:has(.sfu-drop:not([hidden])) .oc-chat { visibility: hidden; }   /* (Menu is open: its two buttons are there) */
 @media (max-width: 1180px) { #slapfall .oc-chat { font-size: 13px; } }
-#slapfall.sf-touch .oc-chat { top: 5px; left: calc(148px + var(--sl)); width: min(250px, calc(var(--w) * .28)); }
-#slapfall.sf-touch:has(.sfu:not(.is-folded)) .oc-chat { left: calc(172px + var(--sl)); width: calc(min(250px, calc(var(--w) * .28)) - 24px); }   /* (the menus are out: beside them) */
+@media (max-height: 889px) { #slapfall .oc-chat-log { max-height: 130px; } #slapfall:has(.sfu:not(.is-folded)) .oc-chat { left: calc(106px + var(--sl)); } }
+#slapfall.sf-touch .oc-chat { top: 54px; width: min(250px, calc(var(--w) * .3)); } #slapfall.sf-touch .oc-chat-log { max-height: 66px; }
+@media (max-height: 460px) { #slapfall.sf-touch .oc-chat { left: calc(30px + var(--sl)); } #slapfall.sf-touch:has(.sfu:not(.is-folded)) .oc-chat { left: calc(172px + var(--sl)); } }
 .sf-bubbles { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
 html[data-epilepsy] #slapfall .sf-hang { animation: none; } html[data-epilepsy] .sf-dark { transition: none; }
 @media (prefers-reduced-motion: reduce) { #slapfall .sf-hang { animation: none; } .sf-dark { transition: none; } }
