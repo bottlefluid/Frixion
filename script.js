@@ -4307,6 +4307,7 @@ function applyAdminVisibility() {
       }
     }
   }
+  drawAdminNav();
   if (typeof gameBotSyncUI === 'function') gameBotSyncUI();
 }
 // "Owner Panel" for the Owner, "Co-Owner Panel" for a Co-Owner (who sees the same panel minus the Owner's own tabs:
@@ -25019,6 +25020,7 @@ function openAdminPanel() {
   const defaultTab = isOwner ? 'systemhub' : 'players';
   document.querySelector(`.admin-tab[data-admin-tab="${defaultTab}"]`).classList.add('on');
   $('admin-pane-' + defaultTab).classList.remove('hidden');
+  drawAdminNav();
   dockAdminPanel(!isMobile());
   if (adminDocked) {
     if ($('settings-modal').classList.contains('hidden')) openSettings();
@@ -25026,7 +25028,7 @@ function openAdminPanel() {
     document.querySelectorAll('.settings-pane').forEach(p => p.classList.toggle('hidden', p.id !== 'admin-panel-modal'));
     $('settings-content').scrollTop = 0;
   } else openModal('admin-panel-modal');
-  try { document.querySelector('.admin-tab.on').scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {}
+  try { document.querySelector('.admin-group.on').scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {}
   adminSelectedUser = null;
   renderAdminList();
 }
@@ -25243,7 +25245,7 @@ async function renderEventsTab(said) {
   const day = ms => new Date(ms).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   const local = ms => new Date(ms - new Date(ms).getTimezoneOffset() * MIN).toISOString().slice(0, 16);
   const btn = (act, label, more = '') => `<button type="button" class="btn-secondary slim" data-ev="${act}"${more}>${label}</button>`;
-  const row = x => `<div class="evt-row${on && now() >= x.from && now() < x.until ? ' on' : ''}"><div class="evt-what"><b>${esc(x.name)}</b><span>${day(x.from)} to ${day(x.until - 1)}</span></div>${btn('go', 'First Day', ` data-at="${x.from + MIN}"`)}${btn('go', 'Last Day', ` data-at="${x.until - 12 * HOUR}"`)}</div>`;
+  const row = x => `<div class="evt-row${on && now() >= x.from && now() < x.until ? ' on' : ''}"><button type="button" class="evt-what" aria-expanded="false"><b>${esc(x.name)}</b><span>${day(x.from)} to ${day(x.until - 1)}</span></button><div class="evt-acts">${btn('go', 'First Day', ` data-at="${x.from + MIN}"`)}${btn('go', 'Last Day', ` data-at="${x.until - 12 * HOUR}"`)}</div></div>`;
   const block = (title, html) => `<div class="admin-block"><div class="ab-title">${title}</div>${html}</div>`;
   box.innerHTML = block(on ? 'Test Date' : 'Test a Date', `<div class="ab-row evt-wrap"><input type="datetime-local" class="fld-input evt-date" aria-label="Date and time" value="${local(now())}">${btn('date', on ? 'Go to This Date' : 'Start Test')}</div>${on ? `<div class="ab-row evt-wrap">${btn('move', 'Back 1 Day', ` data-by="${-DAY}"`)}${btn('move', 'Forward 1 Hour', ` data-by="${HOUR}"`)}${btn('move', 'Forward 1 Day', ` data-by="${DAY}"`)}${btn('fresh', 'Start Over')}<button type="button" class="btn-danger slim" data-ev="stop">End Test</button></div>` : ''}`)
     + (pass ? block(esc(pass.name), `<div class="evt-line">Level ${s.xp.level} of ${pass.levels.length - 1}, ${Number(s.xp.total).toLocaleString()} XP</div><div class="ab-row evt-wrap">${btn('levels', '1 Level', ' data-n="1"')}${btn('levels', '10 Levels', ' data-n="10"')}${btn('levels', 'Finish the Pass', ' data-n="1000"')}<input class="fld-input evt-xp" inputmode="numeric" placeholder="XP" aria-label="XP" maxlength="12">${btn('xp', 'Give XP')}</div><label class="evt-switch"><span>Seasonal Pass+</span><span class="toggle-switch"><input type="checkbox" data-ev="plus"${s.test && s.test.plus ? ' checked' : ''}><span class="toggle-slider"></span></span></label>${s.goal && s.goal.of === 'all' ? `<div class="evt-line">Everyone together: ${s.goal.total.toLocaleString()} levels</div><div class="ab-row evt-wrap">${btn('all', '50 Levels by Others', ' data-n="50"')}${btn('all', '250 Levels by Others', ' data-n="250"')}</div>` : ''}<div class="ab-row evt-wrap">${btn('open-pass', 'Open the Seasonal Pass')}${s.golden && !s.golden.on ? btn('go', 'Go to the Golden Hour', ` data-at="${s.golden.from - 10000}"`) : ''}</div>`) : '')
@@ -25261,6 +25263,7 @@ async function renderEventsTab(said) {
     delete box.dataset.busy; box.classList.remove('evt-busy');
     if (next) renderEventsTab(next); else { const p = box.querySelector('[data-ev="plus"]'); if (p) p.checked = !!(s.test && s.test.plus); }
   };
+  box.querySelectorAll('.evt-what').forEach(b => { b.onclick = () => box.querySelectorAll('.evt-row').forEach(r => { const open = r === b.parentNode && !r.classList.contains('open'); r.classList.toggle('open', open); r.firstElementChild.setAttribute('aria-expanded', String(open)); }); });
   box.querySelectorAll('[data-ev]').forEach(b => {
     const d = b.dataset, go = at => send('test_go', { at });
     b.onclick = {
@@ -25281,10 +25284,31 @@ if ($('devices-search')) $('devices-search').addEventListener('input', () => ren
 if ($('ips-search')) $('ips-search').addEventListener('input', () => renderIpsPane('search'));
 if ($('devices-cleanup-btn')) $('devices-cleanup-btn').onclick = adminCleanUpDevices;
 
+// The panel's pages stand in groups (2027-01-01, the user: "Admin panel needs to be organized. There are too many buttons."):
+// the first line has the groups, the second the pages of the picked one. Whoever clicks an .admin-tab in code gets its group too.
+const adminGroupPage = {};   // (the page last open in each group)
+function drawAdminNav() {
+  const tabs = [...document.querySelectorAll('.admin-tab')], on = tabs.find(t => t.classList.contains('on')), group = on ? on.dataset.group : 'people';
+  const first = tabs.find(t => !t.classList.contains('hidden'));
+  if (on && first && on.classList.contains('hidden') && !$('admin-panel-modal').classList.contains('hidden')) { first.click(); return; }   // (a rank lost while its page is open)
+  const open = g => tabs.filter(t => t.dataset.group === g && !t.classList.contains('hidden'));
+  tabs.forEach(t => t.classList.toggle('away', t.dataset.group !== group));
+  document.querySelectorAll('.admin-group').forEach(g => { g.classList.toggle('hidden', !open(g.dataset.adminGroup).length); g.classList.toggle('on', g.dataset.adminGroup === group); });
+  document.querySelector('.admin-tabs').classList.toggle('hidden', open(group).length < 2);
+  if (on) adminGroupPage[group] = on;
+}
+document.querySelectorAll('.admin-group').forEach(g => {
+  g.onclick = () => {
+    const pages = [...document.querySelectorAll(`.admin-tab[data-group="${g.dataset.adminGroup}"]:not(.hidden)`)], last = adminGroupPage[g.dataset.adminGroup];
+    if (pages.length) (pages.includes(last) ? last : pages[0]).click();
+    try { g.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+  };
+});
 document.querySelectorAll('.admin-tab').forEach(tab => {
   tab.onclick = () => {
     document.querySelectorAll('.admin-tab').forEach(t => t.classList.remove('on'));
     tab.classList.add('on');
+    drawAdminNav();
     document.querySelectorAll('.admin-pane').forEach(p => p.classList.add('hidden'));
     $('admin-pane-' + tab.dataset.adminTab).classList.remove('hidden');
     try { tab.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } catch (e) {}   // (a swipeable row on phones)
@@ -25312,7 +25336,8 @@ document.querySelectorAll('.admin-tab').forEach(tab => {
       if (isOwner) { renderAdminPingList(); initBankCardManager(); }
       renderAdminBadgeList(); initBadgeMaker(); renderAdminTitleList(); renderAdminRarityList(); initTitleMaker();
     }
-    if (tab.dataset.adminTab === 'quests') { initGagAdmin(); initCcAdmin(); }
+    if (tab.dataset.adminTab === 'quests') initGagAdmin();
+    if (tab.dataset.adminTab === 'cc') initCcAdmin();
     if (tab.dataset.adminTab === 'systemhub') { adminSelectedUser = null; renderAdminList(); }
   };
 });
@@ -25439,12 +25464,6 @@ function initGagAdmin() {
     $('gag-wx-type').innerHTML = Object.entries(GG_WEATHERS).map(([k, v]) => `<option value="${k}">${esc(v.name)} (${esc(GG_MUTS[v.mut].name)} x${GG_MUTS[v.mut].mult})</option>`).join('');
     $('gag-wx-start').onclick = gagStartWeather;
     $('gag-wx-stop').onclick = gagStopWeather;
-    document.querySelectorAll('button[data-quest-section]').forEach(tab => {
-      tab.onclick = () => {
-        document.querySelectorAll('button[data-quest-section]').forEach(t => t.classList.toggle('on', t === tab));
-        document.querySelectorAll('.quest-section').forEach(sec => sec.classList.toggle('hidden', sec.dataset.questSection !== tab.dataset.questSection));
-      };
-    });
     document.querySelectorAll('button[data-gag-section]').forEach(tab => {
       tab.onclick = () => {
         document.querySelectorAll('button[data-gag-section]').forEach(t => t.classList.toggle('on', t === tab));
@@ -27514,6 +27533,20 @@ document.querySelectorAll('.shop-mgr-tab').forEach(tab => {
   };
 });
 
+// (the kinds of Shop items open from one button, in three short lists)
+(() => {
+  const box = $('shop-mgr-pick');
+  if (!box) return;
+  const btn = box.querySelector('.tab-pick-btn'), menu = box.querySelector('.tab-pick-menu');
+  const esc1 = e => { if (e.key !== 'Escape') return; if (!btn.offsetParent) show(false); else { e.preventDefault(); e.stopImmediatePropagation(); show(false); btn.focus(); } }, out = e => { if (!box.contains(e.target)) show(false); };
+  const show = on => {
+    box.classList.toggle('open', on); btn.setAttribute('aria-expanded', String(on));
+    window[on ? 'addEventListener' : 'removeEventListener']('keydown', esc1, true); document[on ? 'addEventListener' : 'removeEventListener']('pointerdown', out, true);
+  };
+  btn.onclick = () => show(!box.classList.contains('open'));
+  menu.addEventListener('click', e => { const t = e.target.closest('.shop-mgr-tab'); if (!t) return; btn.firstElementChild.textContent = t.textContent; show(false); });
+})();
+
 // ---- Avatar items in the Admin Panel (Shop > Avatar Items): the staff-made ones, each opening the item maker ----
 function renderAdminAvatarList() {
   const wrap = $('admin-avatar-list');
@@ -28146,6 +28179,7 @@ function drawAdminList() {
   });
 }
 
+let adminPart = 'orbs';   // (which part of a person's page is open)
 async function renderAdminActions() {
   const wrap = $(activeAdminActionsEl());
   if (!wrap) return;
@@ -28163,119 +28197,95 @@ async function renderAdminActions() {
       <div class="empty">You can't manage a ${u.owner ? 'Owner' : u.coowner ? 'Co-Owner' : 'higher rank'}: they outrank you.</div>`;
     return;
   }
-  const ban = banStatus(u), punish = canManagePlatformUser(u);   // (the same rank: Orbs, Premium, items and badges only)
-  queueMicrotask(() => { renderCoOwnerBlock(wrap, u); renderOwnerGrantBlock(wrap, u); });
-  wrap.innerHTML = `
-    <div class="admin-sel-head">${avatarHTML(44, u.avatarColor, initials(u.username), null, u.avatarUrl)}<div><div class="as-name">${nameSpan(esc(u.username))}${roleTag(u)}</div><div class="as-sub">${ban.banned ? ('Banned: ' + esc(ban.reason)) : 'Not banned'}</div></div></div>
-    ${punish ? '' : '<div class="ab-note admin-same-rank">Same rank as you. You can change their Orbs, subscription, Shop items and badges. Banning, timing out, ranks and deleting need a higher rank.</div>'}
-    <div class="admin-block">
-      <div class="ab-title">Orbs · Balance: ${orbsLabel(u)}</div>
+  const ban = banStatus(u), punish = canManagePlatformUser(u), me = u.username === myUid;   // (the same rank: Orbs, Premium, items and badges only)
+  const block = (title, html, more = '') => `<div class="admin-block"${more}><div class="ab-title">${title}</div>${html}</div>`;
+  const flip = (id, name, note, on, more = '') => `<label class="ap-switch"${more}><span><b>${name}</b><small>${note}</small></span><span class="toggle-switch"><input type="checkbox" id="${id}"${on ? ' checked' : ''}><span class="toggle-slider"></span></span></label>`;
+  const perms = (isOwner && punish ? flip('admin-op-btn', 'Admin', 'Opens the Admin Panel, without a password.', u.op === true) : '')
+    + (myProfile && myProfile.owner && !me && !u.owner ? flip('admin-coowner-btn', 'Co-Owner', 'Can do everything you can, except manage you.', u.coowner === true) : '')
+    + (isRootOwnerNow() && !me && u.cfOwner !== true ? flip('admin-owner-btn', 'Owner', 'Has normal Owner permissions across Frixion.', u.owner === true) : '');
+  const parts = [
+    ['orbs', 'Orbs', block(`Orbs · Balance: ${orbsLabel(u)}`, `
       <div class="ab-row">
         <input id="admin-orbs-amt" type="number" placeholder="Amount" class="fld-input">
         <button class="btn-accent-inline slim" id="admin-orbs-grant">Grant</button>
         <button class="btn-secondary slim" id="admin-orbs-remove">Remove</button>
         <button class="btn-secondary slim" id="admin-orbs-set" title="Sets their balance to exactly this number">Set To</button>
       </div>
-      <div class="ab-row" style="margin-top:8px">
-        <button class="btn-secondary slim admin-equilibrium" id="admin-orbs-zero">Equilibrium Button</button>
-        <span class="ab-note">Sets their Orbs to exactly 0, from above or below. Landing on 0 has a reward.</span>
-      </div>
-      ${isOwner ? `<div class="ab-row" style="margin-top:8px">
-        <span class="ab-note">${u.infOrbs === true ? 'Has infinite Orbs: they show as Inf and never go down.' : 'Infinite Orbs show as Inf and never go down.'}</span>
-        <button class="${u.infOrbs === true ? 'btn-secondary' : 'btn-accent-inline'} slim" id="admin-inf-btn">${u.infOrbs === true ? 'Remove Infinite Orbs' : 'Give Infinite Orbs'}</button>
-      </div>` : ''}
-    </div>
-    ${realOwner() ? `<div class="admin-block" id="admin-gubby-block">
-      <div class="ab-title">GubbyCoin (Gubbys) · Balance: <span id="admin-gubby-bal">Loading…</span></div>
+      ${isOwner ? flip('admin-inf-btn', 'Infinite Orbs', 'Shown as Inf, and never go down.', u.infOrbs === true) : ''}
+      <div class="ab-row ap-line">
+        <span class="ab-note">Sets their Orbs to exactly 0. Landing on 0 has a reward.</span>
+        <button class="btn-secondary slim" id="admin-orbs-zero">Equilibrium Button</button>
+      </div>`)
+    + (realOwner() ? block('GubbyCoin · Balance: <span id="admin-gubby-bal">Loading…</span>', `
       <div class="ab-row">
         <input id="admin-gubby-amt" type="text" inputmode="decimal" placeholder="Amount (e.g. 1 or 0.0000000000306113)" class="fld-input">
-        <button type="button" class="btn-accent-inline slim" id="admin-gubby-give" title="Counts toward the shared 9,000,000 GubbyCoin limit">Give</button>
-        <button type="button" class="btn-secondary slim" id="admin-gubby-give-uncapped" title="Does NOT count toward the 9,000,000 GubbyCoin limit">Give (No Limit)</button>
+        <button type="button" class="btn-accent-inline slim" id="admin-gubby-give">Give</button>
       </div>
-      <div class="ab-note" id="admin-gubby-cap" style="margin-top:6px;">Give counts toward the 9,000,000 limit. Give (No Limit) does not.</div>
-    </div>
-    <div class="admin-block" id="admin-xp-block">
-      <div class="ab-title">Seasonal Pass XP · <span id="admin-xp-now">Loading…</span></div>
-      <div class="ab-row">
-        <input id="admin-xp-amt" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Amount of XP, or Inf" aria-label="Amount of XP, or Inf" class="fld-input">
-        <button type="button" class="btn-accent-inline slim" id="admin-xp-give" disabled>Give</button>
-      </div>
-      <div class="ab-note" id="admin-xp-note" style="margin-top:6px;">Any whole number. Inf gives the most a pass can hold. XP boosts don't change it. Only the Owner can give XP.</div>
-    </div>` : ''}
-    <div class="admin-block">
-      <div class="ab-title">${activeSubPlan(u) ? esc(activeSubPlan(u).name) : 'Subscription'} · ${isPremium(u) ? (premiumUntilText(u.premiumUntil) ? 'Active until ' + premiumUntilText(u.premiumUntil) : 'Active forever') : 'Not active'}</div>
+      ${flip('admin-gubby-count', 'Count toward the 9,000,000 limit', '<span id="admin-gubby-cap">Loading…</span>', true)}`, ' id="admin-gubby-block"') : '')],
+    ['account', 'Account', block(`${activeSubPlan(u) ? esc(activeSubPlan(u).name) : 'Subscription'} · ${isPremium(u) ? (premiumUntilText(u.premiumUntil) ? 'Active until ' + premiumUntilText(u.premiumUntil) : 'Active forever') : 'Not active'}`, `
       <div class="ab-row">
         <input id="admin-premium-days" type="number" min="1" placeholder="Days" class="fld-input">
         <button class="btn-accent-inline slim" id="admin-premium-grant">Grant</button>
         <button class="btn-secondary slim" id="admin-premium-remove">Remove</button>
+      </div>`)
+    + (realOwner() ? block('Seasonal Pass XP · <span id="admin-xp-now">Loading…</span>', `
+      <div class="ab-row">
+        <input id="admin-xp-amt" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Amount of XP, or Inf" aria-label="Amount of XP, or Inf" class="fld-input">
+        <button type="button" class="btn-accent-inline slim" id="admin-xp-give" disabled>Give</button>
       </div>
-    </div>
-    ${punish ? `<div class="admin-block">
-      <div class="ab-title">Mute${muteStatus(u).muted ? ' (muted)' : ''}</div>
-      ${muteStatus(u).muted ? `
+      <div class="ab-note ap-under">Any whole number. Inf gives the most a pass can hold. XP boosts don't change it.</div>`, ' id="admin-xp-block"')
+      + block('One-Time Password', `
       <div class="ab-row">
-        <button class="btn-secondary slim" id="admin-unmute-btn">Unmute</button>
-      </div>` : `
-      <input id="admin-mute-reason" type="text" placeholder="Reason (optional)" class="fld-input" maxlength="120">
-      <div class="ab-row" style="margin-top:8px">
-        <button class="btn-accent-inline slim" id="admin-mute-btn">Mute</button>
-      </div>`}
-    </div>
-    <div class="admin-block">
-      <div class="ab-title">Ban${ban.banned ? ' (banned)' : ''}</div>
-      ${ban.banned ? `
-      <div class="ab-row">
-        <button class="btn-secondary slim" id="admin-unban-btn">Unban</button>
-      </div>` : `
-      <input id="admin-ban-reason" type="text" placeholder="Reason (optional)" class="fld-input" maxlength="120">
-      <div class="ab-row" style="margin-top:8px">
-        <button class="btn-danger slim" id="admin-ban-btn">Ban</button>
-      </div>`}
-    </div>` : ''}
-    ${isOwner && punish ? `<div class="admin-block">
-      <div class="ab-title">Rank</div>
-      <div class="ab-row"><select id="admin-rank-select" class="fld-input"><option value="">No rank</option>${customRanks.map(r => `<option value="${esc(r.id)}"${u.customRank === r.id ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
-        <span class="ab-note">${customRanks.length ? 'Only a tag next to their name.' : 'Make ranks in the Ranks tab.'}</span></div>
-    </div>` : ''}
-    ${isOwner ? `<div class="admin-block">
-      <div class="ab-title">Badges</div>
+        <span class="ab-note" id="admin-pass-note"></span>
+        <button class="btn-accent-inline slim" id="admin-pass-btn" disabled>Create</button>
+      </div>
+      <div id="admin-pass-out"></div>
+      <div id="admin-pass-codes"></div>`) + '<div id="admin-user-devices"></div>' : '')],
+    ['rank', 'Rank', !isOwner ? '' : (perms ? block('Permissions', perms) : '')
+    + (punish ? block('Custom Rank', `
+      <div class="ab-row"><select id="admin-rank-select" class="fld-input"><option value="">No rank</option>${customRanks.map(r => `<option value="${esc(r.id)}"${u.customRank === r.id ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div>
+      <div class="ab-note ap-under">${customRanks.length ? 'Only a tag next to their name.' : 'Make ranks in the Ranks tab.'}</div>`) : '')
+    + block('Badges', `
       <div class="admin-badge-picks">${Object.entries(STAFF_BADGES).map(([id, b]) => `<label class="admin-badge-pick"><input type="checkbox" data-staff-badge="${id}"${(u.staffBadges || []).includes(id) ? ' checked' : ''}>${badgeSvg(BADGE_PATHS[id], b.color, 18)}<span>${esc(b.name)}</span></label>`).join('')}</div>
-      <div class="ab-note" style="margin-top:6px">Shown on their profile. Account Age, Game Time, Gifting and the other badges are earned automatically.</div>
-    </div>` : ''}
-    ${isOwner ? `
-    ${punish ? `<div class="admin-block">
-      <div class="ab-title">Operator</div>
-      <div class="ab-row">
-        <span class="ab-note">${u.op ? 'This user has full admin access with no password.' : 'Not an operator.'}</span>
-        ${u.op
-          ? `<button class="btn-secondary slim" id="admin-deop-btn">Remove Admin</button>`
-          : `<button class="btn-accent-inline slim" id="admin-op-btn">Make Admin</button>`}
-      </div>
-    </div>
-    <div class="admin-block">
-      <div class="ab-title">Redirection</div>
+      <div class="ab-note ap-under">Shown on their profile. The other badges are earned.</div>`)],
+    ['items', 'Items', isOwner ? adminItemsBlockHTML(u) : ''],
+    ['mod', 'Moderation', !punish ? '' : block(`Mute${muteStatus(u).muted ? ' (muted)' : ''}`, `
+      <div class="ab-row">${muteStatus(u).muted ? '<button class="btn-secondary slim" id="admin-unmute-btn">Unmute</button>' : `
+        <input id="admin-mute-reason" type="text" placeholder="Reason (optional)" class="fld-input" maxlength="120">
+        <button class="btn-accent-inline slim" id="admin-mute-btn">Mute</button>`}
+      </div>`)
+    + block(`Ban${ban.banned ? ' (banned)' : ''}`, `
+      <div class="ab-row">${ban.banned ? '<button class="btn-secondary slim" id="admin-unban-btn">Unban</button>' : `
+        <input id="admin-ban-reason" type="text" placeholder="Reason (optional)" class="fld-input" maxlength="120">
+        <button class="btn-danger slim" id="admin-ban-btn">Ban</button>`}
+      </div>`)
+    + (isOwner ? block('Redirection', `
       <div class="ab-row">
         <input id="admin-redirect-url" type="text" placeholder="https://example.com" class="fld-input">
         <button class="btn-accent-inline slim" id="admin-redirect-btn">Redirect</button>
+      </div>`) + block('Danger Zone', `
+      <div class="ab-row">
+        <span class="ab-note">Plays the skull sequence and signs them out. Nothing is deleted.</span>
+        <button class="btn-secondary slim" id="admin-fake-delete-btn">Fake Delete</button>
       </div>
-    </div>` : ''}
-    ${realOwner() ? `<div class="admin-block">
-      <div class="ab-title">Password</div>
-      <div class="ab-note" id="admin-pass-note" style="opacity:.7;font-size:12px"></div>
-      <div class="ab-row" style="margin-top:8px">
-        <button class="btn-accent-inline slim" id="admin-pass-btn" disabled>Create One-Time Password</button>
-      </div>
-      <div id="admin-pass-out"></div>
-      <div id="admin-pass-codes"></div>
-    </div>` : ''}
-    ${adminItemsBlockHTML(u)}
-    ${realOwner() ? '<div id="admin-user-devices"></div>' : ''}
-    ${punish ? `<div class="admin-block">
-      <div class="ab-title">Danger Zone</div>
-      <button class="btn-danger" id="admin-delete-btn">Delete Account</button>
-      <button class="btn-secondary" id="admin-fake-delete-btn" style="margin-top:8px">Fake Delete (logs out)</button>
-      <div class="ab-note" style="margin-top:6px;opacity:.7;font-size:12px">Delete Account immediately deletes the account and all its data, DMs, groups and friend entries. Fake Delete plays the skull sequence and signs them out.</div>
-    </div>` : ''}` : ''}`;
+      <div class="ab-row ap-line">
+        <span class="ab-note">Deletes the account and all its data, DMs, groups and friend entries right away.</span>
+        <button class="btn-danger slim" id="admin-delete-btn">Delete Account</button>
+      </div>`) : '')],
+  ].filter(p => p[2]);
+  wrap.innerHTML = `
+    <div class="admin-sel-head">${avatarHTML(44, u.avatarColor, initials(u.username), null, u.avatarUrl)}<div><div class="as-name">${nameSpan(esc(u.username))}${roleTag(u)}</div><div class="as-sub">${ban.banned ? ('Banned: ' + esc(ban.reason)) : 'Not banned'}</div></div></div>
+    <div class="ap-parts" role="tablist">${parts.map(([id, name]) => `<button type="button" role="tab" data-ap="${id}">${name}</button>`).join('')}</div>
+    ${punish ? '' : '<div class="ab-note admin-same-rank">Same rank as you. You can change their Orbs, subscription, Shop items and badges. Banning, timing out, ranks and deleting need a higher rank.</div>'}
+    ${parts.map(([id, , html]) => `<div class="ap-part" data-ap-part="${id}">${html}</div>`).join('')}`;
+  // (the same part stays open from one person to the next)
+  const turn = id => {
+    const at = parts.some(p => p[0] === id) ? id : parts[0][0];
+    wrap.querySelectorAll('[data-ap]').forEach(b => { b.classList.toggle('on', b.dataset.ap === at); b.setAttribute('aria-selected', String(b.dataset.ap === at)); });
+    wrap.querySelectorAll('[data-ap-part]').forEach(d => d.classList.toggle('hidden', d.dataset.apPart !== at));
+  };
+  wrap.querySelectorAll('[data-ap]').forEach(b => { b.onclick = () => { adminPart = b.dataset.ap; turn(adminPart); wrap.scrollTop = 0; }; });
+  turn(adminPart);
 
   $('admin-orbs-grant').onclick = () => adminAdjustOrbs(u.username, 1);
   $('admin-orbs-remove').onclick = () => adminAdjustOrbs(u.username, -1);
@@ -28299,13 +28309,13 @@ async function renderAdminActions() {
     } catch (err) { cb.checked = !cb.checked; toast('Could not change that badge.', 'error'); }
   });
   // infinite Orbs (v4.64): the Owner and Co-Owners only (firestore.rules: nobody gives it to themselves, Admins can't)
-  if ($('admin-inf-btn')) $('admin-inf-btn').onclick = async () => {
-    const on = u.infOrbs !== true;
+  if ($('admin-inf-btn')) $('admin-inf-btn').onchange = async e => {
+    const on = e.target.checked; e.target.disabled = true;
     try {
       await db.collection('users').doc(u.username).update({ infOrbs: on ? true : FieldValue.delete() });
       toast(on ? `${u.username} has infinite Orbs now.` : `${u.username}'s Orbs are back to normal.`);
-      renderAdminActions();
-    } catch (e) { toast('Could not change that.', 'error'); }
+    } catch (err) { toast('Could not change that.', 'error'); }
+    renderAdminActions();
   };
   $('admin-premium-grant').onclick = () => adminAdjustPremium(u.username, 1);
   $('admin-premium-remove').onclick = () => adminAdjustPremium(u.username, -1);
@@ -28313,8 +28323,9 @@ async function renderAdminActions() {
   hook('admin-unban-btn', () => adminUnban(u.username)); hook('admin-ban-btn', () => adminBan(u.username));
   hook('admin-unmute-btn', () => adminUnmute(u.username)); hook('admin-mute-btn', () => adminMute(u.username));
   if (isOwner) {
-    hook('admin-deop-btn', () => adminSetOp(u.username, false));
-    hook('admin-op-btn', () => adminSetOp(u.username, true));
+    if ($('admin-op-btn')) $('admin-op-btn').onchange = async e => { const b = e.target; b.disabled = true; await adminSetOp(u.username, b.checked); if (b.isConnected) renderAdminActions(); };
+    hook('admin-coowner-btn', e => { e.preventDefault(); askOwnerRank(u, 'Co-Owner', !u.coowner, adminSetCoOwner); });
+    hook('admin-owner-btn', e => { e.preventDefault(); askOwnerRank(u, 'Owner', !u.owner, adminSetOwner); });
     hook('admin-redirect-btn', () => adminRedirect(u.username));
     if (realOwner()) showPasswordHelp(u.username);
     hook('admin-delete-btn', () => adminDelete(u.username));
@@ -28339,27 +28350,24 @@ async function loadAdminGubbyBlock(username) {
   const paint = r => {
     if (!r) return;
     if ($('admin-gubby-bal')) $('admin-gubby-bal').textContent = `${r.balance} Gubbys`;
-    if ($('admin-gubby-cap')) $('admin-gubby-cap').textContent = `Available in 9,000,000 limit: ${r.available} Gubbys · Give counts toward limit; Give (No Limit) does not.`;
+    if ($('admin-gubby-cap')) $('admin-gubby-cap').textContent = `${r.available} Gubbys are left in it.`;
   };
   try {
     paint(await orbsCall('bank', { action: 'gubby_owner_inspect', to: username }));
-  } catch (_) { if (balEl) balEl.textContent = 'Unavailable'; }
-  const sendGive = async countTowardLimit => {
-    const amount = ($('admin-gubby-amt') && $('admin-gubby-amt').value || '').trim();
+  } catch (_) { balEl.textContent = 'Unavailable'; if (capEl) capEl.textContent = 'Could not load what is left in it.'; }
+  const give = $('admin-gubby-give');
+  if (give) give.onclick = async () => {
+    const amount = ($('admin-gubby-amt').value || '').trim(), countTowardLimit = $('admin-gubby-count').checked;
     if (!amount) { toast('Enter a GubbyCoin amount.'); return; }
-    const b1 = $('admin-gubby-give'), b2 = $('admin-gubby-give-uncapped');
-    if (b1) b1.disabled = true;
-    if (b2) b2.disabled = true;
+    give.disabled = true;
     try {
       const r = await orbsCall('bank', { action: 'gubby_owner_give', to: username, amount, countTowardLimit });
       paint(r);
       if ($('admin-gubby-amt')) $('admin-gubby-amt').value = '';
       toast(countTowardLimit ? `Gave ${r.given} Gubbys to ${username} (counted toward 9M limit).` : `Gave ${r.given} Gubbys to ${username} (no limit).`);
     } catch (err) { toast(err.message || 'Could not give GubbyCoin.', 'error'); }
-    finally { if (b1) b1.disabled = false; if (b2) b2.disabled = false; }
+    give.disabled = false;
   };
-  if ($('admin-gubby-give')) $('admin-gubby-give').onclick = () => sendGive(true);
-  if ($('admin-gubby-give-uncapped')) $('admin-gubby-give-uncapped').onclick = () => sendGive(false);
 }
 
 async function adminAdjustPremium(username, sign) {
@@ -28449,65 +28457,40 @@ async function adminAdjustOrbs(username, sign) {
   } catch (e) { toast('Could not update Orbs.', 'error'); }
 }
 
-// Only the Cloudflare variable Owner can give or remove Owner on other accounts.
-function renderOwnerGrantBlock(wrap, u) {
-  if (!isRootOwnerNow() || !u || u.username === myUid || u.cfOwner === true) return;
-  if (wrap.querySelector('#admin-owner-block')) return;
-  wrap.insertAdjacentHTML('beforeend', `
-    <div class="admin-block" id="admin-owner-block">
-      <div class="ab-title">Owner</div>
-      <span class="ab-note">${u.owner ? 'Has normal Owner permissions across Frixion.' : 'Not an Owner.'}</span>
-      <div class="ab-row" style="margin-top:8px">
-        <button class="${u.owner ? 'btn-secondary' : 'btn-accent-inline'} slim" id="admin-owner-btn">${u.owner ? 'Remove Owner' : 'Make Owner'}</button>
-      </div>
-    </div>`);
-  $('admin-owner-btn').onclick = async () => {
-    const btn = $('admin-owner-btn');
-    if (btn) btn.disabled = true;
-    try {
-      const token = await auth.currentUser.getIdToken(true);
-      const wantOwner = !u.owner;
-      const r = await fetch(`${ADMIN_API}/set-owner`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain' },
-        body: JSON.stringify({ token, username: u.username, owner: wantOwner }),
-      });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || 'Could not update Owner.');
-      u.owner = wantOwner;
-      u.cfOwner = false;
-      if (profileCache[u.username]) {
-        profileCache[u.username].owner = wantOwner;
-        profileCache[u.username].cfOwner = false;
-      }
-      toast(wantOwner ? `Made ${u.username} an Owner.` : `Removed Owner from ${u.username}.`);
-      renderAdminList();
-    } catch (e) {
-      toast(e.message || 'Could not update Owner.', 'error');
-      if (btn) btn.disabled = false;
-    }
-  };
+// Owner and Co-Owner are switches on a person's page. Each asks once more, because it gives away or takes nearly everything.
+function askOwnerRank(u, name, on, set) {
+  confirmAction({
+    title: on ? `Make ${name}` : `Remove ${name}`, danger: !on, confirmLabel: on ? `Make ${name}` : `Remove ${name}`,
+    body: on ? `Make ${u.username} ${name === 'Owner' ? 'an' : 'a'} ${name}? They get nearly every tool in this panel.` : `Take ${name} away from ${u.username}?`,
+    onConfirm: () => set(u, on),
+  });
 }
-// Only the real Owner can hand out or take away Co-Owner.
-function renderCoOwnerBlock(wrap, u) {
-  if (!myProfile || !myProfile.owner || u.username === myUid || u.owner) return;
-  if (wrap.querySelector('#admin-coowner-block')) return;
-  wrap.insertAdjacentHTML('beforeend', `
-    <div class="admin-block" id="admin-coowner-block">
-      <div class="ab-title">Co-Owner</div>
-      <span class="ab-note">${u.coowner ? 'Can do everything you can, except manage you.' : 'Not a co-owner.'}</span>
-      <div class="ab-row" style="margin-top:8px">
-        <button class="${u.coowner ? 'btn-secondary' : 'btn-accent-inline'} slim" id="admin-coowner-btn">${u.coowner ? 'Remove Co-Owner' : 'Make Co-Owner'}</button>
-      </div>
-    </div>`);
-  $('admin-coowner-btn').onclick = async () => {
-    try {
-      await db.collection('users').doc(u.username).update({ coowner: !u.coowner });
-      refreshClaimsFor(u.username);
-      toast(u.coowner ? `Removed co-owner from ${u.username}.` : `Made ${u.username} a co-owner.`);
-      renderAdminList();
-    } catch (e) { toast(e.message || 'Could not update co-owner.', 'error'); }
-  };
+// Only the Cloudflare variable Owner can give or remove Owner on other accounts.
+async function adminSetOwner(u, wantOwner) {
+  try {
+    const token = await auth.currentUser.getIdToken(true);
+    const r = await fetch(`${ADMIN_API}/set-owner`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ token, username: u.username, owner: wantOwner }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Could not update Owner.');
+    if (profileCache[u.username]) {
+      profileCache[u.username].owner = wantOwner;
+      profileCache[u.username].cfOwner = false;
+    }
+    toast(wantOwner ? `Made ${u.username} an Owner.` : `Removed Owner from ${u.username}.`);
+    renderAdminList();
+  } catch (e) { toast(e.message || 'Could not update Owner.', 'error'); }
+}
+async function adminSetCoOwner(u, on) {
+  try {
+    await db.collection('users').doc(u.username).update({ coowner: on });
+    refreshClaimsFor(u.username);
+    toast(on ? `Made ${u.username} a co-owner.` : `Removed co-owner from ${u.username}.`);
+    renderAdminList();
+  } catch (e) { toast(e.message || 'Could not update co-owner.', 'error'); }
 }
 function guardPlatformTarget(username) {
   const target = profileCache[username] || { username };
