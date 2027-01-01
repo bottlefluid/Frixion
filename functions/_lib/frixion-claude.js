@@ -2,9 +2,9 @@
 // a secret in Cloudflare and spends the $100 of API credit that comes with the Owner's plan every month. Who gets it, the same day:
 // "Make a tab in people called Claude Models [...] they have access to the claude models instead of only the free NVIDIA ones."
 //   the root Owner    no limit
-//   Co-Owners         $5 a day each (STAFF), unless they're switched off in the tab
-//   people switched on there   what's left of the month's money, shared out over the days until the plan renews (about $3 a day for
-//                     all of them together), and at most PERSON a day each. Every token counts 50 times (TIMES).
+//   Co-Owners         $5 a day each (A_DAY), unless they're switched off in the tab
+//   people switched on there   the same $5 a day each ("once their daily 5 dollar usage runs out, they should get access to ALL the models
+//                     a normal user gets"). It doesn't count against their daily tokens, and all together never pass the month's money.
 //   everybody else    never
 // Before every question the most it can cost is taken (hold), and when the answer is there what it really cost stays (settle).
 // So many questions at once can't pass a limit. Without money the next model of the chain answers (admin/[[path]].js).
@@ -18,8 +18,7 @@ export const OPUS = { from: 'claude', model: 'claude-opus-5-6', name: 'Claude Op
 export const FABLE = { from: 'claude', model: 'claude-fable-5-2', name: 'Claude Fable 5.2', price: { in: 8, out: 40, read: 0.2, write: 10 }, strong: true };   // (only when the Owner picks it: twice Opus' price)
 // strong: it always thinks first, and needs room for that
 export const MONTH = 100e6;
-export const STAFF = 5e6, TIMES = 50;
-export const PERSON = { plus: 150000, pro: 300000, ultra: 450000, max: 700000 };   // (without one of these: like Plus)
+export const A_DAY = 5e6;
 // Tokens an answer needs at least: with less left, another model answers
 export const leastOf = m => (m.strong ? 900 : 250);
 const DAY = 86400000, LONG_FROM = 100000;
@@ -42,15 +41,15 @@ export function monthOf(today, renewDay) {
   const now = Date.UTC(y, m - 1, d), on = now >= at(0), from = at(on ? 0 : -1), until = at(on ? 1 : 0), text = ms => new Date(ms).toISOString().slice(0, 10);
   return { from: text(from), until: text(until), days: Math.round((until - now) / DAY) };
 }
-// The document as it counts today: { renewDay, month, spent, day, today, share (today's part of the money for everybody who shares),
-// shared (what they have used of it), people: what each one has cost today }
+// The document as it counts today: { renewDay, month, spent, day, today, share (today's part of the money for what Frixion asks itself: the
+// court, interviews), shared (what that has used of it), people: what each one has cost today }
 export function moneyNow(d, today) {
   const v = d || {}, renewDay = Math.min(31, Math.max(1, num(v.renewDay) || 1)), m = monthOf(today, renewDay);
   const same = v.day === today, used = same ? num(v.today) : 0, spent = Math.max(used, v.month === m.from ? num(v.spent) : 0);
   return { renewDay, renewSet: num(v.renewDay) > 0, month: m.from, until: m.until, spent, day: today, today: used, share: Math.floor(Math.max(0, MONTH - (spent - used)) / m.days), shared: same ? num(v.shared) : 0, people: Object.assign(Object.create(null), same && v.people && typeof v.people === 'object' ? v.people : {}) };
 }
 const saved = m => ({ ...(m.renewSet ? { renewDay: m.renewDay } : {}), month: m.month, spent: m.spent, day: m.day, today: m.today, shared: m.shared, people: { ...m.people }, at: new Date() });
-// who: { name, cap (a day, Infinity for the Owner), shared (true: it comes out of everybody's part) }
+// who: { name, cap (a day, Infinity for the Owner), shared (true: Frixion itself, out of the day's share) }
 const roomFor = (m, who) => (who.cap === Infinity && !who.shared ? Infinity : Math.min(MONTH - m.spent, who.shared ? m.share - m.shared : Infinity, who.cap - (who.name ? num(m.people[who.name]) : 0)));
 // What one person has left today, in percent. 0: too little for another answer. null: no limit
 const ENOUGH = 20000;
@@ -111,7 +110,7 @@ const bytes = new TextEncoder();
 export const tokensOf = (system, msgs) => Math.ceil((bytes.encode(system).length + msgs.reduce((s, m) => s + bytes.encode(String(m.text || '')).length + 12, 0)) / 3) + 20;
 const TITLE = '\nStart your very first line with [[TITLE';
 // plain: without the extras, after a question it didn't accept
-export function claudeBody(c, system, msgs, maxTokens, { stream = true, plain = false } = {}) {
+export function claudeBody(c, system, msgs, maxTokens, { stream = true, plain = false, who = '' } = {}) {
   const messages = [];
   for (const m of msgs) {
     const role = m.role === 'assistant' ? 'assistant' : 'user', text = String(m.text || '').trim(), last = messages[messages.length - 1];
@@ -121,6 +120,7 @@ export function claudeBody(c, system, msgs, maxTokens, { stream = true, plain = 
   if (!messages.length || messages[messages.length - 1].role !== 'user') messages.push({ role: 'user', content: 'Go on.' });
   const body = { model: c.model, max_tokens: maxTokens, messages };
   if (stream) body.stream = true;
+  if (who) body.metadata = { user_id: who };   // (whose question it is, without a name: what one person does wrong is then theirs and not all of Frixion's)
   if (plain) return { ...body, system };
   // What is the same in the next question costs a fraction then: the instructions (without the line only the first one has), and the talk
   const cut = system.indexOf(TITLE), keep = { type: 'ephemeral' };

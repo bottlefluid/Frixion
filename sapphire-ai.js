@@ -59,6 +59,7 @@
     streamingTokens: 0,
     liveSteps: [],
     liveSwarm: [],
+    liveDoing: '',
     liveSaved: 0,   // files the running Code job has saved
     activeRunId: null,
     activeAbort: null,
@@ -108,6 +109,9 @@
   const atEnd = box => box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   const activeChat = () => state.chats.find(c => c.id === state.activeChatId) || null;
   // (the Owner's list has every model there is; `was` says which of the five each one stands for in older chats)
+  // The name under an older answer: what it was then, also when that model isn't in today's list
+  const OTHER_NAMES = { 'sapphire-4.6-null': 'Sapphire 4.6 Null', 'sapphire-5-preview': 'Sapphire 5 Preview' };
+  const modelNameOf = id => (state.models.find(m => m.id === id) || DEFAULT_MODELS.find(m => m.id === id) || { name: OTHER_NAMES[id] || modelById(id).name }).name;
   const modelById = id => state.models.find(m => m.id === id) || state.models.find(m => m.was && m.was.includes(id)) || state.models.find(m => m.default) || state.models[0];
   // the day's tokens are used up (`open`: a model that doesn't need any)
   const usedUp = () => { const ch = activeChat(), m = modelById((ch && ch.model) || state.selectedModel); return !!(state.quota && !state.quota.unlimited && state.quota.remaining <= 0 && !(m && m.open)); };
@@ -242,13 +246,23 @@
     }).join('')}</div>`;
   }
 
-  function renderSwarmHTML(swarm) {
+  // ULTRACODE's agents, in the groups Sapphire made for this task. live: while they work all of them are shown, later one line that opens
+  const shownAgents = new Set();   // (each one comes in once, not with every update)
+  function renderSwarmHTML(swarm, live = false) {
     if (!Array.isArray(swarm) || !swarm.length) return '';
-    return `<div class="sai-swarm-strip">${swarm.map(w => {
-      const cls = w.status === 'working' ? 'is-working' : (w.status === 'done' ? 'is-done' : (w.status === 'failed' ? 'is-failed' : ''));
-      const note = w.note ? ` · ${w.note}` : '';
-      return `<span class="sai-swarm-pill ${cls}"><span class="sai-swarm-dot"></span><strong>${escHtml(w.role)}</strong><span class="sai-swarm-model">${escHtml(w.modelName || '')}${escHtml(note)}</span></span>`;
-    }).join('')}</div>`;
+    const isNew = w => { const k = `${state.activeChatId} ${state.activeRunId} ${w.id}`, yes = live && !shownAgents.has(k); shownAgents.add(k); return yes; };
+    const groups = [];
+    for (const w of swarm) {
+      const name = w.phase || 'Agents', last = groups[groups.length - 1];
+      if (last && last.name === name) last.list.push(w); else groups.push({ name, list: [w] });
+    }
+    const icon = st => (st === 'done' ? STEP_DONE_SVG : st === 'working' ? STEP_ACTIVE_SVG : st === 'failed' ? STEP_FAIL_SVG : STEP_PENDING_SVG);
+    const body = groups.map(g => {
+      const ready = g.list.filter(w => w.status === 'done' || w.status === 'failed').length, on = g.list.some(w => w.status === 'working');
+      return `<div class="sai-group${ready === g.list.length ? ' is-done' : on ? ' is-active' : ''}"><div class="sai-group-head"><span>${escHtml(g.name)}</span><span>${ready} of ${g.list.length}</span></div>${g.list.map(w => `<div class="sai-agent${isNew(w) ? ' is-new' : ''} is-${w.status === 'working' ? 'active' : w.status === 'done' ? 'done' : w.status === 'failed' ? 'failed' : 'pending'}"><span class="sai-step-ico">${icon(w.status)}</span><span class="sai-agent-name">${escHtml(w.role)}</span>${w.note ? `<span class="sai-agent-note">${escHtml(w.note)}</span>` : ''}</div>`).join('')}</div>`;
+    }).join('');
+    if (live) return `<div class="sai-agents">${body}</div>`;
+    return `<details class="sai-agents"><summary>${swarm.length} ${swarm.length === 1 ? 'agent' : 'agents'} worked on this</summary>${body}</details>`;
   }
 
   function renderCommitsHTML(commits, all = false) {
@@ -333,11 +347,6 @@
       return;
     }
     const mCfg = modelById(state.selectedModel);
-    if (state.strongLeft === 0 && mCfg && STRONG_IDS.includes(mCfg.id)) {
-      b.className = 'sai-banner';
-      b.innerHTML = '<span>Null and Core are used up for today. A simpler model answers until midnight ET.</span>';
-      return;
-    }
     if (mCfg && mCfg.alwaysCrowded && !isCrowdDismissed(mCfg.id)) {
       b.className = 'sai-banner is-slow';
       const msg = mCfg.crowdNotice || `${mCfg.name} is busy right now. Replies take longer than usual.`;
@@ -609,16 +618,34 @@
     });
   }
 
-  // Null and Core have a part of the day of their own, in percent (null: no limit, or not theirs to use)
-  const STRONG_IDS = ['sapphire-4-null', 'sapphire-4-core'];
+  // The server says which models somebody can pick and, where there's a limit in percent, what's left of it today. When that is used
+  // up, other models take their place until the next day.
+  function takeModels(res, quiet) {
+    if (!Array.isArray(res.models) && !('strongLeft' in res)) return;
+    const had = state.strongLeft, names = state.models.map(m => m.name);
+    if ('strongLeft' in res) state.strongLeft = res.strongLeft == null ? null : res.strongLeft;
+    if ('allModels' in res) state.allModels = res.allModels === true;
+    if (Array.isArray(res.models) && res.models.length) state.models = res.models;
+    if (!quiet && had != null && res.strongOut) toast(`${names.join(' and ')} are used up for today. They come back at midnight ET.`, 'info');
+  }
+  // After an answer: what it took is counted a moment later
+  function checkModels() {
+    if (state.strongLeft == null) return;
+    const uid = myUid;
+    setTimeout(() => orbsCall('ai', { action: 'poll' }).then(res => {
+      if (myUid !== uid || state.sending) return;
+      takeModels(res); renderModelControls(); renderBanner();
+    }).catch(() => {}), 1200);
+  }
+
   function renderModelOptionBtn(m, selected, premOk) {
-    const left = premOk && state.strongLeft != null && STRONG_IDS.includes(m.id) ? (state.strongLeft > 0 ? `${state.strongLeft}% left today` : 'Used up for today') : '';
+    const left = state.strongLeft == null ? '' : state.strongLeft > 0 ? `${state.strongLeft}% left today` : 'Used up for today';   // (only some people have a limit in percent: takeModels)
     const locked = !!(m.premiumOnly || m.legacy) && !premOk;
     const premBadge = (m.premiumOnly || m.legacy) ? '<span class="sai-badge-prem">Premium</span>' : '';
     return `<button type="button" class="sai-model-opt${selected ? ' active' : ''}${locked ? ' is-locked' : ''}" data-model="${escHtml(m.id)}" role="menuitem">
       <div class="sai-model-main">
-        <div class="sai-model-row"><span class="sai-model-name">${escHtml(m.name)}</span>${premBadge}</div>
-        <div class="sai-model-desc">${escHtml(left || m.desc)}</div>
+        <div class="sai-model-row"><span class="sai-model-name">${escHtml(m.name)}</span>${premBadge}${left ? `<span class="sai-model-left">${escHtml(left)}</span>` : ''}</div>
+        <div class="sai-model-desc">${escHtml(m.desc)}</div>
       </div>
       <span class="sai-check">${selected ? '✓' : ''}</span>
     </button>`;
@@ -719,10 +746,10 @@
     return !!(ch && ch.run && ch.run.status === 'running');
   }
 
-  // What a Code job says while it works: "Running Sapphire Code… 12 files saved"
+  // What a Code job says while it works: "Reading 3 files… 12 files saved". (The server tells it: 'doing')
   function codeWaitText(ch) {
     const n = state.sending ? state.liveSaved : ((ch && ch.run && ch.run.commits) || []).length;
-    return (state.ultracode || (ch && ch.ultracode) ? 'ULTRACODE swarm working in the background…' : 'Running Sapphire Code…') + (n ? ` ${n} file${n === 1 ? '' : 's'} saved` : '');
+    return ((state.sending && state.liveDoing) || (state.sending ? 'Thinking' : 'Working')) + '…' + (n ? ` ${n} file${n === 1 ? '' : 's'} saved` : '');
   }
 
   function renderMessages() {
@@ -756,10 +783,9 @@
         html += `<div class="sai-msg is-user"><div class="sai-bubble is-user">${escHtml(m.text)}</div></div>`;
         return;
       }
-      const mInfo = m.model ? modelById(m.model).name : '';
+      const mInfo = m.model ? modelNameOf(m.model) : '';
       const tok = Number(m.tokens) > 0 ? `${Number(m.tokens).toLocaleString('en-US')} tokens` : '';
-      const ultra = m.ultracode ? 'ULTRACODE' : '';
-      const metaParts = [ultra, mInfo, tok].filter(Boolean);
+      const metaParts = [m.ultracode ? 'ULTRACODE' : '', mInfo, tok].filter(Boolean);
       const meta = metaParts.length ? `<div class="sai-msg-meta">${escHtml(metaParts.join(' · '))}</div>` : '';
       const swarmHtml = renderSwarmHTML(m.swarm);
       const stepsHtml = renderStepsHTML(m.steps);
@@ -795,7 +821,7 @@
       const liveTok = state.sending ? state.streamingTokens : Number((ch.run && ch.run.tokensUsed) || 0);
       const liveSteps = (state.sending && state.liveSteps.length) ? state.liveSteps : ((ch.run && ch.run.steps) || []);
       const liveSwarm = (state.sending && state.liveSwarm.length) ? state.liveSwarm : ((ch.run && ch.run.swarm) || []);
-      const swarmHtml = renderSwarmHTML(liveSwarm);
+      const swarmHtml = renderSwarmHTML(liveSwarm, true);
       const stepsHtml = renderStepsHTML(liveSteps);
 
       if (liveText) {
@@ -818,11 +844,11 @@
     const top = same && !state.toEnd && !atEnd(box) ? box.scrollTop : -1;
     const typing = same ? el('sai-q-custom-inp') : null;
     const typed = typing ? { v: typing.value, on: document.activeElement === typing } : null;
-    const opened = same ? [...box.querySelectorAll('.sai-more-files')].map(d => d.open) : [];
+    const opened = same ? [...box.querySelectorAll('.sai-more-files, details.sai-agents')].map(d => d.open) : [];
     state.shownChat = ch.id;
     state.toEnd = false;
     box.innerHTML = html;
-    box.querySelectorAll('.sai-more-files').forEach((d, i) => { d.open = !!opened[i]; });
+    box.querySelectorAll('.sai-more-files, details.sai-agents').forEach((d, i) => { d.open = !!opened[i]; });
 
     box.querySelectorAll('.sai-q-opt').forEach(btn => {
       btn.onclick = () => submitQuestionAnswer(ch.id, btn.dataset.ans || '');
@@ -1164,17 +1190,20 @@
   async function walkDirectoryHandle(rootHandle) {
     const out = [];
     const skip = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '.cache']);
-    async function walk(dir, prefix) {
-      if (out.length >= 300) return;
-      for await (const [name, handle] of dir.entries()) {
-        if (out.length >= 300) break;
-        if (skip.has(name)) continue;
-        const rel = prefix ? `${prefix}/${name}` : name;
-        if (handle.kind === 'directory') await walk(handle, rel);
-        else if (handle.kind === 'file') out.push(rel);
+    // Level by level, so the project's own files aren't crowded out by one big folder
+    for (let level = [[rootHandle, '']]; level.length && out.length < 300;) {
+      const next = [];
+      for (const [dir, prefix] of level) {
+        for await (const [name, handle] of dir.entries()) {
+          if (out.length >= 300) break;
+          if (skip.has(name)) continue;
+          const rel = prefix ? `${prefix}/${name}` : name;
+          if (handle.kind === 'directory') next.push([handle, rel]);
+          else if (handle.kind === 'file' && !/\.(?:png|jpe?g|gif|webp|ico|mp4|mp3|wav|ogg|woff2?|ttf|wasm|glb|zip|exe|apk|pdf)$/i.test(name)) out.push(rel);
+        }
       }
+      level = next;
     }
-    await walk(rootHandle, '');
     return out.sort();
   }
 
@@ -1261,11 +1290,12 @@
         try {
           const res = await orbsCall('ai', { action: 'poll', chatId: state.activeChatId });
           if (state.sending || myUid !== uid) return;   // (a message went out meanwhile: this list doesn't have it)
-          const now = JSON.stringify([res.quota, res.limits, res.strongLeft, res.chats]);
+          const now = JSON.stringify([res.quota, res.limits, res.strongLeft, res.models, res.chats]);
           if (now === last) return;
           last = now;
           if (res.quota) state.quota = res.quota;
-          if ('strongLeft' in res) state.strongLeft = res.strongLeft;
+          takeModels(res);
+          if (res.models) renderModelControls();
           if (res.limits) state.limits = res.limits;
           if (Array.isArray(res.chats)) setChats(res.chats);
           renderQuota();
@@ -1295,10 +1325,8 @@
       state.configured = !!res.configured;
       state.needsSql = !!res.needsSql;
       state.quota = res.quota || null;
-      state.strongLeft = res.strongLeft == null ? null : res.strongLeft;
       state.limits = res.limits || null;
-      state.allModels = res.allModels === true;
-      if (Array.isArray(res.models) && res.models.length) state.models = res.models;
+      takeModels(res, true);
       if (Array.isArray(res.efforts) && res.efforts.length) state.efforts = res.efforts;
       if (Array.isArray(res.perms) && res.perms.length) state.perms = res.perms;
       if (!state.sending) setChats(Array.isArray(res.chats) ? res.chats : []);   // (a message being sent isn't in this list; its own answers bring the chats)
@@ -1474,6 +1502,11 @@
         if (ev.tokensUsed) state.streamingTokens = ev.tokensUsed;
         if (ev.quota) { state.quota = ev.quota; renderQuota(); }
         if (state.streamingText) updateStreamingDom();
+      } else if (evName === 'doing') {
+        state.liveDoing = String(ev.text || '');
+        const tt = document.querySelector('#sai-messages .sai-thinking-text');
+        if (state.streamingText) { state.streamingText = ''; renderMessages(); }   // (what it had begun to write wasn't the answer)
+        else if (tt) tt.textContent = codeWaitText(activeChat());
       } else if (evName === 'steps') {
         if (Array.isArray(ev.steps)) { state.liveSteps = ev.steps; renderMessages(); }
       } else if (evName === 'swarm') {
@@ -1525,7 +1558,7 @@
 
   async function runStreamWithLocalTools(initialPayload, ac) {
     let payload = initialPayload, soFar = null;
-    for (let hop = 0; hop < 8;) {
+    for (let hop = 0; hop < 24;) {
       const { finalDone, pendingTool } = await streamAiAction(payload, ac).catch(e => {
         if (soFar && e instanceof TypeError) return { finalDone: { ...soFar, more: false } };   // (the connection was lost: the job is saved, and polling goes on with it)
         throw e;
@@ -1553,7 +1586,7 @@
       return finalDone;
     }
     // Its run is still waiting for the last file step: it ends here, so the chat isn't left working
-    toast('Stopped after 8 file steps. Send a message to continue.', 'info');
+    toast('Stopped after 24 file steps. Send a message to continue.', 'info');
     return await orbsCall('ai', { action: 'stop', chatId: payload.chatId }).catch(() => null);
   }
 
@@ -1664,7 +1697,7 @@
       if (finalDone) {
         if (finalDone.configured != null) state.configured = finalDone.configured !== false;
         if (finalDone.quota) state.quota = finalDone.quota;
-        if (finalDone.strongLeft != null) state.strongLeft = finalDone.strongLeft;
+        checkModels();
         if (finalDone.limits) state.limits = finalDone.limits;
         if (Array.isArray(finalDone.chats)) setChats(finalDone.chats);
         state.activeChatId = finalDone.chatId || (finalDone.chat && finalDone.chat.id) || state.activeChatId;
@@ -1710,6 +1743,7 @@
       state.liveSteps = [];
       state.liveSwarm = [];
       state.liveSaved = 0;
+      state.liveDoing = '';
       state.activeRunId = null;
       renderAll();
       if (inp) inp.focus();
@@ -1739,7 +1773,7 @@
       const done = await runStreamWithLocalTools({ action: 'answer', chatId: cid, answer }, ac);
       if (done) {
         if (done.quota) state.quota = done.quota;
-        if (done.strongLeft != null) state.strongLeft = done.strongLeft;
+        checkModels();
         if (done.limits) state.limits = done.limits;
         if (Array.isArray(done.chats)) setChats(done.chats);
       }
@@ -1761,6 +1795,7 @@
       state.liveSteps = [];
       state.liveSwarm = [];
       state.liveSaved = 0;
+      state.liveDoing = '';
       state.activeRunId = null;
       renderAll();
       if (failed && el('sai-q-custom-inp')) el('sai-q-custom-inp').value = answer;
@@ -1782,7 +1817,7 @@
       const done = await runStreamWithLocalTools({ action: 'answer', chatId: cid, approved }, ac);
       if (done) {
         if (done.quota) state.quota = done.quota;
-        if (done.strongLeft != null) state.strongLeft = done.strongLeft;
+        checkModels();
         if (done.limits) state.limits = done.limits;
         if (Array.isArray(done.chats)) setChats(done.chats);
       }
@@ -1797,6 +1832,7 @@
       state.liveSteps = [];
       state.liveSwarm = [];
       state.liveSaved = 0;
+      state.liveDoing = '';
       state.activeRunId = null;
       renderAll();
     }

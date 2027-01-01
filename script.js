@@ -3605,6 +3605,7 @@ const BATCHES = [
     'Sapphire runs on new models and answers better. If one is busy, another one answers.',
     'Effort works for every Sapphire model now, in Chat and in Code: higher thinks longer and writes more.',
     'Sapphire Code: the permission modes work. Manual asks before every change, Auto before deleting files and other risky changes, Turbo never. After a yes the job continues. The button is only in Code, because Chat changes no files.',
+    'Sapphire Code answers normal questions right away, without studying the whole project first. With ULTRACODE it splits big tasks between several agents that work at the same time, and you see what each one does.',
     'Sapphire and HELLDIVE say that they are an AI and ask for your age once.',
     'Menus, pop-ups and the buttons on messages are solid in every theme. Nothing shows through them.',
     'The Long Freeze: picking up, dragging and throwing things also works with a free mouse, without mouse lock.',
@@ -19910,23 +19911,26 @@ const CLANKER_MODELS = [
   { id: 'sapphire-4-core', name: 'Sapphire 4 Core (Plus)' },
   { id: 'sapphire-3.8-spark', name: 'Sapphire 3.8 Spark (Plus)' },
 ];
-// (The Owner picks from every model there is. The server sends that list, once per visit; `was` says which of these five each one stands for)
-let clankerReal = null, clankerRealAsked = '';
-const clankerModels = () => (clankerReal && isRootOwnerNow() ? clankerReal : CLANKER_MODELS);
+// (Who can pick which models is the server's word, asked once per visit; `was` says which of these five each one stands for)
+let clankerReal = null, clankerRealFor = '', clankerRealAsked = '';
+const clankerModels = () => (clankerReal && clankerRealFor === myUid ? clankerReal : CLANKER_MODELS);
+function takeClankerModels(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  const now = list.map(m => (m.premiumOnly ? { ...m, name: `${m.name} (Plus)` } : m));
+  if (clankerRealFor === myUid && JSON.stringify(now) === JSON.stringify(clankerReal)) return;
+  clankerReal = now; clankerRealFor = myUid; syncClankerNav();
+  if ($('clanker-settings-body') && $('clanker-model-dd')) renderClankerSettingsPane();
+}
 function loadClankerModels() {
-  if (!isRootOwnerNow() || clankerRealAsked === myUid) return;
+  if (!myUid || clankerRealAsked === myUid) return;
   const who = clankerRealAsked = myUid;
-  orbsCall('ai', { action: 'models' }).then(r => {
-    if (who !== myUid || !r || !Array.isArray(r.models) || !r.models.length) return;
-    clankerReal = r.models; syncClankerNav();
-    if ($('clanker-settings-body') && $('clanker-model-dd')) renderClankerSettingsPane();
-  }).catch(() => { clankerRealAsked = ''; });
+  orbsCall('ai', { action: 'models' }).then(r => { if (who === myUid && r) takeClankerModels(r.models); }).catch(() => { clankerRealAsked = ''; });
 }
 function clankerModelId() {
   let v = '';
   try { v = localStorage.getItem(CLANKER_MODEL_KEY) || ''; } catch (_) {}
   const all = clankerModels(), m = all.find(x => x.id === v) || all.find(x => (x.was || []).includes(v || 'sapphire-4-flux'));
-  return m ? m.id : isRootOwnerNow() && !clankerReal && v.includes(':') ? v : (all.find(x => x.default) || all[0]).id;
+  return m ? m.id : v && all === CLANKER_MODELS ? v : (all.find(x => x.default) || all[0]).id;   // (the server knows what an older choice means)
 }
 function clankerModelName(id) {
   const m = clankerModels().find(x => x.id === id);
@@ -20107,6 +20111,7 @@ async function sendHelldivePrompt(rawText) {
     }).filter(Boolean);
     const res = await orbsCall('ai', { action: 'clanker', mode: 'helldive', model, hint: prompt, messages: compact });
     if (myUid !== who) return;   // (logged out meanwhile)
+    takeClankerModels(res.models);
     bot.wait = false;
     bot.text = res.reply || '';
     renderHelldiveMsgs();
@@ -20314,6 +20319,7 @@ async function runClankerCommand(rawArgs) {
   try {
     const res = await orbsCall('ai', { action: 'clanker', mode: sub, model, hint, messages: compact });
     if (myUid !== who) return;
+    takeClankerModels(res.models);
     if (sub === 'summarize') {
       postEphemeral(`**Summary (${res.model || 'Sapphire'}):**\n${res.text}${res.tokensUsed ? `\n*(${res.tokensUsed.toLocaleString()} credits used)*` : ''}`, place);
     } else {
@@ -25348,7 +25354,7 @@ async function renderDatabaseTab() {
   const ai = $('dbs-ai'), usd = v => '$' + Number(v).toFixed(2);
   const showMoney = m => {
     const until = new Date(m.until + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
-    $('dbs-money').innerHTML = line(m.left > 0, `${m.name}: ${usd(m.left)} of ${usd(m.month)} left until ${until}. Today: ${usd(m.today)} of ${usd(m.share)} used. After that the free models answer until midnight.`)
+    $('dbs-money').innerHTML = line(m.left > 0, `${m.name}: ${usd(m.left)} of ${usd(m.month)} left until ${until}. Today: ${usd(m.today)}.`)
       + `<div class="ab-row dbs-renew"><label for="dbs-renew">The credit renews on day</label><input type="text" id="dbs-renew" class="fld-input" inputmode="numeric" maxlength="2" autocomplete="off" value="${m.renewDay}"><span>of the month</span><button type="button" class="btn-secondary slim" id="dbs-renew-save">Save</button></div>`;
     $('dbs-renew-save').onclick = async e => {
       const b = e.currentTarget, day = Number($('dbs-renew').value);
