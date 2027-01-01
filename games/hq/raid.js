@@ -7,7 +7,7 @@
 // Opened by season-hq.js: open(K, n), K is what the pass's page gives its own parts (season-view.js), n the raid.
 // ============================================================
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { LEVELS, LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, makeGl, lowRatio, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
+import { LEVELS, LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, each, tidy, makeGl, lowRatio, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
 import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
 import { wholeScreen } from '../ocrng/phone.js';
 import { createKit, LOOK, freeShapes } from '../unusual/build.js';
@@ -56,10 +56,11 @@ export async function open(K, n) {
     begun(); g.pops = createPops(g.root, POPS); g.mode = 'brief'; g.at = performance.now(); g.raf = requestAnimationFrame(loop); $q('.rd-brief').classList.remove('hidden'); $q('.rd-load').classList.add('gone'); setTimeout(() => { if (!gone()) $q('.rd-load').remove(); }, 600);
   } catch (e) { if (gone() || gaveUp(g.gl)) return; console.error(e); api().toast(e && e.said ? e.message : `The air raid could not load. Try again in a moment.${why(e)}`, 'error'); close(); }
 }
-export function close() {
-  const g = G; if (!g || g.closed) return; g.closed = true; if (g.pops) g.pops.stop(); begun(); cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect(); free(); g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o)); if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); g.sfx.dispose();
-  if (g.gl) { try { for (const x of [g.sky, g.city, g.puffs, g.dome, g.fall, g.k]) if (x) x.dispose(); for (const x of g.junk || []) x.dispose(); freeShapes(); freePlanes(); } catch (e) { console.warn(e); } g.gl.dispose(); g.gl.forceContextLoss(); }
-  leave(); LOOK.uLamp.value = 1; LOOK.uAir.value.set('#fff6e6'); LOOK.uDeep.value.set('#5d564e'); LOOK.uSunAt.value.set(.4, .8, .45).normalize(); g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('raid-open'); if (window.closeEventGame === close) window.closeEventGame = null; G = null;
+export function close() {   // (each step on its own, Frixion back first: card.js)
+  const g = G; if (!g || g.closed) return; g.closed = true; cancelAnimationFrame(g.raf);
+  each([begun, () => { if (g.pops) g.pops.stop(); }, () => { if (g.sizes) g.sizes.disconnect(); }, () => free(), ...g.listeners.map(([t, ev, fn, o]) => () => t.removeEventListener(ev, fn, o)), () => { if (document.pointerLockElement) document.exitPointerLock(); }, () => { if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); }, () => g.sfx.dispose(), leave, () => { LOOK.uLamp.value = 1; LOOK.uAir.value.set('#fff6e6'); LOOK.uDeep.value.set('#5d564e'); LOOK.uSunAt.value.set(.4, .8, .45).normalize(); }, () => g.root.remove(), () => { if (g.unwhole) g.unwhole(); }]);
+  document.body.classList.remove('raid-open'); if (window.closeEventGame === close) window.closeEventGame = null; G = null;
+  tidy([() => { if (g.gl) { freeShapes(); freePlanes(); g.gl.dispose(); g.gl.forceContextLoss(); } }, ...['sky', 'city', 'puffs', 'dome', 'fall', 'k'].map(k => () => { if (g[k]) g[k].dispose(); }), ...(g.junk || []).map(x => () => x.dispose())]);
 }
 function readSettings() { let s = {}; try { s = JSON.parse(localStorage.getItem('raid.settings')) || {}; } catch (e) {} s = { sound: .7, speed: 1, shake: true, picked: false, ...s }; return { ...s, graphics: startLevel('raid', s.graphics, s.picked, api().isMobile()) }; }
 function setting(k, v) {

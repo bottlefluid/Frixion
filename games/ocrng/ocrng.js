@@ -32,7 +32,7 @@ import { createMusic } from './music.js';
 import { castFx, hitTest } from './moves.js';
 import { createEquinoxCinematic, EQUINOX_MERGE, EQUINOX_LENGTH } from './cinematics.js';
 import { glowTex } from './avatar.js';
-import { LEVELS, LEVEL_NAMES, why, LOWEST, isLow, lit, startLevel, levelPicked, begin, begun, makeGl, shadows, lowRatio, warm, onLost, gaveUp, leave } from './card.js';
+import { LEVELS, LEVEL_NAMES, why, LOWEST, isLow, lit, startLevel, levelPicked, begin, begun, each, tidy, makeGl, shadows, lowRatio, warm, onLost, gaveUp, leave } from './card.js';
 import { IC, potionArt, gearArt, handGearArt, fishArt, coinArt, starArt, titleArt, titleInfo } from './icons.js';
 
 const VERSION = '2.8';
@@ -118,28 +118,18 @@ export async function open({ join } = {}) {
   }
 }
 
-export function close() {
+export function close() {   // (each step on its own, Frixion back first: card.js)
   if (!G || G.closed) return;
   const g = G;
-  g.closed = true; if (g.pops) g.pops.stop();
-  try { saveNow(); } catch (e) {}
-  try { const a = API(); if (a.playing) a.playing(''); } catch (e) {}
-  try { if (g.cmd) g.cmd.finish('left'); } catch (e) {}
-  if (g.sessionOff) g.sessionOff();
-  if (g.net) g.net.leave();
-  if (g.chat) g.chat.destroy();
-  if (g.music) g.music.dispose();
-  clearInterval(g.slowTimer);
-  cancelAnimationFrame(g.raf);
-  if (g.sizes) g.sizes.disconnect();
-  g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o));
-  if (document.pointerLockElement) document.exitPointerLock();
-  if (document.fullscreenElement && g.wentFullscreen) document.exitFullscreen().catch(() => {});
-  if (g.renderer) { freeShared(); g.renderer.dispose(); g.renderer.forceContextLoss && g.renderer.forceContextLoss(); } begun(); leave();
-  if (g.audio) g.audio.close().catch(() => {});
-  g.root.remove(); if (g.unwhole) g.unwhole();
+  g.closed = true; clearInterval(g.slowTimer); cancelAnimationFrame(g.raf);
+  each([begun, () => { if (g.pops) g.pops.stop(); }, () => saveNow(), () => { const a = API(); if (a.playing) a.playing(''); }, () => { if (g.cmd) g.cmd.finish('left'); }, () => { if (g.sessionOff) g.sessionOff(); },
+    () => { if (g.net) g.net.leave(); }, () => { if (g.chat) g.chat.destroy(); }, () => { if (g.music) g.music.dispose(); }, () => { if (g.sizes) g.sizes.disconnect(); },
+    ...g.listeners.map(([t, ev, fn, o]) => () => t.removeEventListener(ev, fn, o)),
+    () => { if (document.pointerLockElement) document.exitPointerLock(); }, () => { if (document.fullscreenElement && g.wentFullscreen) document.exitFullscreen().catch(() => {}); },
+    () => { if (g.audio) g.audio.close().catch(() => {}); }, leave, () => g.root.remove(), () => { if (g.unwhole) g.unwhole(); }]);
   document.body.classList.remove('ocrng-open');
   G = null;
+  tidy([() => { if (g.renderer) { freeShared(); g.renderer.dispose(); g.renderer.forceContextLoss(); } }]);
 }
 const on = (t, ev, fn, o) => { t.addEventListener(ev, fn, o); G.listeners.push([t, ev, fn, o]); };
 

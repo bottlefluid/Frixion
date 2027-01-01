@@ -106,6 +106,7 @@ export function createHerd(k, parent, { still = false, low = false } = {}) {
     let P = made.get(kind); if (P) return P; const f = FORMS[kind](), mk = fn => { const g = new THREE.Group(), a = k.moving(fn, { fine: low ? 1 : 0.5, parent: g }); g.userData.solo = a; return g; }; P = { f, m: {} }; if (f.two) { P.m = { body: mk(f.body), head: mk(f.head), armL: mk(b => f.arm(b, -1)), armR: mk(b => f.arm(b, 1)), legL: mk(b => f.leg(b, -1)), legR: mk(b => f.leg(b, 1)) }; } else P.m = { body: mk(f.body), head: mk(f.head), ...(f.jaw ? { jaw: mk(f.jawOf) } : {}), tail: mk(f.tail), foreUp: mk(f.foreUp), foreLow: mk(f.foreLow), hindUp: mk(f.hindUp), hindLow: mk(f.hindLow) };
     made.set(kind, P); return P;
   }
+  const ready = kind => Object.values(parts(kind).m).map(x => x.userData.solo);   // (all its parts, made)
   const bend = (r, x, soft) => { r.x += (x - r.x) * soft; };
   function add(kind) {
     const { f, m } = parts(kind), root = new THREE.Group(), rig = new THREE.Group(); root.add(rig); rig.scale.setScalar(f.s); parent.add(root); const J = {}, put = (n, src, at, to) => { const g = new THREE.Group(); g.add(m[src].userData.solo.clone()); g.position.set(...at); (to || J.body || rig).add(g); J[n] = g; return g; };
@@ -131,5 +132,5 @@ export function createHerd(k, parent, { still = false, low = false } = {}) {
       }, dispose() { root.removeFromParent(); },
     };
   }
-  return { add, warm(list) { for (const x of list) parts(x); } };
+  return { add, ready, warm(list) { for (const x of list) parts(x); } };
 }

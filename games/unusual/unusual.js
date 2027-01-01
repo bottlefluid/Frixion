@@ -24,7 +24,7 @@ import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
 import { createPerson, createRunner, createTrack, dress, cleanLook } from '../slapfall/player.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
-import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, makeGl, setLevel, shadows, lowRatio, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
+import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, each, tidy, makeGl, setLevel, shadows, lowRatio, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
 import { createFreecam, FLOOR, ROOF, REST } from '../ocrng/freecam.js';
@@ -78,12 +78,13 @@ export async function open({ join: friend } = {}) {
     if (gone() || gaveUp(g.gl)) return; console.error(e); api.toast(e && e.said ? e.message : `Unusual Events could not load. Try again in a moment.${why(e)}`, 'error'); close();
   }
 }
-export function close() {
-  const g = G; if (!g || g.closed) return; if (g.claim) g.claim(); g.closed = true; begun(); cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect();
-  if (g.net) g.net.leave(!!g.taken); if (OPEN && g.playing && API().playing) API().playing('', !!g.taken); if (g.pops) g.pops.stop(); for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
-  g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o)); if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {});
-  dropFloor(); g.others.forEach(o => { o.hand.dispose(); o.p.dispose(); }); for (const r of [...g.riders.values(), ...g.resting.values()]) r.dispose(); if (g.keeper) g.keeper.dispose(); if (g.hand) g.hand.dispose(); if (g.p) g.p.dispose(); if (g.closet) g.closet.dispose(); if (g.cabin) { g.cabin.shed(null); g.cabin.k.dispose(); } if (g.lobby) g.lobby.k.dispose(); g.sfx.dispose();
-  if (g.gl) { freeShared(); freeShapes(); g.gl.dispose(); g.gl.forceContextLoss(); } leave(); g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('unusual-open'); G = null;
+export function close() {   // (each step on its own, Frixion back first: card.js)
+  const g = G; if (!g || g.closed) return; each([() => { if (g.claim) g.claim(); }]); g.closed = true; cancelAnimationFrame(g.raf);
+  each([begun, () => { if (g.sizes) g.sizes.disconnect(); }, () => { if (g.net) g.net.leave(!!g.taken); }, () => { if (OPEN && g.playing && API().playing) API().playing('', !!g.taken); }, () => { if (g.pops) g.pops.stop(); }, ...['chat', 'ui', 'ring'].map(k => () => { if (g[k]) (g[k].destroy || g[k].dispose)(); }),
+    ...g.listeners.map(([t, ev, fn, o]) => () => t.removeEventListener(ev, fn, o)), () => { if (document.pointerLockElement) document.exitPointerLock(); }, () => { if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); },
+    () => dropFloor(), () => g.sfx.dispose(), leave, () => g.root.remove(), () => { if (g.unwhole) g.unwhole(); }]); document.body.classList.remove('unusual-open'); G = null;
+  tidy([() => { if (g.gl) { freeShared(); freeShapes(); g.gl.dispose(); g.gl.forceContextLoss(); } }, ...[...g.others.values()].flatMap(o => [() => o.hand.dispose(), () => o.p.dispose()]), ...[...g.riders.values(), ...g.resting.values()].map(r => () => r.dispose()),
+    ...['keeper', 'hand', 'p', 'closet'].map(k => () => { if (g[k]) g[k].dispose(); }), () => { if (g.cabin) { g.cabin.shed(null); g.cabin.k.dispose(); } }, () => { if (g.lobby) g.lobby.k.dispose(); }]);
 }
 function stored(k) { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v.slice(0, 10) : []; } catch (e) { return []; } }
 function readSettings(api) { let s = {}; try { s = JSON.parse(localStorage.getItem('unusual.settings')) || {}; } catch (e) {} return { sound: 0.7, shake: true, camera: 1, names: true, shiftLock: true, picked: false, ...s, pops: popsWanted(), graphics: startLevel('unusual', s.graphics, s.picked, api.isMobile()) }; }

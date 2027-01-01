@@ -7,7 +7,7 @@
 // Opened by event-6-view.js: open(K), K is what the event's page gives its games (season-view.js).
 // ============================================================
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { LEVELS, LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, makeGl, lowRatio, warm, onLost, gaveUp, leave, shadows } from '../ocrng/card.js';
+import { LEVELS, LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, each, tidy, makeGl, lowRatio, warm, onLost, gaveUp, leave, shadows } from '../ocrng/card.js';
 import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
 import { wholeScreen } from '../ocrng/phone.js';
 import { createKit, LOOK, freeShapes } from '../unusual/build.js';
@@ -40,10 +40,11 @@ export async function open(K) {
     begun(); g.pops = createPops(g.root, POPS); g.mode = 'menu'; g.at = performance.now(); g.raf = requestAnimationFrame(loop); $q('.dd-menu').classList.remove('hidden'); $q('.dd-load').classList.add('gone'); setTimeout(() => { if (!gone()) $q('.dd-load').remove(); }, 500); g.sfx.ready();
   } catch (e) { if (gone() || gaveUp(g.gl)) return; console.error(e); api().toast(e && e.said ? e.message : `Dragon Dance could not load. Try again in a moment.${why(e)}`, 'error'); close(); }
 }
-export function close() {
-  const g = G; if (!g || g.closed) return; g.closed = true; if (g.pops) g.pops.stop(); begun(); cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect(); g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o)); if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); g.sfx.dispose();
-  if (g.gl) { try { for (const x of [g.d, g.r, g.pearls, g.crackers, g.sparks]) if (x) x.dispose(); if (g.k) g.k.dispose(); freeShapes(); g.dome.geometry.dispose(); g.dome.material.dispose(); g.sun.shadow.dispose(); } catch (e) { console.warn(e); } g.gl.dispose(); g.gl.forceContextLoss(); }
-  leave(); LOOK.uLamp.value = 1; g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('dragon-open'); if (window.closeEventGame === close) window.closeEventGame = null; G = null;
+export function close() {   // (each step on its own, Frixion back first: card.js)
+  const g = G; if (!g || g.closed) return; g.closed = true; cancelAnimationFrame(g.raf);
+  each([begun, () => { if (g.pops) g.pops.stop(); }, () => { if (g.sizes) g.sizes.disconnect(); }, ...g.listeners.map(([t, ev, fn, o]) => () => t.removeEventListener(ev, fn, o)), () => { if (document.pointerLockElement) document.exitPointerLock(); }, () => { if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); }, () => g.sfx.dispose(), leave, () => { LOOK.uLamp.value = 1; }, () => g.root.remove(), () => { if (g.unwhole) g.unwhole(); }]);
+  document.body.classList.remove('dragon-open'); if (window.closeEventGame === close) window.closeEventGame = null; G = null;
+  tidy([() => { if (g.gl) { freeShapes(); g.gl.dispose(); g.gl.forceContextLoss(); } }, ...['d', 'r', 'pearls', 'crackers', 'sparks', 'k'].map(k => () => { if (g[k]) g[k].dispose(); }), () => { if (g.dome) { g.dome.geometry.dispose(); g.dome.material.dispose(); } }, () => { if (g.sun) g.sun.shadow.dispose(); }]);
 }
 function readSettings() { let s = {}, off = false; try { s = JSON.parse(localStorage.getItem('dragon.settings')) || {}; off = localStorage.getItem('frixion_easter_sound') === '0'; } catch (e) {} s = { sound: .7, steer: 1, shake: true, picked: false, ...s }; if (off) s.sound = 0; return { ...s, graphics: startLevel('dragon', s.graphics, s.picked, api().isMobile()) }; }
 function setting(k, v) {

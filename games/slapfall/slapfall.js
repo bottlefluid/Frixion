@@ -22,7 +22,7 @@ import { createUi, POPS } from './ui.js';
 import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
-import { LEVEL_NAMES, why, isLow, startLevel, levelPicked, begin, begun, makeGl, setLevel, shadows, lowRatio, LOWEST, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
+import { LEVEL_NAMES, why, isLow, startLevel, levelPicked, begin, begun, each, tidy, makeGl, setLevel, shadows, lowRatio, LOWEST, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
 import { createFreecam, FLOOR, ROOF, REST } from '../ocrng/freecam.js';
@@ -84,19 +84,15 @@ export async function open({ join: friend } = {}) {   // friend: whose Join butt
     console.error(e); api.toast(e && e.said ? e.message : `Slapfall could not load. Try again in a moment.${why(e)}`, 'error'); close();
   }
 }
-export function close() {
+export function close() {   // (each step on its own, Frixion back first: card.js)
   const g = G; if (!g || g.closed) return;
-  if (g.save) { const slot = g.tour ? g.tour.on && !g.tour.over && g.tour.slot : g.joined; if (slot) send('tour', { out: slot, up: standing(slot) }).catch(() => {}); sync(true); }
-  g.closed = true; begun(); if (g.pops) g.pops.stop(); cancelAnimationFrame(g.raf); clearInterval(g.slow); if (g.sizes) g.sizes.disconnect();
-  if (g.net) g.net.leave(!!g.taken); if (g.playing && API().playing) API().playing('', !!g.taken);   // (taken: another window of yours goes on playing)
-  for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
-  g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o));
-  if (document.pointerLockElement) document.exitPointerLock();
-  if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {});
-  g.others.forEach(o => o.p.dispose()); if (g.p) g.p.dispose();
-  for (const k of ['gun', 'world', 'fx', 'sky', 'sfx']) if (g[k] && g[k].dispose) try { g[k].dispose(); } catch (e) { console.error(e); }
-  if (g.gl) { freeShared(); g.gl.dispose(); g.gl.forceContextLoss(); } leave();
-  g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('slapfall-open'); G = null;
+  each([() => { if (!g.save) return; const slot = g.tour ? g.tour.on && !g.tour.over && g.tour.slot : g.joined; if (slot) send('tour', { out: slot, up: standing(slot) }).catch(() => {}); sync(true); }]);
+  g.closed = true; cancelAnimationFrame(g.raf); clearInterval(g.slow);
+  each([begun, () => { if (g.pops) g.pops.stop(); }, () => { if (g.sizes) g.sizes.disconnect(); }, () => { if (g.net) g.net.leave(!!g.taken); }, () => { if (g.playing && API().playing) API().playing('', !!g.taken); },   // (taken: another window of yours goes on playing)
+    ...['chat', 'ui', 'ring'].map(k => () => { if (g[k]) (g[k].destroy || g[k].dispose)(); }), ...g.listeners.map(([t, ev, fn, o]) => () => t.removeEventListener(ev, fn, o)),
+    () => { if (document.pointerLockElement) document.exitPointerLock(); }, () => { if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); }, () => { if (g.sfx && g.sfx.dispose) g.sfx.dispose(); }, leave, () => g.root.remove(), () => { if (g.unwhole) g.unwhole(); }]);
+  document.body.classList.remove('slapfall-open'); G = null;
+  tidy([() => { if (g.gl) { freeShared(); g.gl.dispose(); g.gl.forceContextLoss(); } }, ...[...g.others.values()].map(o => () => o.p.dispose()), () => { if (g.p) g.p.dispose(); }, ...['gun', 'world', 'fx', 'sky'].map(k => () => { if (g[k] && g[k].dispose) g[k].dispose(); })]);
 }
 // The other places are built while you're in one. (One that couldn't be is asked for again when you go there.)
 async function fill(g) {

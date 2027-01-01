@@ -27,7 +27,7 @@ import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
 import { createPerson, createRunner, createTrack, dress, cleanLook } from '../slapfall/player.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
-import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, each, tidy, tidied, makeGl, setLevel, shadows, lowRatio, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
+import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, each, tidy, tidied, makeGl, setLevel, shadows, lowRatio, warm, drawOnce, onLost, gaveUp, leave } from '../ocrng/card.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
 import { createFreecam, FLOOR, ROOF, REST } from '../ocrng/freecam.js';
@@ -76,7 +76,8 @@ export async function play(spec, { early = false, join: friend = null, base } = 
     g.ring = createEmoteRing({ host: g.root, corner: 12, touch: () => g.touch, still: () => g.still, onPick: e => { emote(e.id); grab(); } }); on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true);
     if (L) L.start(g); else spec.title(g, 0, 0); const bad = await warm(g.gl, g.scene, g.camera, { over: gone, step: v => step(0.7 + v * 0.3) }); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; }
     begun(); g.at = performance.now(); g.mode = L ? 'play' : 'title'; if (L) { g.p.root.visible = true; g.savedAt = g.at; } g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return; step(1); on(document, 'visibilitychange', () => { if (document.hidden) save(true); }); on(window, 'pagehide', () => save(true));
-    if (!early && api.playing) api.playing(spec.name); await sleep(60); if (gone()) return; $q('.mg-load').classList.add('gone'); setTimeout(() => { if (!gone()) $q('.mg-load').remove(); }, 700); if (L) { g.ui.play(); g.ui.show(); } else g.ui.title(true); g.pops.enter(); if (spec.pics) drawPics(g, gone); if (L) { g.ready = later(g, gone); g.ready.catch(() => {}); if (g.offline) g.ui.say('The server can\'t be reached. Your game is saved in this browser until it can.', 'bad'); }
+    if (!early && api.playing) api.playing(spec.name); await sleep(60); if (gone()) return; if (L) { await drawOnce(g.scene, [g.scene], { next: () => frames(1), over: gone, most: () => [8e6, 80] }); if (gone()) return; } $q('.mg-load').classList.add('gone'); setTimeout(() => { if (!gone()) $q('.mg-load').remove(); }, 700); if (L) { g.ui.play(); g.ui.show(); } else g.ui.title(true); g.pops.enter(); if (spec.pics) drawPics(g, gone); if (L) { g.ready = later(g, gone); g.ready.catch(() => {}); if (g.offline) g.ui.say('The server can\'t be reached. Your game is saved in this browser until it can.', 'bad'); }
+    if (!L) g.ready = enough(g, stock(g, spec, [g.scene], gone, v => { g.done = v; }));
     if (friend && spec.friends) playAs({ room: friend }).catch(e => g.ui.say(e.message, 'bad'));
   } catch (e) {
     if (gone() || gaveUp(g.gl)) return; console.error(e); api.toast(e && e.said ? e.message : `${spec.name} could not load. Try again in a moment.${why(e)}`, 'error'); stop();
@@ -132,9 +133,20 @@ function drawPics(g, gone) {
 // The game's own place is built while you walk around in the lobby already, a little in every picture
 async function later(g, gone) {
   const spec = g.game; let W; try { W = await spec.build(g, v => { if (gone()) throw new Error('left'); g.done = v * 0.7; return frames(1); }); if (gone()) { try { W.dispose(); } catch (e) {} return; } W.root.visible = false; g.places.game = W; } catch (e) { if (gone()) return; console.error(e); throw Object.assign(new Error(`${spec.name} could not load. Close it and try again.`), { said: true }); }
-  const bad = await warm(g.gl, g.scene, g.camera, { root: W.root, over: gone, piece: 7, step: v => { g.done = 0.7 + v * 0.3; } }); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; } g.done = 1;
+  const bad = await warm(g.gl, g.scene, g.camera, { root: W.root, over: gone, piece: 7, step: v => { g.done = 0.7 + v * 0.15; } }); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; } await enough(g, stock(g, spec, [W.root], gone, v => { g.done = 0.85 + v * 0.15; }));
 }
-async function waitReady() { const g = G, el = $q('.mg-wait'); if (g.done !== 1) { const t = setInterval(() => { if (G !== g) { clearInterval(t); return; } el.classList.remove('hidden'); el.firstChild.style.width = Math.round((g.done || 0) * 100) + '%'; }, 200); try { await g.ready; } finally { clearInterval(t); el.classList.add('hidden'); } } else await g.ready; }
+// What comes up later (things, animals, buildings) is made, gets its programs and is drawn once before it's needed: each would stop the picture for a moment
+// in the middle of the game otherwise. spec.stock(g): an iterator of objects to get ready on top of spec.models. Quicker when somebody waits for it, and a slow
+// card doesn't keep them waiting: after 3 seconds the game starts, and the rest goes on in small bites
+const enough = (g, all) => new Promise(ok => { const t = setInterval(() => { if (g.hurry) { g.hurryAt ||= performance.now(); if (performance.now() - g.hurryAt > 3000) end(); } }, 100), end = () => { clearInterval(t); g.done = 1; ok(); }; all.then(end, end); });
+async function stock(g, spec, roots, gone, step) {
+  const P = new THREE.Group(), playing = () => g.mode === 'play' && !g.lobby, piece = () => (playing() ? 2 : g.hurry ? 40 : 6), most = () => (playing() ? [2.5e5, 4] : g.hurry ? [6e6, 60] : [1.2e6, 20]); let since = performance.now(); const next = async () => { while (document.hidden && !gone()) await sleep(250); await frames(1); }, rest = async () => { if (performance.now() - since > piece()) { await frames(1); since = performance.now(); } return gone(); };
+  try {
+    for (const id of Object.keys(spec.models || {})) { P.add(g.closet.copy(id)); if (await rest()) return; } if (spec.stock) for (const o of spec.stock(g)) { if (o) for (const x of [].concat(o)) P.add(x.parent ? x.clone() : x); if (await rest()) return; }
+    await warm(g.gl, g.scene, g.camera, { root: P, over: gone, piece: piece() }); if (gone()) return; await drawOnce(g.scene, [...roots, P], { next, over: gone, most, step });
+  } catch (e) { console.warn(e); }
+}
+async function waitReady() { const g = G, el = $q('.mg-wait'); g.hurry = true; while (!g.ready) { await sleep(40); if (G !== g || g.closed) return; } if (g.done !== 1) { const t = setInterval(() => { if (G !== g) { clearInterval(t); return; } el.classList.remove('hidden'); el.firstChild.style.width = Math.round((g.done || 0) * 100) + '%'; }, 200); try { await g.ready; } finally { clearInterval(t); el.classList.add('hidden'); } } else await g.ready; }
 function place(home) { const g = G, P = g.places; g.lobby = home; g.spec = home ? g.game.lobby : g.game; g.room = home ? g.rooms.lobby : g.rooms.game; g.world = home ? P.lobby : P.game; P.lobby.root.visible = home; if (P.game) P.game.root.visible = !home; for (const l of g.lamps) l.intensity = 0; g.focus = null; g.cam.near = undefined; g.run.enter({ walk: g.world.walk, place: g.world }); }
 function home() { const g = G; place(true); g.party = null; g.hostName = ''; g.mode = 'play'; g.p.root.visible = true; g.spec.start(g); g.ui.play(); g.ui.show(); }
 async function back() { const g = G; g.mode = 'going'; g.veil.to = 1; await sleep(g.still ? 60 : 380); if (G !== g || g.closed) return; end(); g.game.idle(g); home(); await frames(3); if (G === g) { g.veil.to = 0; g.lockFree = false; } }
@@ -144,7 +156,7 @@ async function playAs({ fresh = false, room = null, group = null, wait = false }
   try {
     if (was === 'play') { g.mode = 'play'; save(true); end(); g.mode = 'going'; } if (g.game) { g.room = g.rooms.game; g.party = group && group.length ? new Set(group) : null; } if (API().friends) { const l = await API().friends().catch(() => []); friends.list = new Set(l.map(f => f.uid)); }
     g.joinedAt = now(); g.early1 = new Map(); if (room) { for (let i = 0; ; i++) try { await g.room.join(room, { name: g.me.name, look: g.look || 0 }); break; } catch (e) { if (!wait || i > 14 || G !== g) throw e; await sleep(900); } g.hostName = (g.room.roster[room] || {}).name || room; for (let i = 0; i < 40 && !g.early1.size; i++) await sleep(100); }
-    if (g.party && !room) await openRoom(false).catch(() => {}); if (g.game) { await waitReady(); if (G !== g || g.closed) return; place(false); }
+    if (g.party && !room) await openRoom(false).catch(() => {}); await waitReady(); if (G !== g || g.closed) return; if (g.game) place(false);
     if (fresh) { const f = await ask('fresh').catch(() => null); if (g.save1) { g.save1.blob = null; g.save1.wiped = (f && f.wiped) || Date.now() + (g.skew || 0); } try { localStorage.removeItem(kept()); } catch (e) {} } const data = room || fresh ? null : lastSave();
     g.mode = 'play'; g.p.root.visible = !g.spec.own; g.cam.near = undefined; g.dirty = !room; g.savedAt = performance.now(); g.spec.start(g, data && data.w, room ? 'guest' : 'own'); if (room) for (const [k, d] of g.early1) g.spec.state(g, k, d); g.early1 = null; if (room) chat(`monthly/rooms/${room}/chat`); else if (g.room.on && g.spec.opened) g.spec.opened(g); if (g.game) g.ui.play(); else g.ui.title(false); g.ui.show(); ask('play', room ? { host: room } : {}).catch(() => {});
   } catch (e) { console.error(e); if (G !== g) return; g.room.leave(); if (g.chat) { g.chat.destroy(); g.chat = null; } for (const uid of [...g.others.keys()]) remove(uid); g.veil.to = 0; if (g.game) home(); else { g.mode = 'title'; g.ui.title(true); } throw e; }

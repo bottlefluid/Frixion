@@ -94,6 +94,21 @@ export async function warm(gl, scene, camera, { root = scene, step = () => {}, o
   return all.some(p => p.diagnostics && p.diagnostics.runnable === false);
 }
 
+// Draws everything in roots once, far too small and far away to be seen, a few things in each picture: the card gets their data and
+// programs now and not in the middle of the game, where each one would stop the picture. next(): waits for a picture. most(): [bytes, things] in one.
+export async function drawOnce(scene, roots, { next, over = () => false, most = () => [1.5e6, 24], step = () => {} }) {
+  const seen = new Set(), all = []; for (const r of roots) r.traverse(o => {
+    if (!o.geometry || !o.material || !(o.isMesh || o.isPoints || o.isLine) || o.isSkinnedMesh) return; const k = [o.geometry.uuid, o.isInstancedMesh ? 'i' : '', ...[].concat(o.material).map(m => m.uuid)].join(); if (seen.has(k)) return; seen.add(k);
+    let n = 0; const g = o.geometry; for (const a of [g.index, o.instanceMatrix, ...Object.values(g.attributes)]) { const v = a && (a.array || a.data && a.data.array); if (v && !seen.has(v)) { seen.add(v); n += v.byteLength; } } all.push([o, n]);
+  });
+  const box = new THREE.Group(); box.position.y = -6000; box.scale.setScalar(1e-5); scene.add(box); let i = 0;
+  while (i < all.length && !over()) {
+    const [bytes, many] = most(); for (let n = 0, b = 0; i < all.length && n < many && (b < bytes || !n); n++, i++) { const [o, size] = all[i]; b += size; let p; if (o.isInstancedMesh) { p = new THREE.InstancedMesh(o.geometry, o.material, 0); p.count = 1; p.instanceMatrix = o.instanceMatrix; p.instanceColor = o.instanceColor; } else p = o.isPoints ? new THREE.Points(o.geometry, o.material) : o.isLineSegments ? new THREE.LineSegments(o.geometry, o.material) : o.isLine ? new THREE.Line(o.geometry, o.material) : new THREE.Mesh(o.geometry, o.material); p.castShadow = o.castShadow; p.receiveShadow = o.receiveShadow; p.frustumCulled = false; box.add(p); }
+    await next(); box.clear(); step(i / all.length);
+  }
+  box.removeFromParent();
+}
+
 // The card gave up (it was too much, its driver stopped, or a phone put the page away). again(told): the game opens anew, on a
 // lower level unless the page was only away. A game that breaks off on the lowest level twice in a row stays closed: end(text).
 // (what broke then isn't the game's fault, and onLost takes over)

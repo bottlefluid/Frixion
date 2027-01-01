@@ -24,15 +24,18 @@ float qf( vec2 q ) { vec2 w = fwidth( q ); return 1.0 - smoothstep( 0.25, 1.1, m
 // ---------------- the land ----------------
 // height(x, z) and paint(x, z, y, up) => [color, snow, rock, ice, grain] make it. size: from the middle to its edge, M: how big its triangles are.
 // What you walk on is exactly what you see: ground() is the height of the triangle under a point.
-export function createTerrain({ size, M = 6, height, paint, cells = 3, low = false, sparkle = 1 }) {
-  const N = Math.ceil(size / M) * 2, X0 = -N / 2 * M, V = N + 1, Y = new Float32Array(V * V); for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) Y[j * V + i] = height(X0 + i * M, X0 + j * M);
+export function createTerrain(o) { const w = terrain(o); for (;;) { const r = w.next(); if (r.done) return r.value; } }
+// the same in slices of ms, for a game that is being built while somebody walks around in its lobby
+export async function growTerrain(o, wait, ms = 9) { const w = terrain(o); for (let since = performance.now(); ;) { const r = w.next(); if (r.done) return r.value; if (performance.now() - since > ms) { await wait(); since = performance.now(); } } }
+function* terrain({ size, M = 6, height, paint, cells = 3, low = false, sparkle = 1 }) {
+  const N = Math.ceil(size / M) * 2, X0 = -N / 2 * M, V = N + 1, Y = new Float32Array(V * V); for (let j = 0; j < V; j++) { for (let i = 0; i < V; i++) Y[j * V + i] = height(X0 + i * M, X0 + j * M); yield; }
   const ground = (x, z) => {
     let a = (x - X0) / M, b = (z - X0) / M; if (!(a >= 0 && b >= 0 && a <= N && b <= N)) return -999; const i = min(N - 1, floor(a)), j = min(N - 1, floor(b)), k = j * V + i; a -= i; b -= j;
     return a + b <= 1 ? Y[k] + (Y[k + 1] - Y[k]) * a + (Y[k + V] - Y[k]) * b : Y[k + V + 1] + (Y[k + V] - Y[k + V + 1]) * (1 - a) + (Y[k + 1] - Y[k + V + 1]) * (1 - b);
   };
   const slope = (x, z, e = M) => { const nx = ground(x - e, z) - ground(x + e, z), nz = ground(x, z - e) - ground(x, z + e), l = hypot(nx, 2 * e, nz); return [nx / l, 2 * e / l, nz / l]; };
   // the grid walk.js walks on
-  const S = cells, NX = floor(N * M / S), H = new Float32Array(NX * NX); for (let j = 0; j < NX; j++) for (let i = 0; i < NX; i++) H[j * NX + i] = ground(X0 + (i + 0.5) * S, X0 + (j + 0.5) * S);
+  const S = cells, NX = floor(N * M / S), H = new Float32Array(NX * NX); for (let j = 0; j < NX; j++) { for (let i = 0; i < NX; i++) H[j * NX + i] = ground(X0 + (i + 0.5) * S, X0 + (j + 0.5) * S); yield; }
   const group = new THREE.Group(), mat = landMaterial(low, sparkle), B = 20, junk = [mat], C = new THREE.Color();
   const put = (k, i, j, p, n, c, w) => {
     const y = Y[j * V + i], a = Y[j * V + max(0, i - 1)], b = Y[j * V + min(N, i + 1)], d = Y[max(0, j - 1) * V + i], e = Y[min(N, j + 1) * V + i], nx = a - b, nz = d - e, l = hypot(nx, 2 * M, nz), up = 2 * M / l, x = X0 + i * M, z = X0 + j * M;
@@ -43,7 +46,7 @@ export function createTerrain({ size, M = 6, height, paint, cells = 3, low = fal
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put(j * w + i, bi + i, bj + j, p, n, c, q);
     for (let j = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) { const a = j * w + i; ix.push(a, a + w, a + 1, a + 1, a + w, a + w + 1); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('w', new THREE.BufferAttribute(q, 4)); g.setIndex(ix); g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m); junk.push(g);
+    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m); junk.push(g); yield;
   }
   return { root: group, S, X0, Z0: X0, NX, NZ: NX, H, VOID: -999, ground, slope, dispose() { group.removeFromParent(); for (const j of junk) j.dispose(); } };
 }
@@ -118,21 +121,24 @@ export function freeWeather() { for (const m of outside.values()) m.dispose(); o
 // studs, so what's behind you costs nothing. far: from where the simple one is drawn, end: from where nothing is.
 export function createMany(parent, kinds, list, { cell = 90, far = 150, end = 900, shadow = true } = {}) {
   const X = new THREE.Object3D(), blocks = new Map(), all = [], root = new THREE.Group(); parent.add(root); const tint = new THREE.Color();
+  // (each square has a geometry of its own around the same data: with one for all, the card is told anew where everything is at every single draw)
+  const own = g => { const h = new THREE.BufferGeometry(); h.index = g.index; h.attributes = g.attributes; h.groups = g.groups; if (!g.boundingSphere) g.computeBoundingSphere(); h.boundingSphere = g.boundingSphere; h.boundingBox = g.boundingBox; h.drawRange = g.drawRange; return h; };
   for (const q of list) { const k = `${floor(q.x / cell)},${floor(q.z / cell)}`; let b = blocks.get(k); if (!b) blocks.set(k, b = { x: (floor(q.x / cell) + 0.5) * cell, z: (floor(q.z / cell) + 0.5) * cell, kinds: new Map() }); let l = b.kinds.get(q.kind); if (!l) b.kinds.set(q.kind, l = []); l.push(q); }
   const write = (q, s = 1) => { X.position.set(q.x, q.y, q.z); X.rotation.set(q.rx || 0, q.ry || 0, q.rz || 0, 'YXZ'); const v = (q.s || 1) * s; X.scale.set(v, v * (q.sy || 1), v); X.updateMatrix(); for (const m of q.in) { m.setMatrixAt(q.at, X.matrix); m.instanceMatrix.needsUpdate = true; } };
   for (const b of blocks.values()) {
     b.near = []; b.off = []; b.r = cell * 0.75;
     for (const [kind, l] of b.kinds) {
-      const [a, f] = [].concat(kinds[kind]); const make = (src, to) => { const m = new THREE.InstancedMesh(src.geometry, src.material, l.length); m.castShadow = shadow && src.castShadow !== false; m.receiveShadow = true; if (l.some(q => q.tint)) for (let i = 0; i < l.length; i++) m.setColorAt(i, tint.set(l[i].tint || '#ffffff')); to.push(m); root.add(m); return m; };
+      const [a, f] = [].concat(kinds[kind]); const make = (src, to) => { const m = new THREE.InstancedMesh(own(src.geometry), src.material, l.length); m.castShadow = shadow && src.castShadow !== false; m.receiveShadow = true; if (l.some(q => q.tint)) for (let i = 0; i < l.length; i++) m.setColorAt(i, tint.set(l[i].tint || '#ffffff')); to.push(m); root.add(m); return m; };
       const ms = [make(a, b.near)]; if (f) { const m = make(f, b.off); m.castShadow = false; ms.push(m); } else b.off.push(ms[0]);
       l.forEach((q, i) => { q.at = i; q.in = ms; write(q); }); for (const m of ms) { m.computeBoundingSphere(); m.frustumCulled = true; }
     }
     all.push(b);
   }
+  root.updateWorldMatrix(true, true); root.matrixWorldAutoUpdate = false;   // (they stand still: nobody works out where they are in every picture)
   return {
     root, list, write, hide(q) { q.gone = true; write(q, 1e-4); }, show(q) { q.gone = false; write(q); },
     look(p, reach = end) { for (const b of all) { const d = hypot(p.x - b.x, p.z - b.z) - b.r, n = d < far, on = d < min(end, reach); for (const m of b.near) m.visible = on && n; for (const m of b.off) if (!b.near.includes(m)) m.visible = on && !n; else m.visible = on; } },
-    dispose() { root.traverse(o => { if (o.isInstancedMesh) o.dispose(); }); root.removeFromParent(); },
+    dispose() { root.traverse(o => { if (o.isInstancedMesh) { o.dispose(); o.geometry.dispose(); } }); root.removeFromParent(); },
   };
 }
 

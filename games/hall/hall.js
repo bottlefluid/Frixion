@@ -19,7 +19,7 @@ import { createNet } from '../unusual/net.js';
 import { createPerson, createRunner, createTrack, dress, cleanLook } from '../slapfall/player.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
-import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, makeGl, setLevel, shadows, lowRatio, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
+import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, each, tidy, makeGl, setLevel, shadows, lowRatio, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
 import { Solids } from '../ocrng/solids.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
@@ -79,12 +79,12 @@ export async function open({ join: friend } = {}) {
 const visit = () => { const g = G; if (g && !g.taken) store(VISIT, { sid: g.sid, uid: g.me.uid, at: Date.now() }); };
 // The cash goes back to the cards it came from. Frixion asks again at its next start if this doesn't get through (script.js).
 function goodbye(quick) { const g = G; if (g.byes || !g.money) return; g.byes = true; const s = g.sid; send('leave', { sid: s }, quick ? { keepalive: true } : undefined).then(a => { const v = stored(VISIT, null); if (a && v && v.sid === s) store(VISIT, null); return API().hall.refresh(); }).catch(() => {}); }
-export function close() {
-  const g = G; if (!g || g.closed) return; g.closed = true; begun(); clearInterval(g.beat); cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect(); if (!g.taken) goodbye();
-  if (g.net) g.net.leave(!!g.taken); if (OPEN && g.playing && API().playing) API().playing('', !!g.taken); if (g.pops) g.pops.stop(); for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
-  g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o)); if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {});
-  g.others.forEach(o => { o.carry.dispose(); o.p.dispose(); }); if (g.carry) g.carry.dispose(); if (g.p) g.p.dispose(); if (g.shops) g.shops.dispose(); if (g.hall) g.hall.dispose(); g.sfx.dispose();
-  if (g.gl) { freeShared(); freeShapes(); g.gl.dispose(); g.gl.forceContextLoss(); } leave(); g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('hall-open'); G = null;
+export function close() {   // (each step on its own, Frixion back first: card.js)
+  const g = G; if (!g || g.closed) return; g.closed = true; clearInterval(g.beat); cancelAnimationFrame(g.raf);
+  each([begun, () => { if (g.sizes) g.sizes.disconnect(); }, () => { if (!g.taken) goodbye(); }, () => { if (g.net) g.net.leave(!!g.taken); }, () => { if (OPEN && g.playing && API().playing) API().playing('', !!g.taken); }, () => { if (g.pops) g.pops.stop(); }, ...['chat', 'ui', 'ring'].map(k => () => { if (g[k]) (g[k].destroy || g[k].dispose)(); }),
+    ...g.listeners.map(([t, ev, fn, o]) => () => t.removeEventListener(ev, fn, o)), () => { if (document.pointerLockElement) document.exitPointerLock(); }, () => { if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); },
+    () => g.sfx.dispose(), leave, () => g.root.remove(), () => { if (g.unwhole) g.unwhole(); }]); document.body.classList.remove('hall-open'); G = null;
+  tidy([() => { if (g.gl) { freeShared(); freeShapes(); g.gl.dispose(); g.gl.forceContextLoss(); } }, ...[...g.others.values()].flatMap(o => [() => o.carry.dispose(), () => o.p.dispose()]), ...['carry', 'p', 'shops', 'hall'].map(k => () => { if (g[k]) g[k].dispose(); })]);
 }
 function readSettings(api) { const s = stored('hall.settings', {}); return { sound: 0.7, camera: 1, names: true, shiftLock: true, picked: false, ...s, pops: popsWanted(), graphics: startLevel('hall', s.graphics, s.picked, api.isMobile()) }; }
 function shell() {

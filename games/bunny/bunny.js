@@ -9,7 +9,7 @@
 // Opened by event-5-games.js: open(K), K is what the event's page gives its games (season-view.js).
 // ============================================================
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { LEVEL_NAMES, why, LOWEST, startLevel, levelPicked, begin, begun, makeGl, lowRatio, warm, onLost, gaveUp, leave, plain } from '../ocrng/card.js';
+import { LEVEL_NAMES, why, LOWEST, startLevel, levelPicked, begin, begun, each, tidy, makeGl, lowRatio, warm, onLost, gaveUp, leave, plain } from '../ocrng/card.js';
 import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
 import { createTurn } from '../ocrng/turn.js';
 import { wholeScreen } from '../ocrng/phone.js';
@@ -58,11 +58,11 @@ export async function open(K) {
     g.sfx.ready(['pick', 'click', 'carrot', 'poof', ...mine()]); g.sfx.far(.5); others();
   } catch (e) { if (gone() || gaveUp(g.gl)) return; console.error(e); api().toast(e && e.said ? e.message : `Bunny Shooter could not load. Try again in a moment.${why(e)}`, 'error'); close(); }
 }
-export function close() {
-  const g = G; if (!g || g.closed) return; g.closed = true; if (g.pops) g.pops.stop(); begun(); cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect(); g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o));
-  if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); g.sfx.dispose();
-  if (g.gl) { try { if (g.bits) g.bits.dispose(); if (g.rabbits) g.rabbits.dispose(); if (g.field) g.field.dispose(); if (g.near) { g.near.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); }); g.near.sun.shadow.dispose(); } if (g.world) g.world.dispose(); } catch (e) { console.warn(e); } forgetMaterial(); g.gl.dispose(); g.gl.forceContextLoss(); }
-  leave(); g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('bunny-open'); if (window.closeEventGame === close) window.closeEventGame = null; G = null;
+export function close() {   // (each step on its own, Frixion back first: card.js)
+  const g = G; if (!g || g.closed) return; g.closed = true; cancelAnimationFrame(g.raf);
+  each([begun, () => { if (g.pops) g.pops.stop(); }, () => { if (g.sizes) g.sizes.disconnect(); }, ...g.listeners.map(([t, ev, fn, o]) => () => t.removeEventListener(ev, fn, o)), () => { if (document.pointerLockElement) document.exitPointerLock(); }, () => { if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); }, () => g.sfx.dispose(), leave, () => g.root.remove(), () => { if (g.unwhole) g.unwhole(); }]);
+  document.body.classList.remove('bunny-open'); if (window.closeEventGame === close) window.closeEventGame = null; G = null;
+  tidy([() => { if (g.gl) { forgetMaterial(); g.gl.dispose(); g.gl.forceContextLoss(); } }, ...['bits', 'rabbits', 'field'].map(k => () => { if (g[k]) g[k].dispose(); }), () => { if (g.near) { g.near.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); }); g.near.sun.shadow.dispose(); } }, () => { if (g.world) g.world.dispose(); }]);
 }
 function readSettings() { let s = {}, off = false; try { s = JSON.parse(localStorage.getItem('bunny.settings')) || {}; off = localStorage.getItem('frixion_easter_sound') === '0'; } catch (e) {} s = { sound: .7, camera: 1, shake: true, picked: false, ...s }; if (off) s.sound = 0; return { ...s, graphics: startLevel('bunny', s.graphics, s.picked, api().isMobile()) }; }
 function setting(k, v) {
