@@ -1,4 +1,4 @@
-// SapphireAI (FrixionAI) & Sapphire Code — fullscreen Claude-inspired client UI for Frixion
+// SapphireAI (FrixionAI) & Sapphire Code — the page's half of it, in fullscreen
 (() => {
   const MAX_PROMPT_STD = 5000;
   const MAX_PROMPT_PREM = 10000;
@@ -38,8 +38,8 @@
   ];
 
   const DEFAULT_PERMS = [
-    { id: 'manual', name: 'Manual', desc: 'Ask for consent before big or risky actions' },
-    { id: 'auto', name: 'Auto', desc: 'Asks only when needed', default: true },
+    { id: 'manual', name: 'Manual', desc: 'Asks before every change' },
+    { id: 'auto', name: 'Auto', desc: 'Asks before deleting files and other risky changes', default: true },
     { id: 'turbo', name: 'Turbo', desc: 'Does everything without asking' },
   ];
 
@@ -92,6 +92,7 @@
     renamingChatId: null,
     menuChatId: null,
     uidLoaded: null,
+    allModels: false,   // (the server says so: premium models are theirs to use)
     picks: {},          // chat id -> { model, effort, perm } picked here and still on their way to the server
     shownChat: null,    // the chat that's drawn, and whether the next drawing goes to its end
     toEnd: false,
@@ -106,7 +107,8 @@
   const setChats = list => { state.chats = list.map(c => (c && state.picks[c.id] ? { ...c, ...state.picks[c.id] } : c)); };
   const atEnd = box => box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   const activeChat = () => state.chats.find(c => c.id === state.activeChatId) || null;
-  const modelById = id => state.models.find(m => m.id === id) || state.models.find(m => m.default) || state.models[0];
+  // (the Owner's list has every model there is; `was` says which of the five each one stands for in older chats)
+  const modelById = id => state.models.find(m => m.id === id) || state.models.find(m => m.was && m.was.includes(id)) || state.models.find(m => m.default) || state.models[0];
   const effortById = id => state.efforts.find(e => e.id === id) || state.efforts.find(e => e.default) || state.efforts[0];
   const permById = id => state.perms.find(p => p.id === id) || state.perms.find(p => p.default) || state.perms[1];
 
@@ -145,7 +147,7 @@
   function hasPremiumAccess() {
     const p = typeof myProfile === 'object' && myProfile ? myProfile : {};
     const lim = currentLimits();
-    return p.owner === true || p.coowner === true || lim.tier === 'owner' || lim.tier === 'coowner' || lim.tier === 'premium' || Number(p.premiumUntil) > Date.now();
+    return state.allModels || p.owner === true || p.coowner === true || lim.tier === 'owner' || lim.tier === 'coowner' || lim.tier === 'premium' || Number(p.premiumUntil) > Date.now();
   }
 
   function applyAvatars() {
@@ -329,6 +331,11 @@
       return;
     }
     const mCfg = modelById(state.selectedModel);
+    if (state.strongLeft === 0 && mCfg && STRONG_IDS.includes(mCfg.id)) {
+      b.className = 'sai-banner';
+      b.innerHTML = '<span>Null and Core are used up for today. A simpler model answers until midnight ET.</span>';
+      return;
+    }
     if (mCfg && mCfg.alwaysCrowded && !isCrowdDismissed(mCfg.id)) {
       b.className = 'sai-banner is-slow';
       const msg = mCfg.crowdNotice || `${mCfg.name} is busy right now. Replies take longer than usual.`;
@@ -496,6 +503,7 @@
     if (modeChat) { modeChat.classList.toggle('active', !isCode); modeChat.setAttribute('aria-selected', String(!isCode)); }
     if (modeCode) { modeCode.classList.toggle('active', isCode); modeCode.setAttribute('aria-selected', String(isCode)); }
     if (codeCtrls) codeCtrls.classList.toggle('hidden', !isCode);
+    if (el('sai-perm-btn')) el('sai-perm-btn').classList.toggle('hidden', !isCode);   // (a chat changes nothing it could ask about)
     if (chatStarters) chatStarters.classList.toggle('hidden', isCode);
     if (codeStarters) codeStarters.classList.toggle('hidden', !isCode);
     if (titleEl) titleEl.textContent = isCode ? 'Sapphire Code' : 'Sapphire';
@@ -599,13 +607,16 @@
     });
   }
 
+  // Null and Core have a part of the day of their own, in percent (null: no limit, or not theirs to use)
+  const STRONG_IDS = ['sapphire-4-null', 'sapphire-4-core'];
   function renderModelOptionBtn(m, selected, premOk) {
+    const left = premOk && state.strongLeft != null && STRONG_IDS.includes(m.id) ? (state.strongLeft > 0 ? `${state.strongLeft}% left today` : 'Used up for today') : '';
     const locked = !!(m.premiumOnly || m.legacy) && !premOk;
     const premBadge = (m.premiumOnly || m.legacy) ? '<span class="sai-badge-prem">Premium</span>' : '';
     return `<button type="button" class="sai-model-opt${selected ? ' active' : ''}${locked ? ' is-locked' : ''}" data-model="${escHtml(m.id)}" role="menuitem">
       <div class="sai-model-main">
         <div class="sai-model-row"><span class="sai-model-name">${escHtml(m.name)}</span>${premBadge}</div>
-        <div class="sai-model-desc">${escHtml(m.desc)}</div>
+        <div class="sai-model-desc">${escHtml(left || m.desc)}</div>
       </div>
       <span class="sai-check">${selected ? '✓' : ''}</span>
     </button>`;
@@ -640,7 +651,8 @@
     const legacyModels = state.models.filter(m => !!m.legacy);
 
     if (list) {
-      list.innerHTML = primaryModels.map(m => renderModelOptionBtn(m, m.id === state.selectedModel, premOk)).join('');
+      let group = '';
+      list.innerHTML = primaryModels.map(m => (m.group && m.group !== group ? `<div class="sai-perm-head">${escHtml(group = m.group)}</div>` : '') + renderModelOptionBtn(m, m.id === state.selectedModel, premOk)).join('');
       bindModelMenuClicks(list);
     }
     if (moreWrap) moreWrap.classList.toggle('hidden', !legacyModels.length);
@@ -679,6 +691,7 @@
       permMenu.querySelectorAll('.sai-perm-opt').forEach(btn => {
         const on = btn.dataset.perm === state.selectedPerm;
         btn.classList.toggle('active', on);
+        btn.querySelector('.sai-perm-sub').textContent = permById(btn.dataset.perm).desc;
         const chk = btn.querySelector('.sai-perm-check');
         if (chk) chk.textContent = on ? '✓' : '';
       });
@@ -1246,10 +1259,11 @@
         try {
           const res = await orbsCall('ai', { action: 'poll', chatId: state.activeChatId });
           if (state.sending || myUid !== uid) return;   // (a message went out meanwhile: this list doesn't have it)
-          const now = JSON.stringify([res.quota, res.limits, res.chats]);
+          const now = JSON.stringify([res.quota, res.limits, res.strongLeft, res.chats]);
           if (now === last) return;
           last = now;
           if (res.quota) state.quota = res.quota;
+          if ('strongLeft' in res) state.strongLeft = res.strongLeft;
           if (res.limits) state.limits = res.limits;
           if (Array.isArray(res.chats)) setChats(res.chats);
           renderQuota();
@@ -1279,7 +1293,9 @@
       state.configured = !!res.configured;
       state.needsSql = !!res.needsSql;
       state.quota = res.quota || null;
+      state.strongLeft = res.strongLeft == null ? null : res.strongLeft;
       state.limits = res.limits || null;
+      state.allModels = res.allModels === true;
       if (Array.isArray(res.models) && res.models.length) state.models = res.models;
       if (Array.isArray(res.efforts) && res.efforts.length) state.efforts = res.efforts;
       if (Array.isArray(res.perms) && res.perms.length) state.perms = res.perms;
@@ -1646,6 +1662,7 @@
       if (finalDone) {
         if (finalDone.configured != null) state.configured = finalDone.configured !== false;
         if (finalDone.quota) state.quota = finalDone.quota;
+        if (finalDone.strongLeft != null) state.strongLeft = finalDone.strongLeft;
         if (finalDone.limits) state.limits = finalDone.limits;
         if (Array.isArray(finalDone.chats)) setChats(finalDone.chats);
         state.activeChatId = finalDone.chatId || (finalDone.chat && finalDone.chat.id) || state.activeChatId;
@@ -1720,6 +1737,7 @@
       const done = await runStreamWithLocalTools({ action: 'answer', chatId: cid, answer }, ac);
       if (done) {
         if (done.quota) state.quota = done.quota;
+        if (done.strongLeft != null) state.strongLeft = done.strongLeft;
         if (done.limits) state.limits = done.limits;
         if (Array.isArray(done.chats)) setChats(done.chats);
       }
@@ -1762,6 +1780,7 @@
       const done = await runStreamWithLocalTools({ action: 'answer', chatId: cid, approved }, ac);
       if (done) {
         if (done.quota) state.quota = done.quota;
+        if (done.strongLeft != null) state.strongLeft = done.strongLeft;
         if (done.limits) state.limits = done.limits;
         if (Array.isArray(done.chats)) setChats(done.chats);
       }
@@ -1928,6 +1947,8 @@
         if (open) {
           modelBtn.setAttribute('aria-expanded', 'true');
           positionPopoverNear(modelMenu, modelBtn.getBoundingClientRect(), true);
+          const box = el('sai-model-list'), on = box && box.querySelector('.active');
+          if (on) box.scrollTop += on.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2;
         }
       };
     }
@@ -2018,6 +2039,7 @@
       toast('Sign in to use SapphireAI.', 'err');
       return;
     }
+    if (typeof aiAgeOk === 'function' && !aiAgeOk(() => window.openSapphireAI(initialChatId, opts))) return;
     wire();
     if (opts && typeof opts === 'object') {
       if (opts.mode === 'code' || opts.mode === 'chat') {
@@ -2057,6 +2079,7 @@
     state.liveSwarm = [];
     state.activeRunId = null;
     state.quota = null;
+    state.strongLeft = null; state.allModels = false;
     state.limits = null;
     state.ghStatus = null;
     state.localFolder = null;

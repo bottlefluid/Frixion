@@ -1469,7 +1469,7 @@ body.is-mobile .modal-actions { flex-wrap: wrap; }   /* (Manage Member has up to
 .tab-pick-btn { flex: none; display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 170px; padding: 9px 12px; border-radius: 6px; background: var(--bg-input); color: var(--text-normal); font-size: 14px; font-weight: 600; }
 .tab-pick-btn svg { flex: none; color: var(--text-muted); transition: transform .16s ease; }
 .tab-pick.open .tab-pick-btn svg { transform: rotate(180deg); }
-.tab-pick-menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 20; display: flex; gap: 6px; padding: 10px; border-radius: 10px; border: 1px solid var(--divider); background: var(--bg-tertiary); box-shadow: 0 10px 28px rgba(0,0,0,.35);
+.tab-pick-menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 20; display: flex; gap: 6px; padding: 10px; border-radius: 10px; border: 1px solid var(--divider); background: linear-gradient(var(--bg-tertiary), var(--bg-tertiary)), var(--bg-floating); box-shadow: 0 10px 28px rgba(0,0,0,.35);
   visibility: hidden; opacity: 0; transform: translateY(-6px); transition: opacity .14s ease, transform .14s ease, visibility 0s .14s; }
 .tab-pick.open .tab-pick-menu { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
 .tab-pick-col { display: flex; flex-direction: column; min-width: 150px; }
@@ -1555,6 +1555,7 @@ body.is-mobile .modal-actions { flex-wrap: wrap; }   /* (Manage Member has up to
 .purgeperm-add .fld-input { flex: 1; min-width: 0; }
 .purgeperm-pane .admin-row { cursor: default; justify-content: space-between; gap: 10px; }
 .purgeperm-pane .admin-row.is-perm-on { background: var(--accent-soft); }
+.purgeperm-pane .ar-more { margin-left: auto; flex: none; color: var(--text-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .purgeperm-pane .admin-row .dev-sub { margin-left: 0; color: var(--text-muted); font-size: 12px; font-weight: 400; }
 /* Owner panel > Database: is the newest SQL file run, are the newest rules published? */
 .dbs-line { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4; }
@@ -1562,6 +1563,8 @@ body.is-mobile .modal-actions { flex-wrap: wrap; }   /* (Manage Member has up to
 .dbs-dot.ok { background: var(--online); }
 .dbs-dot.bad { background: var(--danger); }
 .dbs-links { flex-wrap: wrap; margin-top: 12px; }
+.dbs-renew { flex-wrap: wrap; margin: 10px 0 14px; font-size: 14px; }
+.dbs-renew .fld-input { width: 52px; margin: 0; text-align: center; }
 .dbs-links a { text-decoration: none; }
 .dbs-links .btn-primary.slim { width: auto; min-height: 32px; margin: 0; padding: 6px 12px; font-size: 13px; }
 /* Owner panel > Events: the Owner looks at any date, and the bar that says which one while they do */
@@ -1582,7 +1585,7 @@ body.is-mobile .modal-actions { flex-wrap: wrap; }   /* (Manage Member has up to
 .evt-row.on .evt-what b { color: var(--online); }
 .evt-busy { opacity: .6; pointer-events: none; }
 .fx-test { position: fixed; top: calc(8px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 99990; display: flex; align-items: center; gap: 10px; padding: 5px 5px 5px 14px; border-radius: 8px;
-  background: var(--bg-secondary); border: 1px solid var(--divider); box-shadow: 0 6px 20px rgba(0,0,0,.35); font-size: 13px; white-space: nowrap; }
+  background: linear-gradient(var(--bg-secondary), var(--bg-secondary)), var(--bg-floating); border: 1px solid var(--divider); box-shadow: 0 6px 20px rgba(0,0,0,.35); font-size: 13px; white-space: nowrap; }
 .fx-test-when { padding: 0; border: 0; background: none; color: var(--text-normal); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
 .dbs-wrong { max-height: 180px; overflow: auto; margin: 10px 0 0; padding: 10px; border-radius: 4px; background: var(--bg-tertiary); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .admin-right { flex: 1; overflow-y: auto; border-left: 1px solid var(--divider); padding-left: 20px; }
@@ -1687,7 +1690,7 @@ body.is-mobile .modal-actions { flex-wrap: wrap; }   /* (Manage Member has up to
 #profile-win.card-only { width: 464px; height: auto; max-height: calc(90vh / var(--ui-zoom, 1)); }
 .profile-close { position: absolute; top: 8px; right: 8px; z-index: 9; width: 32px; height: 32px; padding: 0; display: flex; align-items: center;
   justify-content: center; border-radius: 8px; border: 1px solid var(--pt-line); background: var(--bg-secondary); color: var(--text-normal); font-size: 14px; }
-.profile-close:hover { background: var(--bg-modifier-selected); }
+.profile-close:hover { background: linear-gradient(var(--bg-modifier-selected), var(--bg-modifier-selected)), var(--bg-floating); }
 .profile-mid { flex: 1; min-width: 0; display: flex; gap: 32px; padding: 48px 48px 0; }
 #profile-win.card-only .profile-mid { padding: 48px 32px 32px; }
 #profile-win.card-only .profile-side { display: none; }
@@ -2992,7 +2995,7 @@ body.is-mobile .rail-item { width: 44px; height: 44px; }
 #confirm-modal .modal-box { width: 540px; padding: 0; overflow: hidden; background: var(--bg-primary); }
 /* A Shop theme makes the page colors see-through, so its background shows. These use the page color too, and what was
    under them read through: they get the solid popup color underneath. (.frx-info-modal keeps its own look with glass on) */
-body.shop-theme-active #confirm-modal > .modal-box, body.shop-theme-active .frx-info-modal > .modal-box, body.shop-theme-active .msg-hover-actions { background: linear-gradient(var(--bg-primary), var(--bg-primary)), var(--bg-floating); }
+body.shop-theme-active #confirm-modal > .modal-box, body.shop-theme-active .frx-info-modal > .modal-box { background: linear-gradient(var(--bg-primary), var(--bg-primary)), var(--bg-floating); }
 html[data-liquid-glass] body.shop-theme-active #confirm-modal > .modal-box { background: linear-gradient(var(--bg-primary), var(--bg-primary)), var(--bg-floating) !important; }
 #confirm-modal .modal-header-row { padding: 20px 16px 0; margin: 0; }
 #confirm-modal h2 { font-size: 24px; font-weight: 700; margin: 0; }
@@ -7341,7 +7344,8 @@ html[data-epilepsy] .sai-dots span { animation: none; opacity: .7; }
 @keyframes saiPulse { 0%, 80%, 100% { opacity: .28; transform: scale(.8); } 40% { opacity: 1; transform: scale(1); } }
 
 .sai-compose-slot { width: 100%; max-width: 720px; margin: 0 auto; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.sai-stage.is-chat .sai-compose-slot { max-width: 760px; padding: 6px 20px 16px; }
+.sai-stage.is-chat .sai-compose-slot { max-width: 760px; padding: 6px 20px 10px; gap: 8px; }
+.sai-note { font-size: 12px; color: var(--text-muted); text-align: center; }
 .sai-compose-card {
   width: 100%; border-radius: 18px; background: var(--bg-input);
   border: 1px solid var(--divider);
@@ -7404,6 +7408,8 @@ html[data-epilepsy] .sai-dots span { animation: none; opacity: .7; }
   box-shadow: 0 20px 52px var(--shadow-color); padding: 6px; color: var(--text-normal);
 }
 .sai-model-menu { width: 312px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 16px); }
+/* (long for the Owner: it scrolls, and Effort under it stays) */
+.sai-model-list { max-height: min(400px, calc(calc(100vh / var(--ui-zoom, 1)) - 220px)); overflow-y: auto; overscroll-behavior: contain; }
 .sai-effort-menu { width: 236px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 16px); z-index: 122; }
 .sai-more-menu { width: 284px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 16px); z-index: 122; }
 .sai-effort-menu::before, .sai-more-menu::before { content: ''; position: absolute; top: -10px; bottom: -10px; left: -12px; width: 14px; }
@@ -7725,8 +7731,11 @@ html[data-epilepsy] .sai-dots span { animation: none; opacity: .7; }
 .fx-dd-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--bg-tertiary); color: var(--text-normal); border: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.12)); border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: border-color 120ms ease, background 120ms ease; }
 .fx-dd-btn:hover { border-color: var(--accent, #5865f2); background: var(--bg-modifier-hover); }
 .fx-dd-chev { color: var(--text-muted); font-size: 11px; }
-.fx-dd-menu { position: absolute; left: 0; top: calc(100% + 6px); min-width: 100%; z-index: 260; display: flex; flex-direction: column; gap: 2px; padding: 5px; border-radius: 10px; background: linear-gradient(var(--bg-floating), var(--bg-floating)), var(--shop-theme-bg, var(--bg-deepest, #1e1f22)); border: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.14)); box-shadow: 0 12px 32px rgba(0,0,0,.55); }
+.fx-dd-menu { position: absolute; left: 0; top: calc(100% + 6px); min-width: 100%; z-index: 260; display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow-y: auto; overscroll-behavior: contain; padding: 5px; border-radius: 10px; background: linear-gradient(var(--bg-floating), var(--bg-floating)), var(--shop-theme-bg, var(--bg-deepest, #1e1f22)); border: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.14)); box-shadow: 0 12px 32px rgba(0,0,0,.55); }
 .fx-dd-opt { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 6px; border: 0; background: transparent; color: var(--text-normal); font: inherit; font-size: 12.5px; font-weight: 500; text-align: left; cursor: pointer; }
+.fx-dd-menu > * { flex: none; }
+.fx-dd-menu, .sai-model-list { scrollbar-width: thin; scrollbar-color: var(--text-faint) transparent; }
+.fx-dd-head { padding: 8px 10px 4px; color: var(--text-muted); font-size: 11.5px; font-weight: 700; }
 .fx-dd-opt:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
 .fx-dd-opt.is-sel { background: color-mix(in srgb, var(--accent, #5865f2) 22%, transparent); color: var(--text-normal); font-weight: 700; }
 .fx-dd-chk { color: var(--accent, #5865f2); font-size: 12px; font-weight: 800; }
@@ -7808,7 +7817,7 @@ html[data-night-light="1"]::after {
 .egg-bot-hud {
   position: fixed; right: 18px; bottom: 18px; z-index: 100005;
   display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 9px;
-  background: var(--bg-secondary); border: 1px solid var(--divider);
+  background: linear-gradient(var(--bg-secondary), var(--bg-secondary)), var(--bg-floating); border: 1px solid var(--divider);
   color: var(--text-normal); font-size: 12.5px; font-weight: 600;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
 }
@@ -10269,3 +10278,15 @@ body.is-mobile .image-preview-links > .image-preview-open { display: inline-flex
 /* limited items with parts that move (MOVE_CSS in script.js): small pictures in lists move while the mouse is over their row */
 .avatar-decoration.in-row:not(:is(.dm-row, .member-row, .friend-row, .pinned-row, .msg-group, .mnotif-row, .ov-msg, #user-panel, .shop-item-card):hover *) .mv,
 html[data-epilepsy] .mv { animation: none !important; }
+
+/* ---- Nothing shows through ----
+   A Shop theme makes the page's own colors (--bg-deepest to --bg-tertiary, --bg-input) see-through, so its background shows
+   in the big panels. Whatever lies over something else needs --bg-floating underneath, which is always solid. What uses one
+   of the page's colors and lies over other things belongs in one of these lists. (#none makes the list count more than
+   the rules further up.) */
+body.shop-theme-active :is(#none, .auth-card, .profile-close:not(:hover), .msg-line .msg-hover-actions, .msg-hover-actions, .sai-sidebar,
+  .fg-window :is(.ck-left, .gd-card, .sn-card, .mg-over-card, .ts-word:not(.hit), .gg-shop, .ts-card:not(.bb-wrap *)), .dlv-truck, .hol-limited, .vc-person > .vc-flag) { background: var(--bg-floating); }
+body.shop-theme-active .ov-chat { background: linear-gradient(var(--bg-primary), var(--bg-primary)), var(--bg-floating); }
+body.shop-theme-active .composer-char-count:not(.over-limit) { background: linear-gradient(var(--bg-input), var(--bg-input)), var(--bg-floating); }
+html:not([data-liquid-glass]) body.shop-theme-active.is-mobile .mht-menu { background: linear-gradient(var(--m-card-in), var(--m-card-in)), var(--bg-floating); }
+body.shop-theme-active.is-mobile #voice-panel, html:not([data-liquid-glass]) body.shop-theme-active.is-mobile #mobile-user-pill { background: linear-gradient(var(--m-pill), var(--m-pill)), var(--bg-floating); }

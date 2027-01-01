@@ -1750,7 +1750,7 @@ function applyShopTheme(themeId) {
   body.style.setProperty('--bg-deepest', hexToRgbaStr(c1, 0.62));
   body.style.setProperty('--bg-secondary', hexToRgbaStr(c1, 0.62));
   body.style.setProperty('--bg-tertiary', hexToRgbaStr(c1, 0.62));
-  body.style.setProperty('--bg-floating', hexToRgbaStr(c1, 0.97));
+  body.style.setProperty('--bg-floating', c1);   // (menus and pop-ups: nothing shows through)
   body.style.setProperty('--bg-primary', hexToRgbaStr(c2, 0.62));
   body.style.setProperty('--bg-input', body.classList.contains('shop-bright') ? hexToRgbaStr(darkenHex(c1, 20), 0.8) : hexToRgbaStr(lightenHex(dimHexTo(c3, 0.07), 12), 0.8));
   // On a white theme an almost white accent can't be told from the background: it gets darker until it can (#160).
@@ -3601,6 +3601,16 @@ const UPDATES = [
 ];
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
+  { date: '2027-01-01', notes: [
+    'Sapphire runs on new models and answers better. If one is busy, another one answers.',
+    'Effort works for every Sapphire model now, in Chat and in Code: higher thinks longer and writes more.',
+    'Sapphire Code: the permission modes work. Manual asks before every change, Auto before deleting files and other risky changes, Turbo never. After a yes the job continues. The button is only in Code, because Chat changes no files.',
+    'Sapphire and HELLDIVE say that they are an AI and ask for your age once.',
+    'Menus, pop-ups and the buttons on messages are solid in every theme. Nothing shows through them.',
+    'The Long Freeze: picking up, dragging and throwing things also works with a free mouse, without mouse lock.',
+    'Slapfall: the chat is under the Menu, Freecam and Chat buttons, and number keys no longer open menus.',
+    'Frixion saves less often, so messages load and send more steadily.',
+  ] },
   { date: '2026-12-31', notes: [
     'HELLDIVE finds people however you write their name: "open my dm with random person" opens the DM with Random_person. When it can\'t do something, it says so.',
     'Computer app: buttons at the very top of a game react to clicks everywhere, not only at their lower edge.',
@@ -4309,6 +4319,7 @@ function applyAdminVisibility() {
     if ($(tid)) $(tid).classList.toggle('hidden', !realOwner());
   }
   if ($('admin-tab-events')) $('admin-tab-events').classList.toggle('hidden', !isRootOwnerNow());
+  if ($('admin-tab-aimodels') && !isRootOwnerNow()) $('admin-tab-aimodels').classList.add('hidden');
   for (const tid of ['shop-mgr-pings-tab', 'shop-mgr-bankcards-tab']) {
     const tEl = $(tid);
     if (tEl) {
@@ -19897,16 +19908,27 @@ const CLANKER_MODELS = [
   { id: 'sapphire-4-core', name: 'Sapphire 4 Core (Plus)' },
   { id: 'sapphire-3.8-spark', name: 'Sapphire 3.8 Spark (Plus)' },
 ];
+// (The Owner picks from every model there is. The server sends that list, once per visit; `was` says which of these five each one stands for)
+let clankerReal = null, clankerRealAsked = '';
+const clankerModels = () => (clankerReal && isRootOwnerNow() ? clankerReal : CLANKER_MODELS);
+function loadClankerModels() {
+  if (!isRootOwnerNow() || clankerRealAsked === myUid) return;
+  const who = clankerRealAsked = myUid;
+  orbsCall('ai', { action: 'models' }).then(r => {
+    if (who !== myUid || !r || !Array.isArray(r.models) || !r.models.length) return;
+    clankerReal = r.models; syncClankerNav();
+    if ($('clanker-settings-body') && $('clanker-model-dd')) renderClankerSettingsPane();
+  }).catch(() => { clankerRealAsked = ''; });
+}
 function clankerModelId() {
-  try {
-    const v = localStorage.getItem(CLANKER_MODEL_KEY);
-    if (v && CLANKER_MODELS.some(m => m.id === v)) return v;
-  } catch (_) {}
-  return 'sapphire-4-flux';
+  let v = '';
+  try { v = localStorage.getItem(CLANKER_MODEL_KEY) || ''; } catch (_) {}
+  const all = clankerModels(), m = all.find(x => x.id === v) || all.find(x => (x.was || []).includes(v || 'sapphire-4-flux'));
+  return m ? m.id : isRootOwnerNow() && !clankerReal && v.includes(':') ? v : (all.find(x => x.default) || all[0]).id;
 }
 function clankerModelName(id) {
-  const m = CLANKER_MODELS.find(x => x.id === id);
-  return m ? m.name : 'Sapphire 4 Flux';
+  const m = clankerModels().find(x => x.id === id);
+  return m ? m.name : 'Sapphire';   // (the list isn't there yet)
 }
 function syncClankerNav() {
   const nav = $('clanker-nav');
@@ -19966,6 +19988,7 @@ function openHelldiveWindow(initialCmd) {
   if (!isPluginEnabled('clankerplus')) { toast('Turn on Clanker + under Settings > App > Plugins first.', 'error'); return; }
   const win = $('helldive-win');
   if (!win) return;
+  loadClankerModels();
   syncClankerNav();
   win.classList.remove('hidden');
   renderHelldiveMsgs();
@@ -20039,9 +20062,21 @@ function helldivePlain(raw) {
   if ((m = /^say\s+(\S+(?:\s+\S+){0,3})$/i.exec(raw.trim())) && !/\b(something|anything|that|to|about|an?|the|in)\b/i.test(m[1])) return [{ type: 'send_message', text: m[1] }];
   return null;
 }
+// Sapphire asks once per account on a device whether somebody is 13 or older, before anything goes to it. true: go on. Otherwise go
+// runs after they said yes.
+const aiAgeSaid = new Set();
+function aiAgeOk(go) {
+  const k = 'frixion.sapphire.age.' + myUid;
+  try { if (localStorage.getItem(k)) return true; } catch (e) {}
+  if (aiAgeSaid.has(k)) return true;
+  confirmAction({ title: 'SapphireAI', body: 'Sapphire is an AI and can make mistakes. You have to be 13 or older to use it.', confirmLabel: "I'm 13 or older", danger: false,
+    onConfirm: () => { aiAgeSaid.add(k); try { localStorage.setItem(k, '1'); } catch (e) {} return go(); } });
+  return false;
+}
 async function sendHelldivePrompt(rawText) {
   const prompt = String(rawText || '').trim();
   if (!prompt || helldiveBusy) return;
+  if (!helldivePlain(prompt) && !aiAgeOk(() => { if ($('helldive-input')) $('helldive-input').value = ''; return sendHelldivePrompt(prompt); })) { if ($('helldive-input')) $('helldive-input').value = prompt; return; }
   const model = clankerModelId(), who = myUid, target = snapshotCurrentTarget();   // (what it sends goes to the chat it was asked in)
   helldiveBusy = true;
   const sendBtn = $('helldive-send');
@@ -20124,14 +20159,16 @@ function wireHelldiveWindow() {
 function renderClankerSettingsPane() {
   const body = $('clanker-settings-body');
   if (!body) return;
+  loadClankerModels();
   const curId = clankerModelId();
+  let group = '';   // (the Owner's list has headings)
   body.innerHTML = `
     <div class="clanker-card">
       <div class="clanker-card-title">Sapphire Model</div>
       <div class="clanker-card-desc">Choose which Sapphire model powers Clanker + commands and the HELLDIVE window.</div>
       <div class="fx-dd" id="clanker-model-dd">
         <button type="button" class="fx-dd-btn" id="clanker-model-btn" aria-haspopup="listbox" aria-expanded="false"><span>${esc(clankerModelName(curId))}</span><span class="fx-dd-chev">▾</span></button>
-        <div class="fx-dd-menu hidden" id="clanker-model-menu" role="listbox">${CLANKER_MODELS.map(m => `<button type="button" class="fx-dd-opt${curId === m.id ? ' is-sel' : ''}" data-clanker-model="${esc(m.id)}" role="option" aria-selected="${curId === m.id ? 'true' : 'false'}"><span>${esc(m.name)}</span>${curId === m.id ? '<span class="fx-dd-chk">✓</span>' : ''}</button>`).join('')}</div>
+        <div class="fx-dd-menu hidden" id="clanker-model-menu" role="listbox">${clankerModels().map(m => `${m.group && m.group !== group ? `<div class="fx-dd-head">${esc(group = m.group)}</div>` : ''}<button type="button" class="fx-dd-opt${curId === m.id ? ' is-sel' : ''}" data-clanker-model="${esc(m.id)}" role="option" aria-selected="${curId === m.id ? 'true' : 'false'}"><span>${esc(m.name)}</span>${curId === m.id ? '<span class="fx-dd-chk">✓</span>' : ''}</button>`).join('')}</div>
       </div>
     </div>
     <div class="clanker-card">
@@ -20152,8 +20189,9 @@ function renderClankerSettingsPane() {
   if (clBtn && clMenu) {
     clBtn.onclick = e => {
       e.stopPropagation();
-      const hidden = clMenu.classList.toggle('hidden');
+      const hidden = clMenu.classList.toggle('hidden'), on = clMenu.querySelector('.is-sel');
       clBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+      if (!hidden && on) clMenu.scrollTop = on.offsetTop - clMenu.clientHeight / 2;
     };
     clMenu.querySelectorAll('[data-clanker-model]').forEach(opt => {
       opt.onclick = e => {
@@ -20253,6 +20291,7 @@ async function runClankerCommand(rawArgs) {
     postEphemeral('Open a DM, group chat, or channel first to use `/clanker`.');
     return;
   }
+  if (!aiAgeOk(() => runClankerCommand(rawArgs))) return;
   const model = clankerModelId(), place = placeKey(), who = myUid;   // the answer goes to the chat it was asked in
   const srcMsgs = Array.isArray(lastRawMessages) ? lastRawMessages.slice(-80) : [];
   const compact = srcMsgs
@@ -25050,6 +25089,7 @@ function openAdminPanel() {
   if ($('admin-tab-infai')) $('admin-tab-infai').classList.toggle('hidden', !realOwner());
   if ($('admin-tab-database')) $('admin-tab-database').classList.toggle('hidden', !realOwner());
   if ($('admin-tab-events')) $('admin-tab-events').classList.toggle('hidden', !isRootOwnerNow());
+  showAiModelsTab();
   adminSelectedDevice = null; adminSelectedIp = null;
   document.querySelectorAll('.admin-tab').forEach(t => t.classList.remove('on'));
   document.querySelectorAll('.admin-pane').forEach(p => p.classList.add('hidden'));
@@ -25077,7 +25117,7 @@ let purgePermCache = [];
 let infAiCacheUsers = [];
 let infAiCacheMap = {};
 
-function renderOwnerPermRows({ listEl, users, searchEl, isOn, onToggle, emptyMsg }) {
+function renderOwnerPermRows({ listEl, users, searchEl, isOn, onToggle, emptyMsg, more }) {
   if (!listEl) return;
   const q = ((searchEl && searchEl.value) || '').trim().toLowerCase();
   const rows = users.filter(p => {
@@ -25099,7 +25139,7 @@ function renderOwnerPermRows({ listEl, users, searchEl, isOn, onToggle, emptyMsg
     const on = !!isOn(p);
     return `<div class="admin-row${on ? ' is-perm-on' : ''}">
       ${avatarHTML(28, p.avatarColor, initials(p.username), null, p.avatarUrl)}
-      <span class="ar-name">${esc(displayNameOf(p))}<small class="dev-sub">@${esc(p.username)}</small></span>
+      <span class="ar-name">${esc(displayNameOf(p))}<small class="dev-sub">@${esc(p.username)}</small></span>${more ? `<span class="ar-more">${esc(more(p) || '')}</span>` : ''}
       <label class="toggle-switch"><input type="checkbox" data-perm-user="${esc(p.username)}"${on ? ' checked' : ''}><span class="toggle-slider"></span></label>
     </div>`;
   }).join('');
@@ -25192,6 +25232,57 @@ async function setInfAiTokens(name, on, inp) {
 
 if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows);
 
+// Who may use Sapphire's strongest models (2027-01-01): the root Owner's alone. What the tab is called and what it says comes
+// from the server, and so do the real names of the models, so that nothing of it stands in the page for everybody to read.
+let aiModelsNow = null, aiModelsUsers = [];
+function showAiModelsTab() {
+  const tab = $('admin-tab-aimodels');
+  if (!tab) return;
+  tab.classList.toggle('hidden', !isRootOwnerNow() || !aiModelsNow);
+  if (!isRootOwnerNow()) { aiModelsNow = null; return; }
+  if (aiModelsNow) { tab.textContent = aiModelsNow.title; return; }
+  const who = myUid;
+  orbsCall('ai', { action: 'strong_list' }).then(r => {
+    if (who !== myUid || !isRootOwnerNow() || !r || !r.title) return;
+    aiModelsNow = r; tab.textContent = r.title; tab.classList.remove('hidden'); drawAdminNav();
+  }).catch(() => {});
+}
+function drawAiModelRows() {
+  const has = aiModelsNow.users, staff = p => p.owner === true || p.coowner === true, name = p => p.username;
+  renderOwnerPermRows({
+    listEl: $('aimodels-list'),
+    users: aiModelsUsers,
+    searchEl: $('aimodels-search'),
+    isOn: p => (Object.prototype.hasOwnProperty.call(has, name(p)) ? has[name(p)] === true : staff(p)),
+    onToggle: setAiModels,
+    more: p => (aiModelsNow.today[name(p)] ? `$${aiModelsNow.today[name(p)].toFixed(2)} today` : ''),
+  });
+}
+async function renderAiModels() {
+  const list = $('aimodels-list');
+  if (!isRootOwnerNow()) { list.innerHTML = '<div class="empty">Only the Owner can manage this.</div>'; return; }
+  list.innerHTML = '<div class="empty">Loading...</div>';
+  try {
+    const [snap, res] = await Promise.all([db.collection('users').get(), orbsCall('ai', { action: 'strong_list' })]);
+    aiModelsNow = res; aiModelsUsers = snap.docs.map(d => d.data()).filter(p => p.username !== myUid);
+    $('aimodels-note').textContent = res.note;
+    drawAiModelRows();
+  } catch (e) { list.innerHTML = '<div class="empty">Could not load the list.</div>'; }
+}
+async function setAiModels(name, on, inp) {
+  if (!isRootOwnerNow() || !name) return;
+  inp.disabled = true;
+  try {
+    aiModelsNow = await orbsCall('ai', { action: 'strong_set', target: name, on: !!on });
+    drawAiModelRows();
+    toast(on ? `${name} can use the ${aiModelsNow.title} now.` : `${name} uses the free models now.`);
+  } catch (e) {
+    inp.checked = !on; inp.disabled = false;
+    toast((e && e.message) || 'Could not change it.', 'error');
+  }
+}
+if ($('aimodels-search')) $('aimodels-search').addEventListener('input', () => { if (aiModelsNow) drawAiModelRows(); });
+
 // ---------- Database (v4.93): what the Owner runs and publishes by hand, and whether it's in ----------
 // public.fx_status (the newest file in supabase/sql) compares every part of the database with how it was tested; the rules
 // let a place be read that the ones before them didn't. Both change here with the files. (After a change to database.rules.json:
@@ -25240,7 +25331,7 @@ async function renderDatabaseTab() {
       : rules ? part('Realtime Database rules (Firebase)', true, auto && auto.self && auto.at ? `The newest rules were published automatically on ${new Date(auto.at).toLocaleString('en-US', clockOpts({ month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.` : 'The newest rules are published.' + (/Google key/.test(stuck) ? " Automatic publishing doesn't work: Frixion's Google key isn't allowed to change the rules." : ''))
       : part('Realtime Database rules (Firebase)', false, "The newest rules aren't published yet." + (stuck || (auto && auto.why) ? ' ' + (stuck || auto.why) : ''), (root ? '<button type="button" class="btn-primary slim" id="dbs-publish">Publish Rules</button>' : '')
           + link(DB_RAW + 'database.rules.json', 'Open the File') + link(DB_RULES_PAGE, 'Open the Rules Page')))
-    + `<div class="admin-block"><div class="ab-title">SapphireAI</div><div id="dbs-ai">${line(null, 'Checking...')}</div></div>`
+    + `<div class="admin-block"><div class="ab-title">SapphireAI</div><div id="dbs-money"></div><div id="dbs-ai">${line(null, 'Checking...')}</div></div>`
     + foot;
   $('dbs-again').onclick = renderDatabaseTab;
   // (what stops it stays readable in the block, with the two links to do it by hand)
@@ -25251,8 +25342,21 @@ async function renderDatabaseTab() {
     catch (err) { says.textContent = err.message || "Couldn't publish the rules."; b.disabled = false; b.textContent = 'Publish Rules'; }
   };
   // (which AI answers on this site: the server asks every key a tiny question, up to 20 seconds)
-  const ai = $('dbs-ai');
-  orbsCall('ai', { action: 'sources' }).then(r => (r.sources || []).map(x => line(x.keys > 0 && x.ok === x.keys,
+  // What is left of the month's credit, and the day it is new again, which only the Owner knows
+  const ai = $('dbs-ai'), usd = v => '$' + Number(v).toFixed(2);
+  const showMoney = m => {
+    const until = new Date(m.until + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+    $('dbs-money').innerHTML = line(m.left > 0, `${m.name}: ${usd(m.left)} of ${usd(m.month)} left until ${until}. Today: ${usd(m.today)} of ${usd(m.share)} used. After that the free models answer until midnight.`)
+      + `<div class="ab-row dbs-renew"><label for="dbs-renew">The credit renews on day</label><input type="text" id="dbs-renew" class="fld-input" inputmode="numeric" maxlength="2" autocomplete="off" value="${m.renewDay}"><span>of the month</span><button type="button" class="btn-secondary slim" id="dbs-renew-save">Save</button></div>`;
+    $('dbs-renew-save').onclick = async e => {
+      const b = e.currentTarget, day = Number($('dbs-renew').value);
+      if (!Number.isInteger(day) || day < 1 || day > 31) return toast('Type a day from 1 to 31.', 'err');
+      b.disabled = true;
+      try { const r = await orbsCall('ai', { action: 'renew_day', day }); toast('Saved.'); if (box.contains(b)) showMoney(r.money); }
+      catch (err) { toast(err.message || "Couldn't save it.", 'err'); b.disabled = false; }
+    };
+  };
+  orbsCall('ai', { action: 'sources' }).then(r => { if (r.money && box.contains(ai)) showMoney(r.money); return r; }).then(r => (r.sources || []).map(x => line(x.keys > 0 && x.ok === x.keys,
     !x.keys ? `${x.name}: no key on this site. A new key counts after the next deployment.`
       : `${x.name}: ${x.ok} of ${x.keys} ${x.keys === 1 ? 'key answers' : 'keys answer'}${x.ok ? `, the fastest in ${(x.ms / 1000).toFixed(1)} seconds` : ''}.${x.why ? `${x.ok ? ' The others:' : ''} ${x.why}` : ''}`)).join(''),
   e => line(null, (e && e.message) || "Couldn't check SapphireAI.")).then(html => { ai.innerHTML = html; });
@@ -25352,6 +25456,7 @@ document.querySelectorAll('.admin-tab').forEach(tab => {
     if (tab.dataset.adminTab === 'ips') renderIpsPane();
     if (tab.dataset.adminTab === 'purgeperms') renderPurgePerms();
     if (tab.dataset.adminTab === 'infai') renderInfAiTokens();
+    if (tab.dataset.adminTab === 'aimodels') renderAiModels();
     if (tab.dataset.adminTab === 'database') renderDatabaseTab();
     if (tab.dataset.adminTab === 'events') renderEventsTab();
     if (tab.dataset.adminTab === 'ranks') { rankMakerPreview(); renderRanksPane(); }

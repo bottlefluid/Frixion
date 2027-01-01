@@ -1813,6 +1813,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <button type="button" class="admin-tab hidden" data-admin-tab="ranks" data-group="people" id="admin-tab-ranks">Ranks</button>
       <button type="button" class="admin-tab hidden" data-admin-tab="purgeperms" data-group="people" id="admin-tab-purgeperms">Purge Perms</button>
       <button type="button" class="admin-tab hidden" data-admin-tab="infai" data-group="people" id="admin-tab-infai">Infinite AI Tokens</button>
+      <button type="button" class="admin-tab hidden" data-admin-tab="aimodels" data-group="people" id="admin-tab-aimodels">AI Models</button>
       <button type="button" class="admin-tab hidden" data-admin-tab="devices" data-group="devices" id="admin-tab-devices">Devices</button>
       <button type="button" class="admin-tab hidden" data-admin-tab="ips" data-group="devices" id="admin-tab-ips">IP</button>
       <button type="button" class="admin-tab" data-admin-tab="filter" data-group="chat">Filter</button>
@@ -2590,6 +2591,15 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="admin-user-list" id="infai-list"></div>
       </div>
     </div>
+    <div class="admin-pane hidden" id="admin-pane-aimodels">
+      <div class="purgeperm-pane">
+        <p class="purgeperm-note" id="aimodels-note"></p>
+        <div class="purgeperm-add">
+          <input class="fld-input" id="aimodels-search" placeholder="Search people..." autocomplete="off" maxlength="60">
+        </div>
+        <div class="admin-user-list" id="aimodels-list"></div>
+      </div>
+    </div>
 
     <div class="admin-pane hidden" id="admin-pane-database">
       <div class="purgeperm-pane" id="database-status"></div>
@@ -2864,6 +2874,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <button type="button" class="sai-starter" data-prompt="Add a concise README section documenting setup and usage">Update README</button>
             <button type="button" class="sai-starter" data-prompt="Use the swarm to build a clean utility module and docs in parallel">ULTRACODE build</button>
           </div>
+          <div class="sai-note">Sapphire is an AI and can make mistakes.</div>
         </div>
       </div>
 
@@ -2919,14 +2930,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <button type="button" class="sai-perm-opt" data-perm="manual" role="menuitem">
           <div class="sai-perm-txt">
             <div class="sai-perm-title">Manual</div>
-            <div class="sai-perm-sub">Ask for consent before big or risky actions</div>
+            <div class="sai-perm-sub">Asks before every change</div>
           </div>
           <span class="sai-perm-check"></span>
         </button>
         <button type="button" class="sai-perm-opt active" data-perm="auto" role="menuitem">
           <div class="sai-perm-txt">
             <div class="sai-perm-title">Auto</div>
-            <div class="sai-perm-sub">Asks only when needed</div>
+            <div class="sai-perm-sub">Asks before deleting files and other risky changes</div>
           </div>
           <span class="sai-perm-check">✓</span>
         </button>
