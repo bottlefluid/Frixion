@@ -140,7 +140,7 @@ function ensureCss() {
     f.id = 'ocrng-font'; f.rel = 'stylesheet'; f.href = 'https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap';
     document.head.appendChild(f);
   }
-  const href = new URL('./ocrng.css?v=' + VERSION + '.6', import.meta.url).href;   // (.2: vh and vw follow the UI size. .3: the emote menu. .4: phones, to the edge of the screen. .5: short numbers, the chat has its own file)
+  const href = new URL('./ocrng.css?v=' + VERSION + '.7', import.meta.url).href;   // (.2: vh and vw follow the UI size. .3: the emote menu. .4: phones, to the edge of the screen. .5: short numbers, the chat has its own file)
   const old = document.getElementById('ocrng-css');
   if (old && old.href === href) return;
   if (old) old.remove();
