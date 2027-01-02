@@ -38,8 +38,8 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=216">
-<link rel="stylesheet" href="casino.css?v=7">
+<link rel="stylesheet" href="style.css?v=217">
+<link rel="stylesheet" href="casino.css?v=8">
 <link rel="stylesheet" href="voice.css?v=3">
 </head>
 <body>
@@ -1240,7 +1240,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <button type="button" class="pe-tile" data-pe="decorations" title="Pick a decoration" aria-label="Pick a decoration"></button>
           </div>
           <input type="file" id="avatar-file-input" aria-label="Profile picture" class="hidden" accept="image/*">
-          <button type="button" class="pe-link hidden" id="remove-avatar-link">Remove your picture</button>
+          <button type="button" class="pe-link hidden" id="remove-avatar-link">Remove Your Picture</button>
           <div class="pe-pick hidden" data-pe-for="decorations"><div class="pe-grid"></div></div>
         </section>
         <section class="pe-group">
@@ -1254,7 +1254,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="pe-sub">Picture</div>
             <div class="banner-image-row">
               <button type="button" class="btn-secondary slim" id="banner-image-btn">Upload (5,000 Orbs)</button>
-              <button type="button" class="btn-secondary slim hidden" id="banner-image-remove">Remove picture</button>
+              <button type="button" class="btn-secondary slim hidden" id="banner-image-remove">Remove Picture</button>
             </div>
             <input type="file" id="banner-image-file" aria-label="Banner picture" class="hidden" accept="image/png,image/jpeg,image/webp,image/gif">
             <div class="banner-image-note">Replaces your color or Shop banner. Every upload costs 5,000 Orbs.</div>
@@ -1636,7 +1636,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <label class="gt-row"><span class="gt-name">Opacity</span><input type="range" id="a11y-glass-opacity" min="10" max="100" step="1" value="34"><span class="gt-val" id="a11y-glass-opacity-val">34%</span></label>
           <label class="gt-row"><span class="gt-name">Strength</span><input type="range" id="a11y-glass-strength" min="0" max="100" step="1" value="60"><span class="gt-val" id="a11y-glass-strength-val">60%</span></label>
           <label class="gt-row"><span class="gt-name">Menu background blur</span><input type="range" id="a11y-menu-blur" min="0" max="30" step="1" value="8"><span class="gt-val" id="a11y-menu-blur-val">8px</span></label>
-          <button type="button" class="btn-secondary slim" id="a11y-glass-reset">Reset to default</button>
+          <button type="button" class="btn-secondary slim" id="a11y-glass-reset">Reset to Default</button>
         </div>
       </div>
 
@@ -1670,7 +1670,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         </div>
         <div class="notify-permission hidden" id="notify-permission">
           <span id="notify-permission-text"></span>
-          <button type="button" class="btn-accent-inline slim" id="notify-allow-btn">Allow notifications</button>
+          <button type="button" class="btn-accent-inline slim" id="notify-allow-btn">Allow Notifications</button>
         </div>
         <div class="setting-row hidden" id="notify-game-row">
           <div class="setting-row-text">
@@ -1680,7 +1680,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <label class="toggle-switch"><input type="checkbox" id="notify-game-toggle" checked aria-label="Show them over games"><span class="toggle-slider"></span></label>
         </div>
         <div class="notify-app-note hidden" id="notify-app-note">Restart the Frixion app to update it and get notifications over games.</div>
-        <button type="button" class="btn-secondary slim" id="notify-test-btn">Send a test notification</button>
+        <button type="button" class="btn-secondary slim" id="notify-test-btn">Send a Test Notification</button>
         <div class="notify-test-hint" id="notify-test-hint"></div>
       </div>
 
@@ -2652,7 +2652,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       </div>
       <label class="toggle-switch"><input type="checkbox" id="poll-multiple" aria-label="Allow multiple answers"><span class="toggle-slider"></span></label>
     </div>
-    <div class="modal-actions"><button class="btn-secondary" data-close="poll-modal">Cancel</button><button class="btn-accent-inline" id="poll-submit">Post poll</button></div>
+    <div class="modal-actions"><button class="btn-secondary" data-close="poll-modal">Cancel</button><button class="btn-accent-inline" id="poll-submit">Post Poll</button></div>
   </div>
 </div>
 
@@ -2681,7 +2681,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <img id="image-preview-img" src="" alt="Preview" draggable="false">
     </div>
     <div class="image-preview-links">
-      <button type="button" class="image-preview-open" id="image-preview-copy">Copy image</button>
+      <button type="button" class="image-preview-open" id="image-preview-copy">Copy Image</button>
       <a class="image-preview-open" id="image-preview-open" href="#" target="_blank" rel="noopener">Open original</a>
     </div>
   </div>
@@ -3017,7 +3017,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
-<script defer src="fdb.js?v=11"></script>
+<script defer src="fdb.js?v=12"></script>
 <div class="hd-win hidden" id="helldive-win" role="dialog" aria-label="HELLDIVE">
   <div class="hd-head" id="helldive-drag">
     <div class="hd-title-wrap">
@@ -3034,16 +3034,16 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 </div>
 
 <script defer src="voice.js?v=3"></script>
-<script defer src="script.js?v=323"></script>
+<script defer src="script.js?v=324"></script>
 <script defer src="bank.js?v=20"></script>
 <script defer src="hacker.js?v=21"></script>
-<script defer src="jailshop.js?v=4"></script>
+<script defer src="jailshop.js?v=5"></script>
 <script defer src="cardsec.js?v=4"></script>
 <script defer src="season-pass.js?v=24"></script>
-<script defer src="shop-plus.js?v=5"></script>
-<script defer src="shop-holiday.js?v=9"></script>
+<script defer src="shop-plus.js?v=6"></script>
+<script defer src="shop-holiday.js?v=10"></script>
 <script defer src="terminal.js?v=8"></script>
-<script defer src="casino.js?v=12"></script>
+<script defer src="casino.js?v=13"></script>
 <script defer src="sapphire-ai.js?v=19"></script>
 </body>
 </html>
