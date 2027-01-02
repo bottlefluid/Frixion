@@ -51,14 +51,14 @@ const css = (id, href) => { if (document.getElementById(id)) return null; const 
 // ---------------- opening and closing ----------------
 // early: the Owner's Early Access, with a save of its own. join: a friend's name, straight into their game
 export async function play(spec, { early = false, join: friend = null, base } = {}) {
-  if (G) return; tidied(); const api = API(), me = api.me(), styles = [css('mg-css', new URL('./monthly.css', import.meta.url).href), spec.css && css('mg-css-' + spec.id, new URL(spec.css, base).href), spec.font && css('mg-font-' + spec.id, spec.font)];
+  if (G) { if (friend && !early && !G.early && G.spec && (G.game || G.spec).id === spec.id) follow(friend); return; } tidied(); const api = API(), me = api.me(), styles = [css('mg-css', new URL('./monthly.css', import.meta.url).href), spec.css && css('mg-css-' + spec.id, new URL(spec.css, base).href), spec.font && css('mg-font-' + spec.id, spec.font)];
   const g = G = {
     spec, early, base, me: { uid: me.uid, name: me.name }, root: shell(spec), listeners: [], others: new Map(), looks: new Map(), keys: {}, joy: { x: 0, y: 0 }, press: false, still: calm(), sfx: QUIET, closed: false, bubbles: new Map(), mode: 'load', dirty: false, savedAt: 0, clock: 0, at: 0, t: 0,
     cam: { yaw: 0, pitch: 0.3, zoom: 19, dist: 19, side: 0, kp: 0, kr: 0, vp: 0, vr: 0, up: 4.4 }, turn: createTurn(), free: createFreecam({ far: spec.far || 160, speed: 34, still: () => !!(G && G.still), changed: freeChanged }), veil: { is: 0, to: 0 }, own: { safe: false, fly: false, speed: 1, jump: 1, size: 1 }, owner: false, held: null, pace: 1, rooted: false, size: 1, used: 0,
     now, on, say: (t, k) => g.ui && g.ui.say(t, k), kick, bubble, emote, endEmote, hold, saveSoon: () => { g.dirty = true; }, save, ask, close: () => stop(), clamp, grab, drop, freecam, playAs, toTitle, setting, talk: path => { if (path) chat(path); else if (g.chat) { g.chat.destroy(); g.chat = null; } }, letGo: uid => remove(uid), saved: () => { const l = lastSave(); return l ? l.w : null; }, count: 0, pointer, middle, ground: (x, z) => g.world.land ? g.world.land.ground(x, z) : 0, send: (type, data, to) => g.room.send(type, data, to), get host() { return g.room.isHost; }, get low() { return isLow(g.settings.graphics); }, get size1() { return g.room.size; },
   };
   g.settings = readSettings(spec, api); const gone = () => g.closed || G !== g, step = (v, t) => { const b = $q('.mg-load i b'); if (b) b.style.width = Math.round(v * 100) + '%'; };
-  document.body.appendChild(g.root); document.body.classList.add('monthly-open'); if (isTouch()) g.unwhole = wholeScreen(spec.look.back || '#10141c');
+  if (early) g.root.dataset.early = ''; if (friend && spec.friends) g.coming = friend; document.body.appendChild(g.root); document.body.classList.add('monthly-open'); if (isTouch()) g.unwhole = wholeScreen(spec.look.back || '#10141c');
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__mgDebug = { state: () => G, THREE };   // (for test scripts on your own computer)
   try {
     await Promise.all(styles.filter(Boolean)); await sleep(30); if (gone()) return;
@@ -81,7 +81,7 @@ export async function play(spec, { early = false, join: friend = null, base } = 
     begun(); g.at = performance.now(); g.mode = L ? 'play' : 'title'; if (L) { g.p.root.visible = true; g.savedAt = g.at; } g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return; step(1); on(document, 'visibilitychange', () => { if (document.hidden) save(true); }); on(window, 'pagehide', () => save(true));
     if (!early && api.playing) api.playing(spec.name); await sleep(60); if (gone()) return; if (L) { await drawOnce(g.scene, [g.scene], { next: () => frames(1), over: gone, most: () => [8e6, 80] }); if (gone()) return; } $q('.mg-load').classList.add('gone'); setTimeout(() => { if (!gone()) $q('.mg-load').remove(); }, 700); if (L) { g.ui.play(); g.ui.show(); } else g.ui.title(true); g.pops.enter(); if (spec.pics) drawPics(g, gone); if (L) { g.ready = later(g, gone); g.ready.catch(() => {}); if (g.offline) g.ui.say('The server can\'t be reached. Your game is saved in this browser until it can.', 'bad'); }
     if (!L) g.ready = enough(g, stock(g, spec, [g.scene], gone, v => { g.done = v; }));
-    if (friend && spec.friends) playAs({ room: friend }).catch(e => g.ui.say(e.message, 'bad'));
+    if (g.coming) follow(g.coming);
   } catch (e) {
     if (gone() || gaveUp(g.gl)) return; console.error(e); api.toast(e && e.said ? e.message : `${spec.name} could not load. Try again in a moment.${why(e)}`, 'error'); stop();
   }
@@ -125,6 +125,20 @@ function reset(wiped) { const g = G; g.save1 = { ...(g.save1 || {}), blob: null,
 function lastSave() { const g = G, l = []; for (const b of [g.save1 && g.save1.blob, (() => { try { return localStorage.getItem(kept()); } catch (e) { return null; } })()]) { try { const v = b && JSON.parse(b); if (v && v.w) l.push(v); } catch (e) {} } const gone = (g.save1 && g.save1.wiped) || 0; return l.filter(v => v.t > gone).sort((a, b) => b.t - a.t)[0] || null; }
 
 // ---------------- from the title screen into the game and back ----------------
+// To a friend (the Join button next to them, or their invite): into the game they're in, or beside them in the lobby. They may only
+// just be opening it, so it's tried for a while
+async function follow(uid) {
+  const g = G, spec = g.game || g.spec; g.coming = uid; const off = () => G !== g || g.closed || g.coming !== uid; let why = null;
+  try {
+    for (let i = 0; i < 12 && g.mode !== 'play' && g.mode !== 'title' && !off(); i++) await sleep(500);
+    for (let i = 0; i < 6 && !off(); i++) {
+      if (i) await sleep(1400); if (off()) return; if (!g.lobby && g.others.has(uid)) return; const at = await g.rooms.game.find(uid); if (off()) return; if (at) { await playAs({ room: at }); return; }
+      if (!spec.lobby) continue; const b = g.lobby && g.others.has(uid) ? g.room.host : await g.rooms.lobby.find(uid); if (off()) return; if (!b) continue;
+      if (!g.lobby) { toTitle(); for (let k = 0; k < 60 && !(g.lobby && g.mode === 'play') && !off(); k++) await sleep(100); } if (off()) return; try { if (await g.spec.come(uid, b)) return; } catch (e) { why = e; }
+    }
+    if (off()) return; const p = API().personOf ? await API().personOf(uid).catch(() => null) : null; if (!off()) g.ui.say(why && why.said ? why.message : `${(p && p.name) || uid} isn't in ${spec.name} right now.`, 'bad');
+  } catch (e) { if (!off()) g.ui.say((e && e.message) || 'That did not work. Try again.', 'bad'); } finally { if (g.coming === uid) g.coming = null; }
+}
 // (party: who started with you from the lobby. They may come in, friends or not)
 const friends = { list: new Set(), at: 0 }, friendly = uid => friends.list.has(uid) || !!(G.party && G.party.has(uid)), welcome = () => [...friends.list, ...(G.party || [])];
 // The items' pictures are drawn while the title is up already, a few in a frame, so nobody waits for them. What is on the screen comes first.
@@ -153,13 +167,13 @@ async function waitReady() { const g = G, el = $q('.mg-wait'); g.hurry = true; w
 function place(home) { const g = G, P = g.places; g.lobby = home; g.spec = home ? g.game.lobby : g.game; g.room = home ? g.rooms.lobby : g.rooms.game; g.world = home ? P.lobby : P.game; P.lobby.root.visible = home; if (P.game) P.game.root.visible = !home; for (const l of g.lamps) l.intensity = 0; g.focus = null; g.cam.near = undefined; g.run.enter({ walk: g.world.walk, place: g.world }); }
 function home() { const g = G; place(true); g.party = null; g.hostName = ''; g.mode = 'play'; g.p.root.visible = true; g.spec.start(g); g.ui.play(); g.ui.show(); }
 async function back() { const g = G; g.mode = 'going'; g.veil.to = 1; await sleep(g.still ? 60 : 380); if (G !== g || g.closed) return; end(); g.game.idle(g); home(); await frames(3); if (G === g) { g.veil.to = 0; g.lockFree = false; } }
-// group: who comes along from the lobby. wait: the one who leads is only just opening it
-async function playAs({ fresh = false, room = null, group = null, wait = false } = {}) {
+// group: who comes along from the lobby. wait: the one who leads is only just opening it. open: friends may come in from the start
+async function playAs({ fresh = false, room = null, group = null, wait = false, open = false } = {}) {
   const g = G; if (g.mode === 'going') return; const was = g.mode; g.mode = 'going'; g.sfx.resume(); g.veil.to = 1; g.ui.close(); await sleep(g.still ? 60 : 380); if (G !== g || g.closed) return;
   try {
     if (was === 'play') { g.mode = 'play'; save(true); end(); g.mode = 'going'; } if (g.game) { g.room = g.rooms.game; g.party = group && group.length ? new Set(group) : null; } if (API().friends) { const l = await API().friends().catch(() => []); friends.list = new Set(l.map(f => f.uid)); }
     g.joinedAt = now(); g.early1 = new Map(); if (room) { for (let i = 0; ; i++) try { await g.room.join(room, { name: g.me.name, look: g.look || 0 }); break; } catch (e) { if (!wait || i > 14 || G !== g) throw e; await sleep(900); } g.hostName = (g.room.roster[room] || {}).name || room; for (let i = 0; i < 40 && !g.early1.size; i++) await sleep(100); }
-    if (g.party && !room) await openRoom(false).catch(() => {}); await waitReady(); if (G !== g || g.closed) return; if (g.game) place(false);
+    if ((g.party || open) && !room) await openRoom(false).catch(() => {}); await waitReady(); if (G !== g || g.closed) return; if (g.game) place(false);
     if (fresh) { const f = await ask('fresh').catch(() => null); if (g.save1) { g.save1.blob = null; g.save1.wiped = (f && f.wiped) || Date.now() + (g.skew || 0); } try { localStorage.removeItem(kept()); } catch (e) {} } const data = room || fresh ? null : lastSave();
     g.mode = 'play'; g.p.root.visible = !g.spec.own; g.cam.near = undefined; g.dirty = !room; g.savedAt = performance.now(); g.spec.start(g, data && data.w, room ? 'guest' : 'own'); if (room) for (const [k, d] of g.early1) g.spec.state(g, k, d); g.early1 = null; if (room) chat(`monthly/rooms/${room}/chat`); else if (g.room.on && g.spec.opened) g.spec.opened(g); if (g.game) g.ui.play(); else g.ui.title(false); g.ui.show(); ask('play', room ? { host: room } : {}).catch(() => {});
   } catch (e) { console.error(e); if (G !== g) return; g.room.leave(); if (g.chat) { g.chat.destroy(); g.chat = null; } for (const uid of [...g.others.keys()]) remove(uid); g.veil.to = 0; if (g.game) home(); else { g.mode = 'title'; g.ui.title(true); } throw e; }

@@ -3612,6 +3612,7 @@ const BATCHES = [
     'Typing in HELLDIVE, a call or another window while a 3D game is open: the game no longer takes your letters.',
     'The key ` opens and closes your inventory: in Overcontrol RNG, Slapfall, Unusual Events, the Main Hall, The Long Freeze and Grow a Garden. Drag your items into the order you want. On a phone, hold an item for a moment first.',
     'On phones and tablets, the jump button of every 3D game is in the same place and has the same size as in Roblox.',
+    'Invite friends from inside a 3D game: they get a notification with a Join button that brings them to you. In The Long Freeze they join your squad, and the whole squad gets on the sled with its leader.',
     'The question about notifications waits until you leave the game.',
     'Sapphire and HELLDIVE say that they are an AI and ask for your age once.',
     'Menus, pop-ups and the buttons on messages are solid in every theme. Nothing shows through them.',
@@ -5705,6 +5706,40 @@ function joinFriend(uid) {
   ['profile-modal', 'quick-open-modal'].forEach(id => { if ($(id) && !$(id).classList.contains('hidden')) closeModal(id); });
   const m = monthly.games.find(x => x.name === g); if (m) openMonthly(m.id, uid); else JOIN_GAMES[g]()(uid);
 }
+// ---- invites: a friend asks you into the 3D game they're in (slapIn on your profile, which only the server writes:
+// functions/_lib/frixion-invite.js). A card with a Join button, over a game too, once per device and only while it's fresh.
+const INVITE_GAMES = { ocrng: 'Overcontrol RNG', slapfall: 'Slapfall', unusual: 'Unusual Events', hall: 'The Main Hall' }, INVITE_FRESH = 10 * 60000, INVITE_UP = 25000;
+function gameInviteNow() {
+  const n = myProfile && myProfile.slapIn; if (!n || typeof n !== 'object' || typeof n.from !== 'string' || !n.from) return null;
+  const t = Number(n.t) || Number(n.at) || 0, game = typeof n.game === 'string' ? n.game : 'slapfall', name = Object.hasOwn(INVITE_GAMES, game) ? INVITE_GAMES[game] : String(n.name || '').slice(0, 60);
+  return t > 0 && name && Date.now() - t < INVITE_FRESH && !(myBlocks || []).includes(n.from) ? { from: n.from, t, game, name } : null;
+}
+const takeGameInvite = n => { if (Object.hasOwn(INVITE_GAMES, n.game)) JOIN_GAMES[INVITE_GAMES[n.game]]()(n.from); else openMonthly(n.game, n.from); };
+function gameNotice() {
+  const n = gameInviteNow(); if (!n || SIDE_WINDOW || PHONE_FRAME) return;
+  const key = 'frixion_slap_seen_' + myUid; let seen = 0; try { seen = Number(localStorage.getItem(key)) || 0; } catch (e) {}
+  if (n.t <= seen) return;
+  notifyFrom(n.from, (p, name, icon) => ({ key: 'invite:' + n.t, title: name, body: `Invited you to ${n.name}. Join now.`, icon, open: { type: 'game', from: n.from, t: n.t }, pushed: true }));
+  if (pageHidden()) return;   // (the card waits until you look)
+  try { localStorage.setItem(key, String(n.t)); } catch (e) {}
+  const say = p => { if (myUid) inviteCard(n, p || { username: n.from }); };
+  if (profileCache[n.from]) say(profileCache[n.from]); else getProfile(n.from).then(say, () => say(null));
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) gameNotice(); });
+function inviteCard(n, p) {
+  const stack = $('toast-stack'); if (!stack) return;
+  const who = displayNameOf(p) || n.from, el = document.createElement('div');
+  for (const x of stack.querySelectorAll('.invite-card')) if (x.dataset.from === n.from || stack.querySelectorAll('.invite-card').length > 2) x.remove();
+  el.className = 'toast invite-card'; el.dataset.from = n.from; el.setAttribute('role', 'alert');
+  el.innerHTML = `${avatarHTML(44, p.avatarColor, who[0], null, p.avatarUrl, null, n.from)}<div class="ic-text"><b>${esc(who)}</b><span>Invited you to ${esc(n.name)}</span></div><button type="button" class="ic-join">Join</button><button type="button" class="ic-close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button><i class="ic-time"></i>`;
+  let left = INVITE_UP, over = false; const bar = el.lastChild;
+  const gone = () => { clearInterval(tick); el.classList.add('gone'); setTimeout(() => el.remove(), 200); };
+  const tick = setInterval(() => { if (!el.isConnected) { clearInterval(tick); return; } if (over || pageHidden()) return; left -= 250; bar.style.transform = `scaleX(${Math.max(0, left / INVITE_UP)})`; if (left <= 0) gone(); }, 250);
+  el.onpointerenter = () => { over = true; }; el.onpointerleave = () => { over = false; };
+  el.querySelector('.ic-close').onclick = gone;
+  el.querySelector('.ic-join').onclick = () => { gone(); takeGameInvite(n); };
+  stack.appendChild(el); playPingSound();
+}
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-joinfriend]');
   if (!b) return;
@@ -7653,7 +7688,7 @@ function initAppForUser() {
     showGiftNotice();       // someone gifted you Orbs (v4.68)
     ggTradeNotice();        // a Grow a Garden trade offer, or an answer to yours (v4.69)
     chessNotice();          // a chess challenge, or an answer to yours (v4.85)
-    slapNotice();           // a friend's invite to Slapfall (v4.91)
+    gameNotice();           // a friend's invite into a 3D game
     setTimeout(hallCashBack, 9000);   // cash from a visit to the Main Hall that ended by itself
     venionNotice();         // Venion's messages from another device of yours, or yours arrived there
     shopGiftNotice();       // someone bought you something off your wish list (v4.85)
@@ -9544,6 +9579,12 @@ function maybeNotifyEveryone(sid, c, prev) {
 let pendingChannelOpen = null;
 function openNotifyTarget(o) {
   if (!o || !myUid) return;
+  if (o.type === 'game') {   // (an invite into a 3D game: the newest one, or wherever that friend is now)
+    const n = gameInviteNow(), now = n && n.from === o.from && n.t >= (Number(o.t) || 0) ? n : null;
+    for (const x of document.querySelectorAll('#toast-stack .invite-card')) if (x.dataset.from === o.from) x.remove();
+    if (now) { try { localStorage.setItem('frixion_slap_seen_' + myUid, String(now.t)); } catch (e) {} takeGameInvite(now); } else if (typeof o.from === 'string') joinFriend(o.from);
+    return;
+  }
   if (o.type === 'dm' && (typeof o.other !== 'string' || ![dmIdFor(myUid, o.other), [myUid, o.other].sort().join('-')].includes(o.id))) return;   // (a notification for another account that was signed in here)
   setMobileTab('home');
   if (o.type === 'dm' || o.type === 'gdm') {
@@ -35111,6 +35152,7 @@ async function openMonthly(id, join, early) {   // join: a friend's name, to sta
   if (slapPending || document.getElementById('slapfall')) closeSlapfall();
   if (uePending || document.getElementById('unusual')) closeUnusual();
   if (hallPending || document.getElementById('mainhall')) closeHall();
+  const open = document.getElementById('monthly'); if (join && !early && !mgPending && mgNow && open && open.dataset.game === id && !('early' in open.dataset)) { mgNow.then(m => m.play({ join })).catch(() => {}); return; }   // (the same game is open: straight to them)
   closeMonthly();
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++mgGen; mgPending = true;
@@ -35196,12 +35238,12 @@ let ocrngOpenGen = 0, ocrngPending = false;
 // about the next file when it has read the one before.
 const GAME_FILES = {
   slapfall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/order ocrng/phone ocrng/pops ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world',
-  ocrng: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/freecam ocrng/icons ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/order ocrng/phone ocrng/places ocrng/pops ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
-  unusual: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-big unusual/floors-calm unusual/floors-dark unusual/floors-dread unusual/floors-far unusual/floors-fear unusual/floors-loud unusual/floors-night unusual/floors-odd unusual/hand unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
-  hall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring hall/arch hall/carry hall/goods hall/rooms hall/rules hall/shops hall/ui ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/net unusual/sound unusual/things',
+  ocrng: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/freecam ocrng/icons ocrng/invites ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/order ocrng/phone ocrng/places ocrng/pops ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
+  unusual: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/invites ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-big unusual/floors-calm unusual/floors-dark unusual/floors-dread unusual/floors-far unusual/floors-fear unusual/floors-loud unusual/floors-night unusual/floors-odd unusual/hand unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
+  hall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring hall/arch hall/carry hall/goods hall/rooms hall/rules hall/shops hall/ui ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/invites ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/net unusual/sound unusual/things',
 };
 // (the limited games' shared part; each game's own files come from the server with its name)
-const MONTHLY_FILES = 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring monthly/engine monthly/hand monthly/icons monthly/pack monthly/room monthly/sound monthly/ui monthly/world ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build';
+const MONTHLY_FILES = 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring monthly/engine monthly/hand monthly/icons monthly/pack monthly/room monthly/sound monthly/ui monthly/world ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/invites ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build';
 const gameAsked = {};
 function askForGame(id, flat) {
   if (gameAsked[id]) return; gameAsked[id] = true;
@@ -35469,8 +35511,10 @@ const slapApi = {
   friends: async () => {
     const list = ((myProfile && myProfile.friends) || []).slice();
     await Promise.all(list.map(u => getProfile(u).catch(() => null)));
-    return list.map(u => ({ uid: u, name: displayNameOf(profileCache[u] || { username: u }) || u, online: computeDisplayStatus(u) !== 'offline' }));
+    return list.map(u => { const p = profileCache[u] || { username: u }, online = computeDisplayStatus(u) !== 'offline', a = online && activityOf(u); return { uid: u, name: displayNameOf(p) || u, online, pic: p.avatarUrl || '', color: p.avatarColor || '', doing: (a && a.source === 'game' && a.name) || '' }; });
   },
+  // asks a friend into a 3D game: a card with a Join button on their Frixion, and a notification on their devices
+  invite: (to, game) => orbsCall('game-invite', { to, game }).then(r => { pushOut({ kind: 'invite', id: to, mid: String(r.at) }); return r; }),
   // the emotes you have and the ones on sale, and the ring of 10 that every 3D game uses
   emotes: () => {
     if (!avatarKit || !myProfile) return { all: [], ring: [] };
@@ -35489,25 +35533,6 @@ const slapApi = {
   },
   saveRing: ids => saveAvatarLook({ ...(myProfile.avatar || {}), emotes: ids }),
 };
-// A friend invited you to Slapfall (slapIn on your profile, which the server writes): said once per device, and only
-// while it's fresh. Clicking it opens the game.
-function slapNotice() {
-  const n = myProfile && myProfile.slapIn;
-  if (!n || typeof n !== 'object' || typeof n.from !== 'string' || !(Number(n.at) > 0)) return;
-  const key = 'frixion_slap_seen_' + myUid;
-  let seen = 0; try { seen = Number(localStorage.getItem(key)) || 0; } catch (e) {}
-  if (Number(n.at) <= seen) return;
-  try { localStorage.setItem(key, String(n.at)); } catch (e) {}
-  if (Date.now() - Number(n.at) > 15 * 60000 || (myBlocks || []).includes(n.from)) return;
-  const say = p => {
-    const who = displayNameOf(p || { username: n.from }) || n.from;
-    if (document.getElementById('slapfall') || slapPending) return;   // (already there)
-    goToast(`${who} invited you to Slapfall. ${chessIsTouch() ? 'Tap' : 'Click'} to play.`, () => openSlapfall());
-  };
-  if (profileCache[n.from]) say(profileCache[n.from]);
-  else getProfile(n.from).then(say, () => say(null));
-}
-
 // ---------- Steal a Character (games/sac/) ----------
 function openSac() {
   if (!SAC_ON || !myUid || !myProfile || platformRank(myProfile) < 3) return;   // off, and then the Owner only at first

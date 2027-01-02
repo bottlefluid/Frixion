@@ -132,3 +132,5 @@ body.unusual-open { overflow: hidden; }
 
 html[data-epilepsy] :is(.ue-hp.low, .ue-lift i, .ue-slot i) { animation: none !important; } html[data-epilepsy] .ue-ui .ue-slot { transition: none; }
 @media (prefers-reduced-motion: reduce) { .ue-hp.low, #unusual .ue-lift i, .ue-slot i { animation: none !important; } .ue-ui .ue-slot { transition: none; } .ue-title, .ue-paid { transition: opacity .2s; } }
+.ue-win[data-page="invite"] { width: min(470px, calc(var(--w) - 190px)); } .ue-win[data-page="invite"] .ue-money { display: none; } .ue-ui .inv { --inv-soft: var(--soft); padding-top: 12px; } .ue-ui .ue-ask { display: inline-flex; align-items: center; justify-content: center; height: 38px; padding: 0 14px; border-radius: 8px; background: #3f8a4a; color: #fff; font-size: 16px; font-weight: 800; transition: background .15s; } .ue-ui .ue-ask:hover { background: #4b9c57; } .ue-ui .ue-ask:disabled { background: #474e5c; color: #a9adb6; cursor: default; }
+@media (max-height: 560px) { #unusual:not(.ue-touch) .ue-menu { --n: 4 !important; flex-flow: row wrap; width: 141px; } }

@@ -72,6 +72,7 @@ import { slapfallRoute, slapfallAccountGone } from '../../_lib/frixion-slapfall.
 import { unusualRoute, unusualAccountGone } from '../../_lib/frixion-unusual.js';
 import { jobsRoute, jobsAccountGone, jobsPath } from '../../_lib/frixion-jobs.js';
 import { monthlyRoute, monthlyAccountGone } from '../../_lib/frixion-monthly.js';
+import { inviteRoute } from '../../_lib/frixion-invite.js';
 import { hallRoute, hallAccountGone, hallLoanCheck, hallPath, lateHalf } from '../../_lib/frixion-hall.js';
 import { venionRoute, venionAccountGone } from '../../_lib/frixion-venion.js';
 import { sweepAccount, dmLeftovers, goneMarkPath } from '../../_lib/frixion-gone.js';
@@ -176,6 +177,7 @@ export async function onRequest(context) {
     if (route === 'hall' && request.method === 'POST') return json(await hallRoute(env, await request.json().catch(() => ({})), hallDeps()));
     if (route === 'jobs' && request.method === 'POST') return json(await jobsRoute(env, await request.json().catch(() => ({})), jobsDeps()));
     if (route === 'monthly' && request.method === 'POST') return json(await monthlyRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
+    if (route === 'game-invite' && request.method === 'POST') return json(await inviteRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'unusual' && request.method === 'POST') return json(await unusualRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'ocrng' && request.method === 'POST') return json(await ocrngRoute(env, await request.json().catch(() => ({})), { ...slapfallDeps(), dbCall: (name, args) => callDb(env, name, args) }));
     if (route === 'voice' && request.method === 'POST') return json(await voiceRoute(env, await request.json().catch(() => ({})), voiceDeps()));

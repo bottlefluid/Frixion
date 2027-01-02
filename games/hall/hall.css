@@ -157,3 +157,5 @@ body.hall-open { overflow: hidden; }
 
 html[data-epilepsy] :is(.mh-songs em i, .mh-load svg *, .mh-wait, .mh-ask, .mh-pack, .mh-win, .mh-phone) { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .mh-songs em i, .mh-load svg *, .mh-wait, .mh-ask, .mh-pack, .mh-win, .mh-phone { animation: none !important; } .mh-title { transition: opacity .2s; } .mh-ui .mh-slot.on { transform: none; } }
+.mh-win[data-page=invite] { right: auto; left: 50%; transform: translate(-50%, -50%); width: min(470px, calc(var(--w) - 190px)); } .mh-touch .mh-win[data-page=invite] { right: auto; width: min(470px, calc(var(--w) - 24px)) !important; } .mh-ui .inv { --inv-soft: var(--soft); --inv-round: 9px; } .mh-ui .inv-list .mh-go { flex: none; height: 38px; padding: 0 14px; }
+.mh-touch.mh-free .mh-bar { display: none; }

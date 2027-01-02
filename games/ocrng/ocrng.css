@@ -968,11 +968,11 @@ body.ocrng-open { overflow: hidden; }
 
 /* ---------- 2.9: you can walk while a menu is open ---------- */
 /* on phones these menus leave the joystick and Jump free; the ones full of auras and items still fill the screen */
-#ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"]) { background: none; pointer-events: none; align-items: flex-start; padding: 12px 12px 160px; }
-#ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"]) .oc-panel-box { pointer-events: auto; }
+#ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"], [data-panel="invite"]) { background: none; pointer-events: none; align-items: flex-start; padding: 12px 12px 160px; }
+#ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"], [data-panel="invite"]) .oc-panel-box { pointer-events: auto; }
 @media (max-height: 520px) {
-  #ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"]) { padding: 8px calc(103px + var(--sr)) 8px calc(138px + var(--sl)); align-items: center; }
-  #ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"]) .oc-panel-box { height: 100%; padding: 0; border: 1.5px solid var(--line); }
+  #ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"], [data-panel="invite"]) { padding: 8px calc(103px + var(--sr)) 8px calc(138px + var(--sl)); align-items: center; }
+  #ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"], [data-panel="invite"]) .oc-panel-box { height: 100%; padding: 0; border: 1.5px solid var(--line); }
 }
 
 /* ---------- freecam (P, the button, /freecam): nothing that acts from where the camera is ---------- */
@@ -982,3 +982,4 @@ body.ocrng-open { overflow: hidden; }
 .oc-free-btn[aria-pressed="true"] .ic { filter: none; }
 #ocrng.oc-free :is(.oc-abilities, .oc-lockmark, .oc-crosshair) { visibility: hidden; }
 #ocrng.oc-free .oc-abilities * { visibility: hidden; }
+#ocrng .oc-panel[data-panel="invite"] .oc-panel-box { width: min(480px, 100%); height: auto !important; max-height: min(640px, 100%); border: 1.5px solid var(--line); } .oc-panel .inv { --inv-line: rgba(255, 255, 255, .16); --inv-round: 2px; }

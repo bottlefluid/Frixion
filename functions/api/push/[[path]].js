@@ -126,8 +126,8 @@ async function fsGet(env, path, mask) {
 }
 const fsCommit = (env, writes) => dbFetch(env, `${fsBase(env)}:commit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ writes }) });
 // Adds 1 to the message's pushClaim and says what that came to: only the request that gets 1 sends it.
-async function claim(env, path) {
-  const r = await fsCommit(env, [{ update: { name: fsName(env, path), fields: {} }, updateMask: { fieldPaths: [] }, updateTransforms: [{ fieldPath: 'pushClaim', increment: { integerValue: '1' } }], currentDocument: { exists: true } }]);
+async function claim(env, path, field = 'pushClaim') {
+  const r = await fsCommit(env, [{ update: { name: fsName(env, path), fields: {} }, updateMask: { fieldPaths: [] }, updateTransforms: [{ fieldPath: field, increment: { integerValue: '1' } }], currentDocument: { exists: true } }]);
   if (!r.ok) return null;
   const j = await r.json().catch(() => null), v = j && j.writeResults && j.writeResults[0] && (j.writeResults[0].transformResults || [])[0];
   return v ? Number(v.integerValue ?? v.doubleValue) : null;
@@ -237,7 +237,20 @@ function channelPerms(server, channel, uid) {
 const nameOf = (p, uid) => (p && (p.displayName || p.username)) || uid;
 const iconOf = (p, origin) => (p && /^https:\/\//.test(p.avatarUrl || '') ? p.avatarUrl : `${origin}/default-avatar.png`);
 
+// An invite into a 3D game (functions/_lib/frixion-invite.js wrote it on their profile). id: who was invited, mid: when
+async function sendInvite(env, { id, mid, uid }, origin) {
+  if (!ID.test(id || '') || !ID.test(uid || '') || !/^\d{13}$/.test(mid || '')) fail(400, 'Something is missing.');
+  const them = await fsGet(env, `users/${id}`, ['slapIn']), n = them && them.slapIn;
+  if (!n || n.from !== uid || Number(n.t) !== Number(mid) || Math.abs(Date.now() - Number(mid)) > 2 * 60000) return { ok: true, skipped: 'not theirs' };
+  if ((await claim(env, `users/${id}`, 'slapIn.sent')) !== 1) return { ok: true, skipped: 'taken' };
+  const sender = await fsGet(env, `users/${uid}`, ['username', 'displayName', 'avatarUrl', 'owner', 'coowner', 'op']);
+  if (!(await notDisturbing(env, [id], uid, rankOf(sender || {}))).length) return { ok: true, sent: 0, quiet: true };
+  const note = { title: nameOf(sender, uid), body: `Invited you to ${n.name}. Join now.`, icon: iconOf(sender, origin), tag: `invite:${uid}`, open: { type: 'game', from: uid, t: Number(mid) } };
+  return toDevices(env, await subsOf(env, [id]), note, '', 1);
+}
+
 async function send(env, { kind, id, sid, cid, tid, mid, uid, part, after }, origin) {
+  if (kind === 'invite') return sendInvite(env, { id, mid: String(mid || ''), uid }, origin);
   if (!ID.test(mid || '') || !ID.test(uid || '')) fail(400, 'Something is missing.');
   // (part: how many calls this message had before, after: the last device they reached)
   part = Number.isInteger(part) && part > 0 && ID.test(after || '') ? part : 0;
@@ -302,14 +315,17 @@ async function send(env, { kind, id, sid, cid, tid, mid, uid, part, after }, ori
   to = await notDisturbing(env, to, uid, rankOf(sender || {}), m.pingAnyway === true && pingAnywayOk(env, uid, rankOf(sender || {}), path), noView);
   if (!to.length) return { ok: true, sent: 0, quiet: true };
 
-  // a person's newest devices only, at real push services; the rest are forgotten below
-  const all = await subsOf(env, to), each = new Map(), keep = new Set();
+  return toDevices(env, await subsOf(env, to), note, mute, to.length, part, after);
+}
+// Sends it to a person's newest devices only, at real push services; the rest are forgotten below
+async function toDevices(env, all, note, mute, people, part = 0, after = '') {
+  const each = new Map(), keep = new Set();
   for (const s of all.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))) {
     const n = each.get(s.uid) || 0;
     if (n < DEVICES_EACH && pushAddress(env, s.endpoint)) { each.set(s.uid, n + 1); keep.add(s); }
   }
   // One call may only make 50 requests and about a dozen are used by now, so the devices go in parts, in the order of their ids
-  const most = 36 - Math.ceil(to.length / 30);
+  const most = 36 - Math.ceil(people / 30);
   const list = all.filter(s => keep.has(s) && s.p256dh && s.auth && !listOf(s.muted).includes(mute) && (!part || s.id > after)).sort((a, b) => (a.id < b.id ? -1 : 1));
   const subs = list.slice(0, most), more = list.length > most;
   const payload = JSON.stringify(note);

@@ -282,7 +282,7 @@ const owner = { give: GIVE, lasting: [{ id: 'embers', name: 'Embers' }], fx: FX,
 
 // ---------------- the game, for the engine ----------------
 const spec = {
-  id: 'freeze', name: 'The Long Freeze', short: 'Survive 99 nights at a campfire in a frozen valley.', friends: 5, css: './freeze.css?v=7', shade: 62, lamps: 4, near1: 8, far1: 34,
+  id: 'freeze', name: 'The Long Freeze', short: 'Survive 99 nights at a campfire in a frozen valley.', friends: 5, css: './freeze.css?v=8', shade: 62, lamps: 4, near1: 8, far1: 34,
   look: { back: '#141c26', plate: 'rgba(38, 24, 14, 0.86)', solid: '#4a301d', panel: '#2f1d11', over: '#6a482c', text: '#fff3dc', soft: '#dcc5a2', main: '#f0a13a', onmain: '#2a1606', hot: '#c8402c', good: '#5cab3c', edge: '#bfe3f2', round: '9px', display: '"Lilita One", "Barlow Condensed", sans-serif' },
   sounds: { fx, loops }, models: { ...goods, ...T.TOOL, ...Object.fromEntries([0, 1, 2, 3].flatMap(l => [0, 1, 2, 3].map(f => [`sack${l}_${f}`, k => T.sack(k, l, f)]))) }, hold, uses, pics, picFirst: ['axe1', 'axe2', 'shoes', 'stew', 'bow', 'bandage', 'coal', 'coat1', 'b_bed', 'bag0'], picTurn: Object.fromEntries([...Object.keys(T.TOOL).map(id => [id, [0.5, 0.25]])]), bars: [{ id: 'warm', name: 'Warmth', icon: ICON.snow, color: '#7fc4e6' }, { id: 'hp', name: 'Health', icon: ICON.heart, color: '#d9473c' }, { id: 'food', name: 'Hunger', icon: ICON.food, color: '#d98a35' }], pages, debug: () => ({ map, view, w, me, SPOTS, PLACE, V, sim, loose }), keys: { b: 'bag', m: 'map', j: 'journal' }, held: [], owner,
   board: { text: 'Nights survived in January, all games together.', show: v => `${(+v || 0).toLocaleString('en-US')} ${+v === 1 ? 'night' : 'nights'}` },

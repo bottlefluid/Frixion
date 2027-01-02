@@ -1022,7 +1022,7 @@ function menus() {
   const g = G, api = API(), set = async (a, b) => ask(a, b);
   const act = {
     wear, effect: async id => { const a = await set('effect', { id }); g.net.update({ fx: id || null }); return a; }, buy: id => set('buy', { id }), crate: () => set('crate'), daily: () => set('daily'), convert: n => set('convert', { n }),
-    friends: () => api.friends(), invite: to => set('invite', { to }), emotes: () => api.emotes(), buyEmote: id => api.buyEmote(id), saveRing: ids => api.saveRing(ids), emoteRing: toggleRing, setting,
+    friends: () => api.friends(), invite: to => api.invite(to, 'slapfall'), emotes: () => api.emotes(), buyEmote: id => api.buyEmote(id), saveRing: ids => api.saveRing(ids), emoteRing: toggleRing, setting,
     lobby: () => { if (g.tour) leaveTour(); else go('lobby'); }, follow, egg: id => { if (API().egg) API().egg(id); }, leave: () => close(), joinTour, chat: () => { if (g.chat) g.chat.focus(); }, freecam: () => freecam(),
     owner: { find: async who => (await set('owner', { who, what: 'find' })).who, do: async (who, what, v) => { const them = (await set('owner', { who, what, ...(what === 'giveGlove' || what === 'takeGlove' ? { glove: v } : { n: v }) })).who; if (G === g && g.net && them && them.name !== g.me.name && g.net.roster[them.name]) g.net.ok(them.name); return them; }, summon, unsummon },   // (their game looks again: lookAgain)
   };

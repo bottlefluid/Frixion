@@ -42,6 +42,8 @@ export function createRoom(rtdb, firebase, uid, game, on) {
     },
     // the rooms one can see: { host, name, n, all, t }
     list: async () => { const v = (await root.child('open').once('value')).val() || {}; return Object.entries(v).filter(([k, q]) => q && q.g === game && k !== uid && now() - q.t < 16 * 3600000).map(([k, q]) => ({ host: k, name: q.name, n: q.n || 1, all: !!q.all, t: q.t })); },
+    // whose room somebody is in: their own, or one they are a guest in (only rooms you may look into)
+    async find(id) { const l = await R.list(); if (l.some(r => r.host === id)) return id; const in1 = await Promise.all(l.slice(0, 40).map(r => root.child(`rooms/${r.host}/roster/${id}`).once('value').then(s => (s.exists() ? r.host : null), () => null))); return in1.find(Boolean) || null; },
     all(v) { if (pub) { pub.all = v; quiet(root.child('open/' + uid).update({ all: v })); } }, get isAll() { return !!(pub && pub.all); },
     update(part) { if (!host) return; Object.assign(info, part); quiet(at.child('roster/' + uid).update(part)); },
     pos(text) { if (!host || alone()) return; const n = Date.now(); if (n - last < 120 || (text === lastKey && n - last < 5000)) return; last = n; lastKey = text; quiet(at.child('pos/' + uid).set(`${Math.round(now())},${text}`)); },

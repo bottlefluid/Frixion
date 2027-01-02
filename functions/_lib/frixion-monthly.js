@@ -45,6 +45,8 @@ const DECEMBER = at(12), END = at(13), GRACE = 3600000, MOST = 60000, TOP = 100,
 const endOf = (g, now) => (now >= DECEMBER ? END : g.close), openAt = (g, now) => !!g.rules && ((now >= g.open && now < g.close) || (now >= DECEMBER && now < END));
 const count = v => (Number.isFinite(v) && v > 0 ? v : 0), str = (v, n) => String(v == null ? '' : v).slice(0, n), pre = d => (d ? { updateTime: d.updateTime } : { exists: false }), wait = t => new Promise(done => setTimeout(done, Math.random() * 50 * t));
 const statPath = (g, name, early) => `referralCodes/mg${early ? 'e' : ''}_${g.id}_${name}`, savePath = (g, name, early) => `referralCodes/mg${early ? 'e' : ''}s_${g.id}_${name}`, boardPath = g => `referralCodes/mg_board_${g.id}`, newsPath = g => `referralCodes/mg_news_${g.id}`;
+// the name of a game that is open now and can be played together (for an invite)
+export const gameTogether = (env, id) => { const g = GAMES.find(x => x.id === id && x.friends); return g && openAt(g, seasonNow(env)) ? g.name : ''; };
 const pub = g => ({ id: g.id, name: g.name, text: g.text || '', file: `./games/monthly/${g.id}/${g.id}.js?v=1`, art: `games/monthly/${g.id}/banner.webp?v=${g.pic || 1}`, banner: `./games/monthly/${g.id}/banner.js?v=${g.pic || 1}`, friends: g.friends || 0, ...(g.flat ? { flat: true } : {}), files: (g.files || []).map(f => `games/monthly/${g.id}/${f}`) });
 
 // What stays belongs to one sign-in: whoever takes a deleted account's name starts from nothing.

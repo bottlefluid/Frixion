@@ -40,7 +40,7 @@ const stored = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d
 
 // ---------------- opening and closing ----------------
 export async function open({ join: friend } = {}) {
-  if (G) return; const api = API(), me = api.me();
+  if (G) { if (friend && G.playing) follow(friend); return; } const api = API(), me = api.me();
   if (!document.getElementById('mh-css')) { const l = document.createElement('link'); l.id = 'mh-css'; l.rel = 'stylesheet'; l.href = new URL('./hall.css', import.meta.url).href; document.head.appendChild(l); }
   const g = G = {
     me: { uid: me.uid, name: me.name }, root: shell(), listeners: [], others: new Map(), looks: new Map(), keys: {}, joy: { x: 0, y: 0 }, press: false, settings: readSettings(api), still: calm(), sfx: QUIET, closed: false, bubbles: new Map(),
@@ -71,7 +71,7 @@ export async function open({ join: friend } = {}) {
     g.net.join({ name: g.me.name, m: 'hall', look: g.look }); g.playing = true; if (OPEN && api.playing) api.playing('The Main Hall');
     g.beat = setInterval(visit, 20000); on(window, 'pagehide', () => { if (G === g && !g.taken) goodbye(true); });
     await sleep(400); if (gone()) return; $q('.mh-load').classList.add('gone'); g.pops.enter(); g.veil.to = 0; setTimeout(() => { if (!gone()) $q('.mh-load').remove(); }, 600);
-    if (friend) { for (let i = 0; i < 40 && !gone() && !(g.others.get(friend) || {}).track; i++) await sleep(100); await sleep(600); const f = !gone() && g.others.get(friend), q = f && f.track.last; if (q) { g.run.put(q.x + 2.5, q.y + 0.1, q.z + 2.5, Math.PI); } }
+    if (friend) follow(friend);
   } catch (e) {
     if (gone() || gaveUp(g.gl)) return; console.error(e); api.toast(e && e.said ? e.message : `The Main Hall could not load. Try again in a moment.${why(e)}`, 'error'); close();
   }
@@ -151,7 +151,7 @@ function hold(key) {
 
 // ---------------- what the windows can do ----------------
 const UI = {
-  close: () => close(), things, thing, hold, freecam: () => freecam(), ring: () => toggleRing(), opened: () => { closeRing(); drop(); }, closed: () => { G.lookBack = null; grab(); }, interact: () => interact(), ask, people: () => near(30), nameOf: uid => (G.others.get(uid) ? G.others.get(uid).data.name || uid : uid),
+  api: API, close: () => close(), things, thing, hold, freecam: () => freecam(), ring: () => toggleRing(), opened: () => { closeRing(); drop(); }, closed: () => { G.lookBack = null; grab(); }, interact: () => interact(), ask, people: () => near(30), nameOf: uid => (G.others.get(uid) ? G.others.get(uid).data.name || uid : uid),
   slot(i) { const g = G, k = g.bar[i]; if (!g.playing || g.free.on) return; if (!k || !thing(k)) { hold(null); return; } hold(g.held === k ? null : k); },
   put(key, i) { const g = G, b = g.bar, was = b.indexOf(key), there = b[i] || null; if (was >= 0) b[was] = there; b[i] = key; for (let k = 0; k < 10; k++) b[k] ||= null; store('hall.bar.' + g.me.uid, b); g.ui.show(); }, clear(i) { G.bar[i] = null; store('hall.bar.' + G.me.uid, G.bar); G.ui.show(); },
   use: key => use(key),
@@ -198,6 +198,11 @@ const HOOKS = {
   jump() { G.sfx.play('jump', { volume: 0.6 }); endEmote(); }, wall() {}, step() { G.sfx.play('step', { at: G.run.pos, volume: 0.35, pitch: 1.15 + Math.random() * 0.25 }); },
   land(speed) { const g = G; g.p.squash = Math.min(0.3, speed / 190); g.sfx.play('land', { at: g.run.pos, volume: clamp(speed / 60, 0.25, 1) }); },
 };
+// beside a friend (the Join button next to them, or their invite)
+async function follow(uid) {
+  const g = G; for (let i = 0; i < 40 && G === g && !(g.others.get(uid) || {}).track; i++) await sleep(100); if (G !== g) return; if (!g.others.has(uid)) { g.ui.say("They aren't in the Main Hall right now.", 'bad'); return; }
+  for (let i = 0; i < 20 && G === g && !(g.others.get(uid) && g.others.get(uid).track.last); i++) await sleep(100); await sleep(300); const f = G === g && g.others.get(uid), q = f && f.track.last; if (!q) return; if (g.ui.isOpen) g.ui.close(); const x = q.x + 2.5, z = q.z + 2.5; g.run.put(x, q.y + 0.1, z, Math.atan2(q.x - x, q.z - z)); g.cam.yaw = g.run.yaw + Math.PI + 0.6;   // (a little from the side, so you see them both)
+}
 const goTo = (x, z, yaw, y = 0.05) => { const g = G; g.run.put(x, y, z, yaw); g.cam.yaw = yaw + Math.PI; };
 function myLook() { const P = (API().me() || {}).profile || {}, own = new Set(Array.isArray(P.ownedAvatar) ? P.ownedAvatar : []), l = cleanLook(P.avatar); l.wear = l.wear.filter(id => own.has(id)); l.emotes = l.emotes.filter(id => own.has(id) || isFreeEmote(id)); for (const m in l.moves) if (!own.has(l.moves[m])) delete l.moves[m]; return l; }
 function dressMe() { const g = G, look = g.myLook = myLook(), h = lookHash(look), on = g.trying ? API().hall.lookWith(look, g.trying) : look; if (h !== g.look) { g.look = h; if (g.playing) g.net.update({ look: h }); } g.wearing = lookHash(on); dress(g.p, on, API().avatarItems, () => G === g).then(items => { if (G === g) g.items = items; }).catch(() => {}); }

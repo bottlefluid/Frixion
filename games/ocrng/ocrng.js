@@ -31,6 +31,7 @@ import { sorted, keep, own, forget, sortable } from './order.js';
 import { wholeScreen } from './phone.js';
 import { createMusic } from './music.js';
 import { castFx, hitTest } from './moves.js';
+import { createInvites } from './invites.js';
 import { createEquinoxCinematic, EQUINOX_MERGE, EQUINOX_LENGTH } from './cinematics.js';
 import { glowTex } from './avatar.js';
 import { LEVELS, LEVEL_NAMES, why, LOWEST, isLow, lit, startLevel, levelPicked, begin, begun, each, tidy, makeGl, shadows, lowRatio, warm, onLost, gaveUp, leave } from './card.js';
@@ -140,7 +141,7 @@ function ensureCss() {
     f.id = 'ocrng-font'; f.rel = 'stylesheet'; f.href = 'https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap';
     document.head.appendChild(f);
   }
-  const href = new URL('./ocrng.css?v=' + VERSION + '.7', import.meta.url).href;   // (.2: vh and vw follow the UI size. .3: the emote menu. .4: phones, to the edge of the screen. .5: short numbers, the chat has its own file)
+  const href = new URL('./ocrng.css?v=' + VERSION + '.8', import.meta.url).href;   // (.2: vh and vw follow the UI size. .3: the emote menu. .4: phones, to the edge of the screen. .5: short numbers, the chat has its own file)
   const old = document.getElementById('ocrng-css');
   if (old && old.href === href) return;
   if (old) old.remove();
@@ -187,6 +188,7 @@ function buildShell() {
         <button type="button" data-open="achievements">${IC.trophy}<span>Achievements</span><i class="oc-dot hidden"></i></button>
         <button type="button" data-open="pass">${IC.pass}<span>Season Pass</span><i class="oc-dot hidden"></i></button>
         <button type="button" data-open="stats">${IC.stats}<span>Stats</span></button>
+        <button type="button" data-open="invite">${IC.invite}<span>Invite friends</span></button>
         <button type="button" data-open="settings">${IC.settings}<span>Settings</span></button>
       </div>
     </div>
@@ -3566,7 +3568,7 @@ const POPS = [
 // ---------------- panels ----------------
 const TITLES = { storage: 'Aura Storage', collection: 'Collection', inventory: 'Inventory', quests: 'Quests', stats: 'Stats', settings: 'Settings', admin: 'Admin',
   mari: 'Mari', jester: 'The Jester', finn: 'Old Finn', marlin: 'Marlin\'s Fish Market', nova: 'Nova\'s Daily Shop', stella: 'Stella', ghost: 'The Ghost', devpc: 'Terminal',
-  cmdgate: 'The Commander\'s Gate', jake: 'Jake\'s Workshop', jack: 'Jack the Pumpkin', hex: 'Hex' + "'" + 's Halloween Auras', achievements: 'Achievements', pass: 'Season Pass', jukebox: 'Jukebox' };
+  cmdgate: 'The Commander\'s Gate', jake: 'Jake\'s Workshop', jack: 'Jack the Pumpkin', hex: 'Hex' + "'" + 's Halloween Auras', achievements: 'Achievements', pass: 'Season Pass', invite: 'Invite friends', jukebox: 'Jukebox' };
 function openPanel(id) {
   if (G.fishing) stopFishing();
   closeEmotes(false);
@@ -3579,8 +3581,12 @@ function openPanel(id) {
   body.scrollTop = 0;
   ({ storage: renderStorage, collection: renderCollection, inventory: renderInventory, quests: renderQuests, stats: renderStats, settings: renderSettings, admin: renderAdmin,
     mari: () => renderShop('mari'), jester: () => renderShop('jester'), finn: () => renderShop('finn'), marlin: renderMarlin, nova: renderDaily, stella: renderStella, ghost: renderGhost, devpc: renderTerminal,
-    cmdgate: renderCmdGate, jake: renderJake, jack: renderJack, hex: renderHex, achievements: renderAchievements, pass: renderPass, jukebox: renderJukebox })[id](body);
+    cmdgate: renderCmdGate, jake: renderJake, jack: renderJack, hex: renderHex, achievements: renderAchievements, pass: renderPass, invite: renderInvite, jukebox: renderJukebox })[id](body);
   if (id === 'achievements' || id === 'pass') dotFor(id, false);
+}
+function renderInvite(body) {
+  const g = G; g.inv ||= createInvites({ api: API(), game: 'ocrng', btn: 'oc-btn', skip: uid => G === g && g.others.has(uid), say: (t, k) => toast(t, k === 'bad' ? 'warn' : k), sfx: () => { if (G === g) sound('click'); } });
+  g.inv.hold(); body.innerHTML = '<div data-invites></div>'; g.inv.into(body.firstChild);
 }
 function closePanel() {
   if (!G) return;

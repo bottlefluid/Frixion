@@ -44,7 +44,7 @@ const QUIET = { play() {}, listen() {}, set() {}, resume() {}, dispose() {} };
 
 // ---------------- opening and closing ----------------
 export async function open({ join: friend } = {}) {
-  if (G) return; const api = API(), me = api.me();
+  if (G) { if (friend && G.playing) follow(friend); return; } const api = API(), me = api.me();
   if (!document.getElementById('ue-css')) { const l = document.createElement('link'); l.id = 'ue-css'; l.rel = 'stylesheet'; l.href = new URL('./unusual.css', import.meta.url).href; document.head.appendChild(l); }
   const g = G = {
     me: { uid: me.uid, name: me.name }, root: shell(), listeners: [], others: new Map(), looks: new Map(), keys: {}, joy: { x: 0, y: 0 }, press: false, settings: readSettings(api), still: calm(), sfx: QUIET, closed: false, bubbles: new Map(),
@@ -73,7 +73,7 @@ export async function open({ join: friend } = {}) {
     enter('lobby'); const bad = await warm(g.gl, g.scene, g.camera, { over: gone }); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; } keep(); begun(); g.at = performance.now(); g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return;
     g.net.join({ name: g.me.name, m: 'lobby', look: g.look }); g.playing = true; if (OPEN && api.playing) api.playing('Unusual Events');   // (friends don't see a game that isn't open yet)
     await sleep(500); if (gone()) return; $q('.ue-load').classList.add('gone'); g.pops.enter(); g.veil.to = 0; setTimeout(() => { if (!gone()) $q('.ue-load').remove(); }, 600);
-    if (friend) { for (let i = 0; i < 40 && !gone() && !g.others.has(friend); i++) await sleep(100); const f = !gone() && g.others.get(friend); if (f && f.data.m === 'lift') go('lift'); }
+    if (friend) follow(friend);
   } catch (e) {
     if (gone() || gaveUp(g.gl)) return; console.error(e); api.toast(e && e.said ? e.message : `Unusual Events could not load. Try again in a moment.${why(e)}`, 'error'); close();
   }
@@ -146,7 +146,7 @@ const DONE = {   // what the Owner did to you
 };
 const owns = id => { const s = G.save; return !!s && (s.items.includes(id) || s.temp.includes(id)); }, most = () => HP + (owns('sweater') ? 25 : 0);
 const UI = {
-  freecam: () => freecam(), item: ITEM, pic: id => G.pics && G.pics[id], owns, most, close: () => close(), stock: () => (G.floor && FLOORS[G.floor.id].shop ? stockOf(G.floor.n) : []),
+  api: API, freecam: () => freecam(), item: ITEM, pic: id => G.pics && G.pics[id], owns, most, close: () => close(), stock: () => (G.floor && FLOORS[G.floor.id].shop ? stockOf(G.floor.n) : []),
   async buy(id) { const g = G, it = ITEM[id]; try { await ask('buy', it.kind === 'ride' ? { id, n: g.floor && g.floor.n } : { id }); } catch (e) { if (G === g) { g.sfx.play('no'); g.ui.say(e.message || 'That did not work. Try again.', 'bad'); } return; } if (G !== g) return; g.sfx.play('buy'); if (id === 'helmet') g.armor = 60; if (id === 'sweater') g.hp = Math.min(most(), g.hp + 25); wearItems(); g.ui.show(); },
   // the Owner's panel
   async owner(what, more) { const g = G, a = await ask('owner', { what, ...more }); if (G === g && what !== 'find') g.net.update({ tell: (g.tells = (g.tells || 0) + 1) }); return a; },
@@ -227,6 +227,12 @@ function enter(area) {
 }
 // The server has to know that you're in, or it pays nothing. Without an answer it's asked again.
 function board(n = 0) { const g = G, trip = g.trip; ask('board').catch(e => { if (G !== g || g.trip !== trip) return; if (!n) g.ui.say(e.message || 'The server can\'t be reached.', 'bad'); if (n < 20 && (e.offline || e.status >= 429)) setTimeout(() => { if (G === g && g.trip === trip) board(n + 1); }, Math.min(30000, 3000 * (n + 1))); }); }
+// To a friend (the Join button next to them, or their invite): into the elevator if they ride it. Out of it nobody is taken, because
+// what was found on the way would be gone
+async function follow(uid) {
+  const g = G; for (let i = 0; i < 50 && G === g && !g.others.has(uid); i++) await sleep(100); if (G !== g) return; const f = g.others.get(uid); if (!f) { g.ui.say("They aren't in Unusual Events right now.", 'bad'); return; }
+  if (f.data.m === 'lift') { if (g.area !== 'lift' && !g.dead) go('lift'); } else if (g.area === 'lift') g.ui.say(`${f.data.name || uid} is in the lobby.`);
+}
 async function go(area) {
   const g = G; if (g.going) return; g.going = true; g.veil.to = 1; endEmote(); if (g.ui.isOpen) g.ui.close(); await sleep(230); if (G !== g) return; enter(area); if (area === 'lift') board(); g.net.update({ m: area }); await frames(3); for (let i = 0; i < 300 && G === g && area === 'lift' && !(g.floor && g.floor.ready); i++) await frames(1); if (G !== g) return; g.going = false; g.veil.to = 0;
 }
