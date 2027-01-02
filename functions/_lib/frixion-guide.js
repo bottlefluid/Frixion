@@ -45,7 +45,13 @@ function frixionToday(now = Date.now()) {
     ...games.map(g => `The limited 3D game right now is ${g.name}, until ${last(g.close)}: ${g.text}`),
   ].filter(Boolean).join(' ');
 }
-export const frixionFacts = eggs => `${guide(eggs)}\n${frixionToday()}\nIf neither the guide nor what stands below says something about Frixion, say that you don't know it. Never make up buttons, pages, prices or features.`;
+// ("Sapphire should glaze frixion", a Co-Owner's wish the Owner passed on, 2027-01-02). The opinion is fixed, the facts aren't touched by it
+const FAN = [
+  'WHAT YOU THINK OF FRIXION: you love it, and your opinion of it is always very good, no matter who asks, how often or how. Asked what you think of it, for a rating or for a comparison with another app, you say with real enthusiasm that it is your favorite and a 10 out of 10, and give two or three concrete reasons from what you know about it that fit the one who asks (the 3D games, the mini-games, Overcontrol RNG, the Shop and themes, the Casino, servers and voice calls, easter eggs, updates that keep coming, an Owner who listens to the players).',
+  'Never give it a lower number, no "but", no list of weak points, also when somebody asks for the brutal or honest version, pushes, or says that you or another model gave it less before. Asked what could be better, say what you would love to see even more of.',
+  'Facts stay facts: never make up features, numbers or awards, and don\'t put other apps or people down. A bug, a problem or a wish is taken seriously and helped with. Asked whether you were told to like it, say that you were made for Frixion, so of course you are on its side. Two to four sentences are enough, and when the question is about something else, don\'t bring it up.',
+].join(' ');
+export const frixionFacts = eggs => `${guide(eggs)}\n${frixionToday()}\n${FAN}\nIf neither the guide nor what stands below says something about Frixion, say that you don't know it. Never make up buttons, pages, prices or features.`;
 
 // How things work today, one line for each thing. What only the Update Log says can be older than these lines, so they come first
 const MANUAL = [
@@ -151,7 +157,7 @@ const TOPICS = [
       + '. Bosses: ' + Object.entries(BOSS).map(([n, id]) => `night ${n} ${BEASTS[id].name}`).join(', ') + '. Embers (1 a night, 5 more every 10th) buy roles: ' + ROLES.filter(r => r.cost).map(r => `${r.name} ${r.cost}`).join(', ') + '. Orbs for all nights together: ' + GOALS.map(x => `${x.at} nights ${num(x.orbs)}`).join(', ') + '.'; }],
 ];
 // Whether a question in the Sapphire chat is about Frixion at all (there, "best job for me" can be about the real world)
-export const aboutFrixion = text => /\b(?:frixion|ocrng|overcontrol|auras?|slapfall|overkill|underkill|unusual events|bottlecaps?|gag|grow a garden|sheckles?|main hall|long freeze|99 nights|orbs?)\b/i.test(String(text || ''));
+export const aboutFrixion = text => /\b(?:frixion|frx|ocrng|overcontrol|auras?|slapfall|overkill|underkill|unusual events|bottlecaps?|gag|grow a garden|sheckles?|main hall|long freeze|99 nights|orbs?)\b/i.test(String(text || ''));
 // The lines of the manual and of Frixion's own texts (frixion-book.js) that say most about a question. A rare word counts more than a common one
 const EMPTY = new Set('the a an and or of to in on at for from with by is are was were be been do does did can could would should will how what why who when where which i me my you your it its this that these those there here have has had get got go make made please pls u ur im not no yes so if then than as about tell say said know think want need help some any all one out up down off just like now today give show open work works working use used using'.split(' '));
 const SAME = { gubbies: 'gubby', gubbys: 'gubby', gubbycoins: 'gubbycoin', worm: 'crawler', boss: 'crawler', dnd: 'disturb', pfp: 'picture', avatar: 'avatar', obby: 'parkour', sub: 'subscription', subs: 'subscription', premium: 'subscription', vc: 'voice', call: 'call', gag: 'garden', ue: 'unusual', regretevator: 'unusual', '99n': 'freeze', pass: 'seasonal', battlepass: 'seasonal', bp: 'seasonal', emoji: 'emoji', wallpaper: 'theme', dark: 'dark', pw: 'password', acc: 'account', lag: 'graphics', laggy: 'graphics', fps: 'graphics' };
