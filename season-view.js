@@ -189,7 +189,7 @@ const kindOf = cat => SHOP_KIND_LABELS[cat] || 'Item';
 function rewardName(r) {
   if (!r) return '';
   if (r.t === 'orbs') return `${fmtOrbs(r.n)} Orbs`;
-  if (r.t === 'gubby') return `${r.n} GubbyCoin`;
+  if (r.t === 'gubby') return gubbySay(gubbyUnitsFrom(r.n));
   if (r.t === 'pick') return '1 of 3 limited items';
   const it = itemOf(r);
   return it ? it.name : 'Limited item';
@@ -292,7 +292,7 @@ function cellHTML(s, row, lv, look) {
   if (!r) return '<div class="sp-cell is-none"><span>Start</span></div>';
   const st = stateOf(s, row, lv), item = r.t === 'item' || !!took, one = took || r, sel = P.sel && P.sel.row === row && P.sel.lv === lv;
   if (three && !took) return pickCell(s, r, lv, st, sel, look);
-  const label = item ? esc(rewardName(one)) : r.t === 'orbs' ? fmtOrbs(r.n) : 'GubbyCoin';
+  const label = item ? esc(rewardName(one)) : r.t === 'orbs' ? fmtOrbs(r.n) : esc(gubbyExact ? 'GubbyCoin' : gubbyText(gubbyUnitsFrom(r.n)));
   return `<button type="button" class="sp-cell is-${st}${item ? ' is-item' : ''}${ms ? ' is-ms' : ''}${sel ? ' is-sel' : ''}${three ? ' is-took' : ''}" data-sv="cell" data-row="${row}" data-lv="${lv}" aria-label="Level ${lv}, ${row === 'p' ? 'Seasonal Pass+' : 'free'}: ${esc(rewardName(one))}${st === 'claimed' ? ', claimed' : st === 'ready' ? ', ready to claim' : ''}">`
     + `${ms ? look.ms : ''}<span class="sp-cell-in"><span class="sp-cell-art">${item ? tileArt(one) : rewardArt(r, ms ? 50 : 40)}</span><span class="sp-cell-txt">${label}</span>${item ? `<span class="sp-cell-kind">${esc(kindOf(one.cat))}</span>` : ''}</span>`
     + `${st === 'claimed' ? `<span class="sp-mark is-check">${CHECK}</span>` : st === 'plus' ? `<span class="sp-mark">${LOCK}</span>` : st === 'ready' ? '<span class="sp-go" data-sv="claim-here">Claim</span>' : ''}</button>`;

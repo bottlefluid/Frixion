@@ -113,7 +113,6 @@ const BANK_BRANDS = {
 
 const GUBBY_SCALE = 10000000000000000n;
 const GUBBY_PER_SEC_UNITS = 306113n;
-const GUBBY_PRICE_USD = 653353.053;
 const GUBBY_CAP_UNITS = 9000000n * GUBBY_SCALE;
 const toUnits = v => {
   if (typeof v === 'bigint') return v >= 0n ? v : 0n;
@@ -126,15 +125,6 @@ function fmtGubby(v) {
   const frac = u % GUBBY_SCALE;
   if (frac === 0n) return whole;
   return `${whole}.${frac.toString().padStart(16, '0').replace(/0+$/, '')}`;
-}
-function fmtGubbyUsd(v) {
-  const usd = (Number(toUnits(v)) / 1e16) * GUBBY_PRICE_USD;
-  if (!(usd > 0)) return '$0.00';
-  if (usd < 0.01) {
-    const cents = usd * 100;
-    return `$${usd.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')} (${cents < 0.01 ? cents.toFixed(4) : cents.toFixed(3)} cents)`;
-  }
-  return '$' + usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 }
 function hexRgba(hex, alpha) {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex || ''));
@@ -448,7 +438,7 @@ function cardVisualHTML(c, opts = {}) {
   const bin4 = cleanDigits(c.number || '').slice(0, 4) || b.prefix;
   const cvvStr = (opts.showCvvWhenFlipped && flip) || rev ? (c.cvv || '•••') : '•••';
   const gUnits = toUnits(c.gubbyUnits);
-  const gLine = gUnits > 0n ? `<div class="bc-live-gubby">${e(fmtGubby(gUnits))} Gubbys</div>` : '';
+  const gLine = gUnits > 0n ? `<div class="bc-live-gubby">${e(gubbySay(gUnits))}</div>` : '';
   const fStyle = brandFaceStyle(b);
   const frost = isCardFrozen(c)
     ? `<div class="bc-frost" aria-hidden="true"><span>FROZEN</span></div>`
@@ -648,7 +638,7 @@ function cardPanelHTML(c) {
   return `<div class="bank-card-item${c.isMain ? ' is-main-item' : ''}${frozen ? (trip ? ' is-frozen-item' : ' is-iced-item') : ''}" data-card-item="${e(c.id)}">
     ${cardVisualHTML(c, { revealed: rev, flipped: flip, showCvvWhenFlipped: true })}
     <div class="bci-meta">
-      <div class="bci-sub">${sub}${sub && gUnits > 0n ? ' · ' : ''}${gUnits > 0n ? `<span>${e(fmtGubby(gUnits))} Gubbys</span>` : ''}</div>
+      <div class="bci-sub">${sub}${sub && gUnits > 0n ? ' · ' : ''}${gUnits > 0n ? `<span>${e(gubbySay(gUnits))}</span>` : ''}</div>
       <div class="bci-badges">
         ${frozen ? `<span class="bci-badge ${trip ? 'is-frozen' : 'is-iced'}" title="${e(frozenText(c))}">Frozen</span>` : ''}
         ${dynCvv ? '<span class="bci-badge is-sec">Dynamic CVV</span>' : ''}
@@ -993,6 +983,8 @@ function applyGubbyPayload(r) {
   if (r.availableUnits != null) state.gubby.availableUnits = String(r.availableUnits);
   if (Array.isArray(r.history)) state.gubby.history = r.history;
   if (Array.isArray(r.cards)) state.cards = r.cards;
+  // (paid in the Shop: it came off the Main Card)
+  else if (r.mainCardLast4 && r.balanceUnits != null) { const mc = state.cards.find(c => c.isMain); if (mc) mc.gubbyUnits = String(r.balanceUnits); }
   state.gubby.loaded = true;
 }
 
@@ -1033,6 +1025,13 @@ function gubbyDisplayedUnits() {
   };
 }
 
+// What you have stands here both ways, big as it's shown everywhere (dollars, or the exact amount) and small the other way,
+// so the seconds somebody mines can be seen even while the dollars are rounded.
+const gubbyTabTexts = d => ({
+  big: gubbyText(d.myUnits), small: gubbyShownExact() ? gubbyUsdText(d.myUnits) : gubbyExactText(d.myUnits),
+  mined: gubbyShownExact() ? `${fmtGubby(d.minedUnits)} / 9,000,000` : `${gubbyText(d.minedUnits)} of ${gubbyText(d.capUnits)}`,
+});
+const mineHint = () => `Hold MINE. Every second adds ${gubbyText(GUBBY_PER_SEC_UNITS)} to your Main Card.`;
 function updateGubbyStatsInPlace() {
   const bv = $('bank-view');
   if (!bv || bv.classList.contains('hidden') || state.tab !== 'gubby') return;
@@ -1043,10 +1042,11 @@ function updateGubbyStatsInPlace() {
   const glMinedEl = $('gubby-global-mined');
   const glAvailEl = $('gubby-global-avail');
   const capFillEl = $('gubby-cap-fill');
-  if (myBalEl) myBalEl.textContent = fmtGubby(d.myUnits) + ' Gubbys';
-  if (myUsdEl) myUsdEl.textContent = fmtGubbyUsd(d.myUnits);
-  if (glMinedEl) glMinedEl.textContent = `${fmtGubby(d.minedUnits)} / 9,000,000`;
-  if (glAvailEl) glAvailEl.textContent = `${fmtGubby(availUnits)} Gubbys`;
+  const t = gubbyTabTexts(d);
+  if (myBalEl) myBalEl.textContent = t.big;
+  if (myUsdEl) myUsdEl.textContent = t.small;
+  if (glMinedEl) glMinedEl.textContent = t.mined;
+  if (glAvailEl) glAvailEl.textContent = gubbyText(availUnits);
   if (capFillEl) {
     const pct = d.capUnits > 0n ? Math.min(100, (Number(d.minedUnits / 1000000000000n) / Number(d.capUnits / 1000000000000n)) * 100) : 0;
     capFillEl.style.width = pct.toFixed(6) + '%';
@@ -1097,7 +1097,7 @@ function stopMiningHold(skipFlush = false) {
     if (prog) prog.style.width = '0%';
   }
   const stEl = $('gubby-mine-status');
-  if (stEl) stEl.textContent = 'Hold MINE to mine Gubbys (0.002 cents per second held).';
+  if (stEl) stEl.textContent = mineHint();
   if (!skipFlush && (mineCreditedSec - mineFlushedSec) >= 1) flushMining(true);
 }
 
@@ -1136,7 +1136,7 @@ function renderGubbyTab(wrap) {
   const d = gubbyDisplayedUnits();
   const availUnits = d.availUnits;
   const pct = d.capUnits > 0n ? Math.min(100, (Number(d.minedUnits / 1000000000000n) / Number(d.capUnits / 1000000000000n)) * 100) : 0;
-  const mainCard = state.cards.find(c => c.isMain);
+  const mainCard = state.cards.find(c => c.isMain), t = gubbyTabTexts(d);
   const mainTag = mainCard ? `${e(mainCard.brandName)} •••• ${e(mainCard.number.slice(-4))}` : 'Main Card';
 
   wrap.innerHTML = `<div class="gubby-wrap">
@@ -1147,11 +1147,11 @@ function renderGubbyTab(wrap) {
       </div>
       <div class="gubby-stat">
         <div class="gubby-stat-lbl">Total Mined</div>
-        <div class="gubby-stat-val" id="gubby-global-mined">${e(fmtGubby(d.minedUnits))} / 9,000,000</div>
+        <div class="gubby-stat-val" id="gubby-global-mined">${e(t.mined)}</div>
       </div>
       <div class="gubby-stat">
         <div class="gubby-stat-lbl">Available</div>
-        <div class="gubby-stat-val" id="gubby-global-avail">${e(fmtGubby(availUnits))} Gubbys</div>
+        <div class="gubby-stat-val" id="gubby-global-avail">${e(gubbyText(availUnits))}</div>
       </div>
     </div>
     <div class="gubby-cap-bar"><div class="gubby-cap-fill" id="gubby-cap-fill" style="width:${pct.toFixed(6)}%"></div></div>
@@ -1159,9 +1159,9 @@ function renderGubbyTab(wrap) {
     <div class="gubby-mine-card">
       <div class="gubby-bal-col">
         <div class="gubby-stat-lbl">Your GubbyCoin (${mainTag})</div>
-        <div class="gubby-my-bal" id="gubby-my-bal">${e(fmtGubby(d.myUnits))} Gubbys</div>
-        <div class="gubby-my-usd" id="gubby-my-usd">${e(fmtGubbyUsd(d.myUnits))}</div>
-        <div class="gubby-mine-meta" id="gubby-mine-status">Hold MINE for 1 second per tick (+0.0000000000306113 Gubbys / 0.002 cents). Mined Gubbys go to your Main Card.</div>
+        <div class="gubby-my-bal" id="gubby-my-bal">${e(t.big)}</div>
+        <div class="gubby-my-usd" id="gubby-my-usd">${e(t.small)}</div>
+        <div class="gubby-mine-meta" id="gubby-mine-status">${e(mineHint())}</div>
       </div>
       <div class="gubby-mine-actions">
         <button type="button" class="gubby-mine-btn" id="gubby-mine-btn">
@@ -1343,7 +1343,8 @@ function openCardCheckoutModal(label, amount, callFn, opts = {}) {
         resolve(res);
       } catch (err) {
         const gone = checkout !== me || modal.classList.contains('hidden');
-        if (gone || (err.bricked && !realOwnerClient())) { cleanup(); reject(err); return; }
+        // (what it costs in GubbyCoin, or the whole Shop's price, went up: another card doesn't help, the page asks again)
+        if (gone || (err.bricked && !realOwnerClient()) || (err.status === 409 && (err.gubby != null || err.count > 0))) { cleanup(); reject(err); return; }
         lock(false);
         $('cpay-err').textContent = err.message || 'Card declined.';
       }
@@ -1394,7 +1395,8 @@ window.bankBrandsSync = syncBrandsFromList;
 window.bankGetBrands = () => Object.values(state.brandsMap);
 window.bankCardVisualHTML = cardVisualHTML;
 window.bankFmtGubby = fmtGubby;
-window.bankFmtGubbyUsd = fmtGubbyUsd;
+// (Settings, Accessibility: how GubbyCoin is shown changed. Whoever is mining right now only gets the new numbers.)
+window.bankRedraw = () => { const v = $('bank-view'); if (!v || v.classList.contains('hidden')) return; if (mineHoldActive || mineInFlight) updateGubbyStatsInPlace(); else renderBankView(); };
 window.bankLoadGubbySummary = loadGubbySummary;
 window.bankGetMainGubby = () => state.gubby.balanceUnits;
 window.bankGubbyReady = () => state.gubby.loaded;

@@ -1936,7 +1936,7 @@ let staffShop = [], staffShopIn = false, staffBadges = [], staffTitles = [], sta
 const titleLook = d => ({ colors: d.colors, ink: d.ink || '#ffffff', animated: d.animated === true });
 function staffTitle(d) {
   const own = staffRarities.find(x => x.id === d.rarity), tier = TITLE_TIERS.includes(d.rarity) ? d.rarity : 'common', g = d.goal, goal = g && hasOwn(TITLE_GOALS, g.type) && TITLE_GOALS[g.type];
-  const t = { id: d.id, name: d.name, desc: d.desc, price: d.price, tier, featured: !!d.featured, font: d.font, disabled: d.disabled, createdBy: d.createdBy,
+  const t = { id: d.id, name: d.name, desc: d.desc, price: d.price, usd: goal ? undefined : d.usd, tier, featured: !!d.featured, font: d.font, disabled: d.disabled, createdBy: d.createdBy,
     section: own ? own.name : tier[0].toUpperCase() + tier.slice(1), grad: (d.colors || []).length >= 2 ? titleLook(d) : own ? titleLook(own) : null };
   t.animated = t.grad ? t.grad.animated : tier === 'mythic';
   return goal ? { ...t, goal: Math.max(1, Math.floor(Number(g.n)) || 1), unit: goal.unit, have: goal.have } : g ? null : t;
@@ -3601,6 +3601,14 @@ const UPDATES = [
 ];
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
+  { date: '2027-01-02', notes: [
+    'The Shop has two new sections next to Original Shop: All, with every item, and Gubby Shop, with the items that cost GubbyCoin instead of Orbs.',
+    'GubbyCoin is shown in dollars everywhere, like ~$25. To see the exact amounts, turn off GubbyCoin in dollars in Settings, Accessibility.',
+    'Buy Entire Shop buys the GubbyCoin items too and says how many Orbs and how much GubbyCoin it costs before you confirm.',
+    'HELLDIVE walks in the 3D games: tell it "go to the Jester", "take me to the bank" or "go to the windmill". It works in Overcontrol RNG, Slapfall, the Main Hall and Unusual Events, and any movement key stops it.',
+    'The Long Freeze: about 60 bugs fixed. Playing with friends is stable when somebody\'s connection drops, dying on a night no longer repeats without end, a boss always comes and never pays twice, and nobody gets stuck in bed, at a gate or outside the valley.',
+    'The Long Freeze on phones: eating, healing and picking things up work next to each other, the map is readable, and health and hunger are no longer under the joystick.',
+  ] },
   { date: '2027-01-01', notes: [
     'Sapphire runs on new models and answers better. If one is busy, another one answers.',
     'Effort works for every Sapphire model now, in Chat and in Code: higher thinks longer and writes more.',
@@ -3941,7 +3949,15 @@ function cleanCatalogItem(raw) {
   ['fx', 'cssClass', 'style'].forEach(k => { if (it[k] != null && !/^[\w -]{1,60}$/.test(String(it[k]))) delete it[k]; });
   if ('angle' in it) { const a = Number(it.angle); it.angle = Number.isFinite(a) ? Math.max(0, Math.min(360, Math.round(a))) : 135; }
   if ('price' in it) it.price = Number(it.price) || 0;
+  cleanUsd(it);
   if (typeof it.desc === 'string' && it.desc.length > SHOP_DESC_MAX) it.desc = it.desc.slice(0, SHOP_DESC_MAX);
+  return it;
+}
+// The price staff set in dollars of GubbyCoin. One that isn't a real price makes the item not for sale, as on the server.
+function cleanUsd(it) {
+  if (!('usd' in it)) return it;
+  const cents = usdCents(it.usd);
+  if (cents > 0) it.usd = cents / 100; else { delete it.usd; if (cents < 0) it.disabled = true; }
   return it;
 }
 let customEmojis = Object.create(null); // name -> { name, dataUrl } (no built-in names, so :constructor: is just text)
@@ -7705,6 +7721,7 @@ function initAppForUser() {
     syncShakeFromProfile(myProfile);
     syncEpilepsyFromProfile(myProfile);
     syncNoRepeatEggsFromProfile(myProfile);
+    syncGubbyExactFromProfile(myProfile);
     syncCoOwnerEditShopFromProfile();
     syncLiquidGlassFromProfile(myProfile);
     syncAppIconFromProfile(myProfile);
@@ -8649,7 +8666,7 @@ function openJobs() {
   const el = $('jobs-root'); if (!jobsLive) el.innerHTML = '<div class="mp-body"><div class="empty">Loading...</div></div>';
   import('./jobs/jobs.js').then(m => { jobsLive = m; if (currentView === 'jobs') return m.open(el); }).catch(e => { console.error(e); el.innerHTML = '<div class="mp-body"><div class="empty">Jobs could not load. Check your connection and open this page again.</div></div>'; });
 }
-function openHomeMainView(which, want) {   // (want: what Customize opens at, see openCustomizeAt())
+function openHomeMainView(which, want) {   // (want: what Customize opens at, see openCustomizeAt(), or the Bank's tab)
   if (which === 'codes') { openCodes(); return; }
   if (which === 'inventory') { which = 'customize'; want = { ...want, half: 'profile' }; }   // (its old name)
   if (!homePageAllowed(which)) return;
@@ -8675,7 +8692,7 @@ function openHomeMainView(which, want) {   // (want: what Customize opens at, se
   else if (which === 'pass') { currentView = 'pass'; $('chat-header-title').textContent = 'Seasonal Pass'; $('pass-view').classList.remove('hidden'); if (window.FxSeason) FxSeason.openPass($('pass-view')); }
   else if (which === 'shop') { currentView = 'shop'; $('chat-header-title').textContent = 'Shop'; $('shop-view').classList.remove('hidden'); showCustomizeBtn('shop'); if (shopBack) { ensureCatalogsLoaded(); ensureAvatarItems(); refreshOpenShopPanes(); } else openShop(); }
   else if (which === 'casino') { currentView = 'casino'; $('chat-header-title').textContent = 'Casino'; $('casino-view').classList.remove('hidden'); if (typeof openCasino === 'function') openCasino(); }
-  else if (which === 'bank') { currentView = 'bank'; $('chat-header-title').textContent = 'Bank'; $('bank-view').classList.remove('hidden'); if (typeof openBank === 'function') openBank(); }
+  else if (which === 'bank') { currentView = 'bank'; $('chat-header-title').textContent = 'Bank'; $('bank-view').classList.remove('hidden'); if (typeof openBank === 'function') openBank(typeof want === 'string' ? want : undefined); }
   else if (which === 'jobs') { currentView = 'jobs'; $('chat-header-title').textContent = 'Jobs'; $('jobs-view').classList.remove('hidden'); openJobs(); }
   if (which === 'quests') railGamesOn(true); else $('rail-home').classList.add('active');
   setMobilePane('chat');
@@ -8793,7 +8810,7 @@ const avatarCatalog = () => avatarAll;
 const avatarItemOf = id => avatarMap.get(id && typeof id === 'object' ? id.id : id) || null;
 function listAvatarItems() { avatarAll = avatarKit ? [...avatarKit.ITEMS, ...staffAvatarItems] : []; avatarMap = new Map(avatarAll.map(i => [i.id, i])); }
 function loadAvatarKit() {
-  if (!avatarKitLoad) avatarKitLoad = import('./games/avatar/items.js').then(m => { avatarKit = m; listAvatarItems(); return m; }, e => { avatarKitLoad = null; throw e; });
+  if (!avatarKitLoad) avatarKitLoad = import('./games/avatar/items.js').then(m => { avatarKit = m; listAvatarItems(); applyUsdOverrides(); return m; }, e => { avatarKitLoad = null; throw e; });
   return avatarKitLoad;
 }
 // again: someone opened a place that needs them. When their table wasn't there the last time (its SQL ran after this page was
@@ -10497,47 +10514,44 @@ $('orb-gift-send').onclick = async () => {
 let gubbyGiftTo = null;
 function openGubbyGiftModal(username) {
   gubbyGiftTo = username;
-  const balTxt = typeof window.bankFmtGubby === 'function' && typeof window.bankGetMainGubby === 'function'
-    ? window.bankFmtGubby(window.bankGetMainGubby()) + ' Gubbys'
-    : 'loading...';
-  $('gubby-gift-desc').textContent = `Send ${displayNameOf(profileCache[username] || { username })} GubbyCoin from your Main Card (Balance: ${balTxt}).`;
-  $('gubby-gift-amount').value = '';
+  const say = () => { const have = myGubbyUnits(); $('gubby-gift-desc').textContent = `Send ${displayNameOf(profileCache[username] || { username })} GubbyCoin from your Main Card. You have ${have == null ? '...' : gubbyText(have)}.`; };
+  const amount = $('gubby-gift-amount');
+  amount.value = ''; amount.placeholder = gubbyExact ? '0.00000153' : '5';
+  amount.labels[0].textContent = gubbyExact ? 'Amount (Gubbys)' : 'Amount (Dollars)';
   $('gubby-gift-usd').textContent = '';
-  openModal('gubby-gift-modal');
-  if (typeof window.bankLoadGubbySummary === 'function') {
-    window.bankLoadGubbySummary(true).then(r => {
-      if (r && gubbyGiftTo === username && $('gubby-gift-desc')) {
-        $('gubby-gift-desc').textContent = `Send ${displayNameOf(profileCache[username] || { username })} GubbyCoin from your Main Card (Balance: ${r.balance || '0'} Gubbys).`;
-      }
-    }).catch(() => {});
-  }
+  say(); openModal('gubby-gift-modal');
+  if (typeof window.bankLoadGubbySummary === 'function') bankLoadGubbySummary(true).then(r => { if (r && gubbyGiftTo === username) say(); }).catch(() => {});
   setTimeout(() => $('gubby-gift-amount').focus(), 50);
 }
-if ($('gubby-gift-amount')) {
-  $('gubby-gift-amount').addEventListener('input', () => {
-    const raw = ($('gubby-gift-amount').value || '').replace(/[,\s]/g, '');
-    const n = parseFloat(raw);
-    if ($('gubby-gift-usd')) {
-      $('gubby-gift-usd').textContent = n > 0 ? `≈ $${(n * 653353.053).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}` : '';
-    }
-  });
+// What was typed there, in units: Gubbys, or dollars (0.005 too, somebody can have less than a cent). 0 for anything else.
+function gubbyGiftUnits() {
+  const n = gubbyUnitsFrom(($('gubby-gift-amount').value || '').replace(/[$,\s]/g, ''));   // (in dollars: 10^16 of them are one)
+  return gubbyExact || !n ? n : (n * 2000n + 653353053n) / (2n * 653353053n);
 }
+$('gubby-gift-amount').addEventListener('input', () => {
+  const u = gubbyGiftUnits();
+  $('gubby-gift-usd').textContent = u ? gubbyOther(u) : '';
+});
 if ($('gubby-gift-send')) {
   $('gubby-gift-send').onclick = async () => {
-    if (typeof bankGuardAction === 'function' && !bankGuardAction('gift Gubbys')) return;
+    if (typeof bankGuardAction === 'function' && !bankGuardAction('gift GubbyCoin')) return;
     const to = gubbyGiftTo;
-    const amount = ($('gubby-gift-amount').value || '').trim();
     if (!to) return;
-    if (!amount) { toast('Enter an amount in Gubbys.'); return; }
+    let units = gubbyGiftUnits();
+    if (!units) { toast(gubbyExact ? 'Enter an amount in Gubbys.' : 'Enter an amount in dollars.'); return; }
+    // (all of it, typed as the rounded dollars that are shown, can be a tiny part more than there is)
+    const have = myGubbyUnits();
+    if (!gubbyExact && have != null && units > have && gubbyUsdText(units) === gubbyUsdText(have)) units = have;
+    const amount = gubbyExactText(units).replace(/,| Gubbys$/g, '');
     $('gubby-gift-send').disabled = true;
     try {
       const res = await orbsCall('bank', { action: 'gubby_give', to, amount });
       if (typeof window.bankApplyGubbyPayload === 'function') window.bankApplyGubbyPayload(res);
       if (typeof bankRefresh === 'function') bankRefresh();
       closeModal('gubby-gift-modal');
-      toast(`Sent ${res.sent} Gubbys to ${displayNameOf(profileCache[to] || { username: to })}'s Main Card.`);
+      toast(`Sent ${gubbySay(units)} to ${displayNameOf(profileCache[to] || { username: to })}'s Main Card.`);
       eggFindOnce('gubbygift');
-    } catch (e) { toast(e.message || 'Could not send Gubbys.', 'error'); }
+    } catch (e) { toast(e.message || 'The GubbyCoin could not be sent.', 'error'); }
     finally { $('gubby-gift-send').disabled = false; }
   };
 }
@@ -10683,8 +10697,8 @@ function openGiftModal(username) {
   const draw = () => {
     const have = units();
     $('gift-plans').innerHTML = FRIXION_SUB_LIST.map(p => `<button type="button" class="gift-plan" role="radio" aria-checked="${p.id === giftPlan}" data-gift-plan="${p.id}">
-      <i aria-hidden="true"></i><span class="gift-plan-text"><b>${esc(p.name)}</b><small>${fmtOrbs(p.earnCap)} Orbs a day, ${p.msgMaxChars.toLocaleString()} characters${p.rank >= 3 ? ', Seasonal Pass+' : ''}</small></span><span class="gift-plan-price">${esc(p.priceStr)}<small>Gubbys</small></span></button>`).join('');
-    $('gift-bal').textContent = have == null ? '...' : `${window.bankFmtGubby(have)} Gubbys`;
+      <i aria-hidden="true"></i><span class="gift-plan-text"><b>${esc(p.name)}</b><small>${fmtOrbs(p.earnCap)} Orbs a day, ${p.msgMaxChars.toLocaleString()} characters${p.rank >= 3 ? ', Seasonal Pass+' : ''}</small></span><span class="gift-plan-price">${gubbyHTML(p.units, 14)}</span></button>`).join('');
+    $('gift-bal').textContent = have == null ? '...' : gubbyText(have);
     $('confirm-gift-premium').textContent = `Gift ${FRIXION_SUB_PLANS[giftPlan].name}`;
     $('confirm-gift-premium').disabled = subGiftBusy || (have != null && have < FRIXION_SUB_PLANS[giftPlan].units);
   };
@@ -10740,7 +10754,7 @@ function openShopAt(tabKey, item) {
   goHomePage('shop');
   if ($('shop-view').classList.contains('hidden')) return;   // (the Shop is closed to you right now)
   if (item && item.winter) { tabKey = 'holiday'; item = null; }
-  shopSectionMode = item ? Object.keys(SHOP_SECTIONS).find(m => shopItemInSection(item, m)) : 'classic';
+  shopSectionMode = item ? shopSectionOfItem(item) : 'classic';
   syncShopSectionBar();
   $('shop-search').value = item ? item.name : '';
   switchShopTab(tabKey, document.querySelector(`.shop-tab[data-shop-tab="${tabKey}"]`) || $('shop-browse-toggle'));
@@ -10835,7 +10849,7 @@ function renderProfileActions(p, username, isSelf, isBot) {
   if ($('profile-accept-req')) $('profile-accept-req').onclick = async () => { await respondFriendRequest(username, true); if (profileShows(username)) openProfileModal(username); };
   $('profile-gifts-btn').onclick = e => showButtonMenu(e.currentTarget, [
     { id: 'profile-orbgift-btn', label: 'Gift Orbs', run: away(() => openOrbGiftModal(username)) },
-    { id: 'profile-gubbygift-btn', label: 'Gift Gubbys', run: away(() => openGubbyGiftModal(username)) },
+    { id: 'profile-gubbygift-btn', label: 'Gift GubbyCoin', run: away(() => openGubbyGiftModal(username)) },
     { id: 'profile-gift-btn', label: 'Gift Subscription', run: away(() => openGiftModal(username)) },
   ]);
   const garden = p.hideGarden !== true && p.tb && ((Number(p.tb.ggUnlocked) || 0) > 0 || (Array.isArray(p.tb.ggPlots) && p.tb.ggPlots.some(Boolean)));
@@ -20088,7 +20102,7 @@ function hdControls(most = 130) {
   }
   out.forEach((x, i) => {
     x.n = i + 1;
-    if (count.get(x.key) > 1 || /^[\d.,$%\sKMBT]+$/.test(x.name)) x.of = hdOf(x.el, x.name);   // (a price: of what)
+    if (!hd3dGame() && (count.get(x.key) > 1 || /^[\d.,$%\sKMBT]+$/.test(x.name))) x.of = hdOf(x.el, x.name);   // (a price: of what)
     if (x.kind === 'button') x.more = hdLine(String(x.el.innerText || '').split('\n').map(l => hdLine(l)).filter(l => l && !x.name.includes(l)).join(' '), 50);
     const c = x.el.classList, a = k => x.el.getAttribute(k);
     x.on = x.kind === 'switch' ? (x.el.tagName === 'INPUT' ? x.el.checked : a('aria-checked') === 'true') : a('aria-selected') === 'true' || a('aria-pressed') === 'true' || ((x.kind === 'tab' || c.contains('nav-item') || c.contains('home-nav-item')) && (c.contains('on') || c.contains('active')));
@@ -20232,7 +20246,7 @@ function hdDone(run) {
   if (hdRun !== run) return;
   hdRun = null; helldiveBusy = false; run.bot.wait = false;
   if (run.tell) run.bot.tell = run.tell;   // (shown, and left out of what Sapphire hears of the commands before)
-  if (!run.bot.text && !run.bot.done.length && !run.tell) run.bot.text = run.no ? 'Canceled.' : 'Done.';
+  if (!run.bot.text && !run.bot.done.length && !run.tell) run.bot.text = run.no ? 'Canceled.' : "Nothing was done. I don't know how to do that.";   // (never "Done" when nothing was)
   hdSyncSend(); renderHelldiveMsgs();
 }
 function helldiveReset() {
@@ -20317,7 +20331,7 @@ function hdPlaces() {
     ...on('Bank', '.bank-tab', quick('bank'), [['My Cards', 'cards mycards bankcards'], ['Create Card', 'createacard newcard makeacard'], ['Payment Methods', 'paymentmethods'], ['GubbyCoin', 'gubby gubbycoins gubbys'], ['Security', 'cardsecurity']]),
     ...on('Friends', '.friends-tab', quick('friends'), [['All', 'allfriends'], ['Pending', 'pendingfriends friendrequests requests pendingrequests'], ['Blocked', 'blockedpeople blockedusers blocks'], ['Add Friend', 'addfriend addafriend addfriends']]).filter(p => p[0] !== 'All'),
     ...[...document.querySelectorAll('.shop-tab[data-shop-tab], .shop-browse-opt[data-shop-tab]')].filter(x => !x.classList.contains('hidden') && x.dataset.shopTab !== 'avatar').map(x => { const l = hdLine((x.firstChild && x.firstChild.textContent) || x.textContent, 40), k = hdKey(l); return [l, `${k} shop${k} ${k}shop ${k.replace(/s$/, '')}${x.dataset.shopTab === 'holiday' ? ' event eventtab shopevent theevent' : ''}`, shopTab(x.dataset.shopTab)]; }),
-    ['Original Shop', 'originalshop', section('classic')], ['Shop Rush', 'shoprush greatshoprush rush', section('rush')],
+    ['All of the Shop', 'allshop shopall entireshop theentireshop allshopitems allitems', section('all')], ['Original Shop', 'originalshop', section('classic')], ['Gubby Shop', 'gubbyshop gubbycoinshop shopgubby', section('gubby')], ['Shop Rush', 'shoprush greatshoprush rush', section('rush')],
     ...HD_CASINO.map(([id, name]) => [name, `${hdKey(name)} casino${hdKey(name)} ${hdKey(name)}casino${id === 'mega' ? ' lottery ticket' : ''}`, casino(id)]),
     ...(isPluginEnabled('terminal') && typeof window.openFullscreenTerminal === 'function' ? [['Terminal', 'terminal', () => window.openFullscreenTerminal()]] : []),
     ...(isAdmin || isOwner ? [[isOwner ? ownerPanelName() : 'Admin Panel', 'panel staffpanel ownerpanel coownerpanel adminpanel', quick('panel')]] : []),
@@ -20530,11 +20544,19 @@ function helldiveOne(raw) {
   // in a 3D game: walking somewhere, the parkour, talking to somebody there
   if (window.FxGame) {
     if ((m = /^(?:do|play|beat|finish|complete|try|climb|start|run)\s+(?:the\s+|this\s+|that\s+)?(.{2,40}?)(?:\s+(?:by yourself|again))?$/i.exec(t))) { const p = hdGamePlace(m[1]); if (p && p.course) return [{ type: 'walk', place: p.id, play: true }]; }
-    if ((m = /^(?:walk|go|run|head|move|travel|come|tp|teleport|take me|bring me|get me|walk me)\s+(?:over\s+|back\s+|up\s+)?(?:to|into|in|towards?)\s+(.{2,40})$/i.exec(t)) || (m = /^(?:find|visit|goto)\s+(.{2,40})$/i.exec(t))) { const p = hdGamePlace(m[1]); if (p) return [{ type: 'walk', place: p.id }]; }
+    if ((m = /^(?:walk|go|run|head|move|travel|come|tp|teleport|take me|bring me|get me|walk me)\s+(?:over\s+|back\s+|up\s+)?(?:to|into|in|towards?)\s+(.{2,40})$/i.exec(t)) || (m = /^(?:find|visit|goto)\s+(.{2,40})$/i.exec(t)) || (m = /^(?:walk|go|run|head)\s+(upstairs|downstairs)$/i.exec(t))) { const p = hdGamePlace(m[1]); if (p) return [{ type: 'walk', place: p.id }]; }
     if ((m = /^(?:talk|speak)\s+(?:to|with)\s+(.{2,40})$/i.exec(t)) || (m = /^(?:use|interact with)\s+(.{2,40})$/i.exec(t))) { const p = hdGamePlace(m[1]); if (p) return [{ type: 'walk', place: p.id }, { type: 'use' }]; }
     if (/^(?:interact|press e|use (?:it|this)|talk to (?:him|her|them|it))$/i.test(t)) return [{ type: 'use' }];
     if (/^(?:stop|stop (?:walking|moving|running|the (?:obby|parkour))|stand still)$/i.test(t)) return [{ type: 'stop_playing' }];
+  } else if (!inGame || document.getElementById('ocrng')) {   // the best known places of Overcontrol RNG also open it
+    const oc = { type: 'open', name: 'Overcontrol RNG' }, open = document.getElementById('ocrng') ? [] : [oc];
+    if (/^(?:do|play|beat|finish|complete|try|climb|start|run)\s+(?:the\s+|an?\s+)?(?:sky\s+)?(?:obby|parkour)$/i.test(t)) return [...open, { type: 'walk', place: 'obby', play: true }];
+    if ((m = /^(?:(?:walk|go|run|head|take me|bring me)\s+(?:over\s+)?to|find|visit|goto|(talk\s+to))\s+(?:the\s+)?(jester|(?:sky\s+)?(?:obby|parkour))$/i.exec(t))) return [...open, { type: 'walk', place: /jester/i.test(m[2]) ? 'jester' : 'obby' }, ...(m[1] ? [{ type: 'use' }] : [])];
   }
+  // ("it's not beaten": what is really the case)
+  if (window.FxGame && /^(?:no+\s+|but\s+)?(?:(?:it|he|she|that|this|you|the \w+)?(?:'?s|'?re|\s+(?:is|did|was|has))?\s*)?(?:still\s+)?(?:not?|n't|isn'?t|didn'?t|hasn'?t)\s+(?:been\s+|really\s+|even\s+)?(?:beat(?:en)?|dead|defeated|killed|gone|done|finished|true)(?:\s+(?:yet|it|him|her|the \w+))*$/i.test(t) && /The boss [^.]*? is alive/.test(FxGame.now())) return [{ type: 'fight', what: 'pit', wrong: true }];
+  // (nobody fights by themselves: it says so and doesn't try)
+  if (hd3dGame() && (m = /^(?:go\s+(?:and\s+)?)?(?:beat|kill|fight|defeat|slay|attack|destroy|slap|punch|shoot|win against|win|farm)\s+(.{2,40})$/i.exec(t))) return [{ type: 'fight', what: m[1] }];
   // games
   if (/^(?:stop playing|stop the bot|stop the game bot)$/i.test(t) || (hdSmallGame() && /^stop(?: it)?$/i.test(t))) return [{ type: 'stop_playing' }];
   if ((forMe || /\bby yourself$/i.test(t)) && (m = /^(?:play|start playing)\s+(.{1,40}?)(?:\s+by yourself)?$/i.exec(t))) {
@@ -20726,7 +20748,7 @@ function hdSetting(name) {
   const hit = all.find(x => hdKey(x.label.replace(less, '').replace(/^(?:show|let|share)\s+/i, '')) === said) || hdOne(all, said);
   return hit ? { ...hit, turned: less.test(hit.label) && !/^(?:reduce|less|dont|no)/.test(said) } : null;
 }
-const hdPrice = item => `${shopPriceOf(item).toLocaleString()} Orbs`;
+const hdPrice = item => (itemCents(item) ? gubbySay(itemUnits(item)) : `${shopPriceOf(item).toLocaleString()} Orbs`);
 function hdItem(name) {   // something of the Shop by its name
   const k = hdKey(name), all = Object.entries(SHOP_CATEGORY_DEFS).flatMap(([cat, d]) => (d.catalog || []).map(item => ({ cat, item, def: d, label: item.name || item.title || '' })));
   const own = x => ((myProfile && myProfile[x.def.ownedField]) || []).includes(x.item.id), same = all.filter(x => hdKey(x.label) === k);
@@ -20742,7 +20764,7 @@ const HD_ACTIONS = {
     const name = hdSay(a.name || a.view), f = helldiveFind(name);
     if (!f) return hdMiss(`I can't find "${hdShort(name, 60)}".`);
     if (f.label !== 'SapphireAI' && !$('sapphire-ai-modal').classList.contains('hidden')) closeModal('sapphire-ai-modal');   // (it would lie over it)
-    return (await f.go()) === false ? hdMiss(`${f.label} didn't open.`) : { ok: `Opened ${f.label}` };
+    run.opened = Date.now(); return (await f.go()) === false ? hdMiss(`${f.label} didn't open.`) : { ok: `Opened ${f.label}` };
   },
   async open_dm(run, a) {
     if (/^(?:latest|last|newest)$/i.test(hdSay(a.username))) {
@@ -20821,6 +20843,8 @@ const HD_ACTIONS = {
     return { ok: `Scrolled ${/^(?:up|top|bottom)$/.test(to) ? (to === 'up' ? 'up' : `to the ${to}`) : 'down'}` };
   },
   async send_message(run, a) {
+    // (in a 3D game: a chat command nobody typed is made up)
+    const cmd = window.FxGameChat && hd3dGame() && !hdSay(a.to) && /^\/\S+/.exec(hdSay(a.text)); if (cmd && !/(?:^|\s)\//.test(run.words) && !/^\/(?:e|help|freecam|title|clear)$/i.test(cmd[0])) return hdMiss(`There is no chat command "${hdShort(cmd[0], 30)}" in this game.`);
     // (several people at once: it always asks first, with their names)
     const many = /^(?:my\s+|the\s+)?(?:newest|latest|last)\s+(\d+)(?:\s+(?:dms?|people|chats?))?$/i.exec(hdSay(a.to)), all = /^(?:all|every(?:body|one)?)\s*(?:of\s+)?(?:my\s+)?friends?$|^my friends$/i.test(hdSay(a.to)); if (!many && !all) return hdSend(run, a);
     const text = hdSay(a.text).slice(0, 2000), list = (all ? (myProfile.friends || []) : (window.__myDMs || []).slice().sort((x, y) => convTime(y) - convTime(x)).map(d => d.participants.find(u => u !== myUid)).filter(u => u && !BOT_PROFILES[u])).slice(0, all ? HD_MESSAGES : Math.min(HD_MESSAGES, Number(many[1]))); if (!text || !list.length) return hdMiss(text ? 'There is nobody to send it to.' : 'There was no text to send.');
@@ -20973,8 +20997,9 @@ const HD_ACTIONS = {
     if (what === 'buy') {
       const cost = hdPrice(x.item);
       if (x.own) return hdMiss(`You own ${x.label} already.`);
-      if (!(HD_RISKS[0][1].test(run.words) && hdAbout(run, x.label) > .5) && !(await hdAsk(run, `Buy ${x.label} for ${cost}?`, '', 'Buy'))) return {};
-      await buyShopItem(x.cat, x.item.id);
+      const units = itemUnits(x.item);   // (GubbyCoin is asked about every time)
+      if ((units || !(HD_RISKS[0][1].test(run.words) && hdAbout(run, x.label) > .5)) && !(await hdAsk(run, `Buy ${x.label} for ${cost}?`, '', 'Buy'))) return {};
+      await buyShopItem(x.cat, x.item.id, units);
       const got = await hdWait(() => ((myProfile && myProfile[x.def.ownedField]) || []).includes(x.item.id) || (window.FxShopPlus && FxShopPlus.isPending(x.cat, x.item.id) && 'late'), 2500);
       return got === 'late' ? { ok: `Bought ${x.label}. It is on its way` } : got ? { ok: `Bought ${x.label} for ${cost}` } : hdMiss(`${x.label} was not bought. It costs ${cost}.`);
     }
@@ -21143,8 +21168,9 @@ const HD_ACTIONS = {
   // The character of the 3D game goes there on foot (games/ocrng/auto.js). play: also does what is there by itself, like the parkour. That
   // is for the real Owner, like the Game BOT, because it pays
   async walk(run, a) {
-    if (!hd3dGame()) return hdMiss('Open the 3D game first.');
-    const g = await hdWait(() => window.FxGame, 3000); if (!g) return hdMiss('Start the game first.');
+    if (!hd3dGame() && !(run.opened && await hdWait(() => hd3dGame(), 6000))) return hdMiss('Open the 3D game first.');   // (a game it opened just now is on its way)
+    if (!Object.keys(HD_3D).some(k => document.getElementById(k))) return hdMiss(`I can't walk by myself in ${hd3dGame()}.`);
+    const g = await hdWait(() => window.FxGame || run.stop || !hd3dGame(), 30000); if (run.stop) return {}; if (!g || !g.go) return hdMiss('The game is not ready yet. Try again in a moment.');   // (it's there once the game has loaded)
     const p = hdGamePlace(a.place || a.name); if (!p) return hdMiss(`I can't find "${hdShort(hdSay(a.place || a.name), 40)}" in ${g.name}. I can walk to: ${g.places().map(x => x.name).join(', ').slice(0, 500)}`);
     const play = a.play === true && !!p.course, may = gameBotAllowed(), was = run.bot.text;
     run.bot.text = play && may ? `Doing the ${p.name}...` : `Walking to ${p.name}...`; renderHelldiveMsgs();
@@ -21153,6 +21179,10 @@ const HD_ACTIONS = {
     return play && !may ? { ok: r.ok, miss: `The jumps are yours. Only the Owner's games can play by themselves.` } : r;
   },
   async use() { const g = window.FxGame; return g ? await g.use() : hdMiss('This only works in a 3D game.'); },
+  fight(run, a) {
+    const name = hd3dGame(), p = name && hdGamePlace(a.what), alive = window.FxGame && /The boss [^.]*? is alive[^.]*\./.exec(FxGame.now());
+    return hdMiss(`${a.wrong ? 'You\'re right, it isn\'t beaten. ' : ''}I can't fight or play ${name || 'a 3D game'} for you. ${alive ? alive[0] + ' ' : ''}${p ? `I can walk you there: say "go to the ${p.name}".` : window.FxGame ? 'I can only walk to places and use what is there.' : ''}`.trim());
+  },
   async slash(run, a) {
     const text = hdSay(a.text).replace(/^\/*/, '/'), name = (/^\/(\w+)/.exec(text) || [])[1] || ''; if (!name || !hdChatOpen()) return hdMiss('Open a chat first.');
     if (/^(?:helldive|clanker)$/i.test(name)) return {};
@@ -21193,6 +21223,9 @@ async function hdDoAll(run, actions) {
 }
 // A command Sapphire has to think about: she sees the page, says what to do, it happens, and she looks again as long as she wants to
 const HD_QUESTION = /^(?:hey\s+|ok\s+|so\s+)?(?:how (?:do|does|can|did|to|long|often|come)|what|why|who|when|where|which|can i|could i|do i|does|did|is|are|am i|will|should)\b/i;
+// It says that something is done, won or bought. Only true when one of its steps did it
+const HD_CLAIMS = /^(?:(?:ok(?:ay)?|all|yes|sure)[,.!]?\s+)?(?:(?:i|i'?ve|i have|it'?s|it is|that'?s|that is|the .{1,30}? (?:is|was|has been)|.{1,30}? (?:is|was|has been))\s+(?:now\s+|just\s+|already\s+)?)?(?:done|finished|completed?|beat|beaten|defeated|killed|slain|won|bought|sold|created|added|removed|changed|deleted|started|opening|opened|sending|sent|turning|turned|switching|switched|scheduling|scheduled|pressing|pressed)\b/i;
+const HD_WON = /\b(?:beat|beaten|defeated|killed|slain|dead|won)\b/i;
 const HD_GAVE_UP = /\b(?:can'?t|cannot|couldn'?t|could not|unable|don'?t (?:see|have|find)|do not (?:see|have|find)|didn'?t find|isn'?t (?:listed|here|on|there|open|available)|not (?:listed|available|on this page|visible)|no \S.{0,40} (?:is listed|on this page|here)|there(?:'s| is| are) no|has no|haven'?t|don'?t know|do not know|not possible|isn'?t possible|you(?:'ll| will)? (?:have to|need to|can)|yourself|(?:open|go to|press|click|tap) \S)\b/i;
 async function hdWork(run, prompt) {
   const bot = run.bot, model = clankerModelId(), did = [];
@@ -21207,8 +21240,8 @@ async function hdWork(run, prompt) {
     credits += Number(res.tokensUsed) || 0; if (credits) bot.meta = `${credits.toLocaleString()} credits`;
     const actions = Array.isArray(res.actions) ? res.actions : [], same = JSON.stringify(actions) + screen.text;
     // (it said that something isn't there without having tried: once more, and it hears that the actions find things by themselves)
-    if (!actions.length && !did.length && !/\?\s*$/.test(prompt) && !HD_QUESTION.test(prompt) && hdSay(res.reply).length < 240 && HD_GAVE_UP.test(hdSay(res.reply))) {
-      did.push('Nothing yet. You only answered with words, and the user wants it done. <page> is only what is on the screen now: everything else in Frixion is one action away. Use the action made for this command, or open the page where it is done with "look":true and go on there. Only if Frixion can\'t do it at all, say so in one sentence.');
+    if (!actions.length && !did.length && ((!hdSay(res.reply) && !res.look) || (!/\?\s*$/.test(prompt) && !HD_QUESTION.test(prompt) && hdSay(res.reply).length < 240 && HD_GAVE_UP.test(hdSay(res.reply))))) {
+      did.push('Nothing yet. No action came from you, and the user wants it done. <page> is only what is on the screen now: everything else in Frixion is one action away. Use the action made for this command, or open the page where it is done with "look":true and go on there. Only if there is no action and no button for it, say in one sentence that you can\'t do it.');
       last = ''; continue;
     }
     if (actions.length && same === last) { bot.text = bot.text || "I couldn't finish that."; return; }   // (the same again on the same page)
@@ -21221,7 +21254,8 @@ async function hdWork(run, prompt) {
     if (!on) {
       if (r.miss.length) bot.text = r.miss[r.miss.length - 1];
       // (it may only say that it did something when it did)
-      else if (!bot.done.length && !actions.length && /^(?:opening|opened|sending|sent|turning|turned|switching|switched|scheduling|scheduled|pressing|pressed)\b/i.test(bot.text)) bot.text = "I couldn't do that. Try it in other words.";
+      else if (!bot.done.length && !actions.length && !HD_QUESTION.test(prompt) && !/\?\s*$/.test(prompt) && HD_CLAIMS.test(bot.text)) bot.text = "Nothing was done. I don't know how to do that.";
+      else { const alive = window.FxGame && HD_WON.test(bot.text) && !/\b(?:not|n't|can'?t|yet|still)\b/i.test(bot.text) && /The boss [^.]*? is alive[^.]*\./.exec(FxGame.now()); if (alive) bot.text = `It isn't beaten yet. ${alive[0]} I can't fight.`; }
       return;
     }
     if (!r.ok.length && !r.miss.length && !r.chat) {   // (it only wanted to look again at the page it just saw)
@@ -22303,7 +22337,7 @@ function fmtSubConvertShort(ms) {
 
 function renderSubscriptionsView(host) {
   if (!host || !myProfile) return;
-  const gText = subCache.gubbyText || (typeof window.bankFmtGubby === 'function' && typeof window.bankGetMainGubby === 'function' ? window.bankFmtGubby(window.bankGetMainGubby()) : '0');
+  const mine = gubbyUnitsFrom(subCache.gubbyText);
   const active = activeSubPlan(myProfile);
   const activeUntil = active ? Number(myProfile.subUntil || myProfile.premiumUntil || 0) : 0;
   const remMs = active ? Math.max(0, activeUntil - Date.now()) : 0;
@@ -22313,11 +22347,11 @@ function renderSubscriptionsView(host) {
   host.innerHTML = `
     <div class="sub-balance-bar">
       <div>
-        <div class="sub-bal-lbl">Main Card GubbyCoin Balance${subCache.mainLast4 ? ` (•••• ${esc(subCache.mainLast4)})` : ''}</div>
-        <div class="sub-bal-val">${esc(gText)} Gubbys</div>
+        <div class="sub-bal-lbl">GubbyCoin on your Main Card${subCache.mainLast4 ? ` (•••• ${esc(subCache.mainLast4)})` : ''}</div>
+        <div class="sub-bal-val" title="${esc(gubbyOther(mine))}">${esc(gubbyText(mine))}</div>
       </div>
       <div class="sub-bal-actions">
-        <button type="button" class="btn-secondary slim" id="sub-open-bank-mine">Mine Gubbys</button>
+        <button type="button" class="btn-secondary slim" id="sub-open-bank-mine">Mine GubbyCoin</button>
       </div>
     </div>
     ${active ? `<div class="sub-active-card">
@@ -22332,9 +22366,8 @@ function renderSubscriptionsView(host) {
         const isCur = !!(active && active.id === p.id && myProfile.subMigrated === true);
         const isDowngrade = !!(active && myProfile.subMigrated === true && active.rank > p.rank);
         const convMs = isDowngrade ? previewSubDowngradeMs(active, activeUntil, p) : 0;
-        const usdEst = (parseFloat(p.priceStr) * 653353.053).toFixed(2);
         let btnCls = 'sub-bar-btn';
-        let btnText = active ? `Upgrade · ${p.priceStr} Gubbys` : `Subscribe · ${p.priceStr} Gubbys`;
+        let btnText = `${active ? 'Upgrade' : 'Subscribe'} · ${gubbyText(p.units)}`;
         let hintText = '';
         if (isCur) {
           btnCls += ' is-current';
@@ -22343,14 +22376,13 @@ function renderSubscriptionsView(host) {
         } else if (isDowngrade) {
           btnCls += ' is-convert';
           btnText = `Convert · ${fmtSubConvertShort(convMs)} (Free)`;
-          hintText = `${fmtSubRemaining(convMs)} total · 0 Gubbys`;
+          hintText = `${fmtSubRemaining(convMs)} total`;
         }
         return `<div class="sub-bar${isCur ? ' is-current' : ''}">
           <div class="sub-bar-main">
             <div class="sub-bar-head">
               <span class="sub-bar-name">${esc(p.name)}</span>
-              <span class="sub-bar-price">${esc(p.priceStr)} Gubbys/mo</span>
-              <span class="sub-bar-usd">(~$${usdEst})</span>
+              <span class="sub-bar-price" title="${esc(gubbyOther(p.units))}">${gubbyIconSVG(15)}${esc(gubbyText(p.units))} a month</span>
             </div>
             <ul class="sub-bar-perks">${subPerksFor(p).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
           </div>
@@ -22402,7 +22434,7 @@ function renderSubscriptionsView(host) {
       if (window.FxSeason) FxSeason.load();   // (Seasonal Pass+ and more XP come with it)
       renderSubscriptionsView(host);
       if (r.converted) {
-        toast(`Converted to ${r.planName}. ${fmtSubRemaining(r.convertedMs)} remaining (0 Gubbys).`);
+        toast(`Converted to ${r.planName}. ${fmtSubRemaining(r.convertedMs)} remaining.`);
       } else {
         toast(`Subscribed to ${r.planName || FRIXION_SUB_PLANS[planId].name}. Auto-renews monthly.`);
       }
@@ -22422,7 +22454,7 @@ function renderSubscriptionsView(host) {
         const convMs = previewSubDowngradeMs(active, activeUntil, p);
         confirmAction({
           title: `Convert to ${p.name}`,
-          body: `Convert your remaining ${active.name} time (${fmtSubRemaining(remMs)}) into ~${fmtSubRemaining(convMs)} of ${p.name} for free (0 Gubbys)?`,
+          body: `Convert your remaining ${active.name} time (${fmtSubRemaining(remMs)}) into ~${fmtSubRemaining(convMs)} of ${p.name} for free?`,
           confirmLabel: 'Convert Plan',
           danger: false,
           onConfirm: () => runPlanChange(planId, btn),
@@ -22430,7 +22462,7 @@ function renderSubscriptionsView(host) {
       } else if (active) {
         confirmAction({
           title: `Upgrade to ${p.name}`,
-          body: `Pay ${p.priceStr} Gubbys for 1 month of ${p.name}, starting now? The ${fmtSubRemaining(remMs)} left on ${active.name} ends and isn't added.`,
+          body: `Pay ${gubbySay(p.units)} for 1 month of ${p.name}, starting now? The ${fmtSubRemaining(remMs)} left on ${active.name} ends and isn't added.`,
           confirmLabel: 'Upgrade',
           danger: false,
           onConfirm: () => runPlanChange(planId, btn),
@@ -24146,6 +24178,105 @@ function fxTextHTML(text, fx) {
 // ============================================================
 function orbIconSVG(size) { return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${ORB_MARK}</svg>`; }
 
+// ---------- GubbyCoin: what it's worth, and what costs it (2027-01-02) ----------
+// Amounts are whole units (BigInt), 10^16 of them are 1 GubbyCoin. An item that costs GubbyCoin has `usd`, its price in
+// dollars. The server (functions/_lib/frixion-holiday.js) turns dollars into units with the same two lines.
+function gubbyIconSVG(size) { return `<svg viewBox="5 5 38 38" width="${size}" height="${size}" class="gubby-ic" aria-hidden="true"><circle cx="24" cy="24" r="17" fill="#0f766e" stroke="#5eead4" stroke-width="2.4"/><circle cx="24" cy="24" r="12.500" fill="#134e4a"/><path d="M29.500 19.500A7.200 7.200 0 1 0 31 25h-6.200" fill="none" stroke="#5eead4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`; }
+function usdToUnits(cents) { const p = 653353053n; return (BigInt(cents) * 200000000000000000n + p) / (p * 2n); }
+// A price in dollars as whole cents: 0 is none (it costs Orbs), -1 no price at all (it isn't for sale)
+const usdCents = v => (v == null ? 0 : v === 0 ? 0 : typeof v === 'number' && v >= 0.01 && v <= 1000000 ? Math.round(v * 100) : -1);
+const itemCents = item => Math.max(0, usdCents(item && item.usd));
+const itemUnits = item => usdToUnits(itemCents(item));
+// How GubbyCoin is shown: in dollars, or the exact amount (Settings, Accessibility). Only what's shown changes, never what is paid.
+// Saved on the device and on the account (a11yGubbyExact).
+const GUBBY_EXACT_KEY = 'frixion_gubby_exact';
+let gubbyExact = (() => { try { return localStorage.getItem(GUBBY_EXACT_KEY) === '1'; } catch (e) { return false; } })();
+const gubbyUnitsOf = v => (typeof v === 'bigint' ? (v > 0n ? v : 0n) : /^\d+$/.test(String(v)) ? BigInt(v) : 0n);
+// An amount as the server writes it ("0.0000382642", "1,250.5"), in units. 0 for anything else.
+function gubbyUnitsFrom(text) {
+  const m = /^(\d*)(?:\.(\d{1,16})\d*)?$/.exec(String(text == null ? '' : text).replace(/[,\s]/g, ''));
+  return m ? BigInt(m[1] || '0') * 10000000000000000n + BigInt((m[2] || '').padEnd(16, '0')) : 0n;
+}
+function gubbyExactText(v) {
+  const u = gubbyUnitsOf(v), frac = (u % 10000000000000000n).toString().padStart(16, '0').replace(/0+$/, '');
+  return `${(u / 10000000000000000n).toLocaleString('en-US')}${frac ? '.' + frac : ''} Gubbys`;
+}
+// ~$25, ~$7.50, ~$5.88 billion. Under a cent there's nothing to round to, so that stays exact: $0.00002
+function gubbyUsdText(v) {
+  const u = gubbyUnitsOf(v), all = u * 653353053n;   // (10^17 of these are a cent)
+  if (!u) return '$0';
+  if (u < usdToUnits(1)) {   // (5 digits that count, zeros at the end left out)
+    const cut = 10n ** BigInt(Math.max(0, all.toString().length - 5));
+    return '$0.' + ((all + cut / 2n) / cut * cut).toString().padStart(19, '0').replace(/0+$/, '');
+  }
+  const cents = (all + 50000000000000000n) / 100000000000000000n;
+  const two = h => `${(h / 100n).toLocaleString('en-US')}${h % 100n ? '.' + String(h % 100n).padStart(2, '0') : ''}`;   // (of hundredths)
+  for (const [word, zeros] of [['trillion', 12n], ['billion', 9n]]) {
+    const h = (cents + 10n ** zeros / 2n) / 10n ** zeros;
+    if (h >= 100n) return `~$${two(h)} ${word}`;
+  }
+  return `~$${two(cents)}`;
+}
+function gubbyText(v) { return gubbyExact ? gubbyExactText(v) : gubbyUsdText(v); }
+// (the other way of showing it, for a tooltip)
+const gubbyOther = v => (gubbyExact ? gubbyUsdText(v) : gubbyExactText(v));
+// In a sentence: "~$25 in GubbyCoin" or "0.0000382641543061 Gubbys"
+function gubbySay(v) { return gubbyText(v) + (gubbyExact ? '' : ' in GubbyCoin'); }
+// The same next to the coin, which already says what it is
+const gubbyHTML = (v, size = 13) => `${gubbyIconSVG(size)}<span class="gubby-amt">${esc(gubbyText(v).replace(/ Gubbys$/, ''))}</span>`;
+// What an item costs, as text, and with its icon for a button
+function itemCostText(item) { return itemCents(item) ? gubbySay(itemUnits(item)) : `${fmtOrbs(shopPriceOf(item))} Orbs`; }
+function itemCostHTML(item, size = 13) { return itemCents(item) ? gubbyHTML(itemUnits(item), size) : `${orbIconSVG(size)}<span>${fmtOrbs(shopPriceOf(item))}</span>`; }
+// For sorting by price: Orbs first, then GubbyCoin by what it's worth
+const itemCostRank = item => (itemCents(item) ? 1e15 + itemCents(item) : shopPriceOf(item));
+// What a lot of items cost together. orbItems: how many of them cost Orbs (free ones too), so whether a card is needed
+function itemsCost(items) {
+  const c = { orbs: 0, cents: 0, orbItems: 0, gubbyItems: 0 };
+  items.forEach(i => { const n = itemCents(i); if (n) { c.cents += n; c.gubbyItems++; } else { c.orbs += shopPriceOf(i); c.orbItems++; } });
+  return { ...c, units: usdToUnits(c.cents) };
+}
+// "1.2k Orbs and ~$25 in GubbyCoin", each only if it isn't 0
+const costSay = (orbs, units) => [orbs > 0 || !units ? `${fmtOrbs(orbs)} Orbs` : '', units ? gubbySay(units) : ''].filter(Boolean).join(' and ');
+const costHTML = (orbs, units, size = 12) => [orbs > 0 || !units ? `<span class="cost-part">${orbIconSVG(size)}<span>${fmtOrbs(orbs)}</span></span>` : '', units ? `<span class="cost-part">${gubbyHTML(units, size)}</span>` : ''].filter(Boolean).join('');
+// The GubbyCoin someone has, in units. It's asked for when it isn't known yet, or when what is known isn't enough. null: couldn't be loaded.
+const myGubbyUnits = () => (window.bankGubbyReady && bankGubbyReady() ? gubbyUnitsOf(bankGetMainGubby()) : null);
+async function gubbyBalance(need = 0n) {
+  const known = myGubbyUnits();
+  if (known != null && known >= need) return known;
+  const r = typeof window.bankLoadGubbySummary === 'function' ? await bankLoadGubbySummary(true) : null;
+  return r ? myGubbyUnits() : null;
+}
+// Before something is paid with GubbyCoin: what they have, or null after saying what's missing.
+async function gubbyEnough(units, what) {
+  const have = await gubbyBalance(units);
+  if (have == null) { toast('Your GubbyCoin could not be loaded. Try again.', 'error'); return null; }
+  if (have >= units) return have;
+  toast(`${what} ${gubbySay(units)}. You have ${gubbyText(have)}, so ${gubbyText(units - have)} is missing.`, 'error');
+  return null;
+}
+// An answer of the server that took GubbyCoin: the Bank and the subscriptions know the new balance at once
+function gubbyPaid(r) {
+  if (!r || r.balanceUnits == null) return;
+  if (typeof window.bankApplyGubbyPayload === 'function') bankApplyGubbyPayload(r);
+  subCache.gubbyText = r.balance || '0';
+}
+function applyGubbyExact() { const t = $('a11y-gubby-usd-toggle'); if (t) t.checked = !gubbyExact; }
+function keepGubbyExact(exact) {
+  gubbyExact = exact;
+  try { localStorage.setItem(GUBBY_EXACT_KEY, exact ? '1' : '0'); } catch (e) {}
+  applyGubbyExact();
+  if (!myProfile) return;
+  refreshOpenShopPanes();
+  renderSubscriptionsIfOpen();
+  if (typeof window.bankRedraw === 'function') bankRedraw();
+}
+function setGubbyExact(exact) {
+  keepGubbyExact(exact);
+  if (myUid) db.collection('users').doc(myUid).update({ a11yGubbyExact: exact }).catch(() => {});
+}
+function syncGubbyExactFromProfile(p) { if (p && typeof p.a11yGubbyExact === 'boolean' && p.a11yGubbyExact !== gubbyExact) keepGubbyExact(p.a11yGubbyExact); }
+Object.assign(window, { gubbyText, gubbyExactText, gubbyUsdText, gubbyUnitsFrom, gubbySay, gubbyIconSVG, gubbyShownExact: () => gubbyExact });
+
 // An avatar item's picture. One without (its picture couldn't be made) gets the F6 body, drawn flat.
 const AVATAR_FIGURE = `<svg viewBox="-1 -1 42 54.5" class="av-figure" aria-hidden="true">${[[13.75, 0, 12.5, 12.5], [10, 12.5, 20, 20], [0, 12.5, 10, 20], [30, 12.5, 10, 20], [10, 32.5, 10, 20], [20, 32.5, 10, 20]].map(([x, y, w, h]) => `<rect x="${x + 0.4}" y="${y + 0.4}" width="${w - 0.8}" height="${h - 0.8}" rx="1.5"/>`).join('')}</svg>`;
 const avatarPicHTML = item => (item.pic ? `<img class="av-pic" src="${esc(item.pic)}" alt="" loading="lazy" draggable="false">` : AVATAR_FIGURE);
@@ -24244,9 +24375,9 @@ function defaultPingCardHTML() {
 }
 // What you own keeps its price (#164): beside its button, or in the line over it where the buttons need the whole width
 function sicOwnHTML(item, controls, tall) {
-  if (!Number.isFinite(Number(item.price)) || item.price == null) return controls;
-  const price = shopPriceOf(item);
-  return `<div class="sic-own${tall ? ' is-tall' : ''}"><span class="sic-price" title="${esc(price.toLocaleString())} Orbs">${orbIconSVG(13)}<span>${fmtOrbs(price)}</span></span>${controls}</div>`;
+  const coin = itemCents(item) > 0;
+  if (!coin && (!Number.isFinite(Number(item.price)) || item.price == null)) return controls;
+  return `<div class="sic-own${tall || (coin && gubbyExact) ? ' is-tall' : ''}"><span class="sic-price"${coin ? shopPriceTip(item) : ` title="${esc(shopPriceOf(item).toLocaleString())} Orbs"`}>${itemCostHTML(item)}</span>${controls}</div>`;
 }
 function shopItemCardHTML(key, item, showKind) {
   const def = SHOP_CATEGORY_DEFS[key];
@@ -24255,7 +24386,7 @@ function shopItemCardHTML(key, item, showKind) {
   const onWay = !owned && window.FxShopPlus && typeof FxShopPlus.cardButtonHTML === 'function' ? FxShopPlus.cardButtonHTML(key, item.id) : '';   // (#128)
   if (key === 'music') {
     if (!owned) {
-      controls = onWay || `<button class="sic-btn" data-action="buy"${shopPriceTip(item)}>${orbIconSVG(13)}<span>${fmtOrbs(shopPriceOf(item))}</span></button>`;
+      controls = onWay || `<button class="sic-btn" data-action="buy"${shopPriceTip(item)}>${itemCostHTML(item)}</button>`;
     } else {
       const isCur = !!(musicTrack && musicTrack.id === item.id && musicAudio);
       const isPlaying = isCur && !musicPaused && !musicAudio.paused;
@@ -24265,7 +24396,7 @@ function shopItemCardHTML(key, item, showKind) {
   } else {
     const equipped = key === 'badges' || key === 'avatar' ? owned && itemWorn(key, item.id) : (myProfile[def.equipField] === item.id);
     const action = equipped ? 'unequip' : owned ? 'equip' : 'buy';
-    const label = equipped ? 'Unequip' : owned ? 'Equip' : `${orbIconSVG(13)}<span>${fmtOrbs(shopPriceOf(item))}</span>`;
+    const label = equipped ? 'Unequip' : owned ? 'Equip' : itemCostHTML(item);
     const priceTip = action === 'buy' ? shopPriceTip(item) : '';
     const actionBtn = action === 'buy' && onWay ? onWay : `<button class="sic-btn${equipped ? ' is-equipped' : owned ? ' is-owned' : ''}" data-action="${action}"${priceTip}>${label}</button>`;
     controls = key === 'pings'
@@ -24410,12 +24541,14 @@ function myBuffs() {
 const buffSeen = price => (myBuffs().discount > 0 ? { seen: price } : {});
 // What a Shop item costs you after the Blessing of Giving and then the Factory's discount (#128, shop-plus.js): whole
 // Orbs, the same math as the server.
+// (0 for what costs GubbyCoin: no discount lowers that, and it never counts into a sum of Orbs)
 function shopPriceOf(item) {
-  const p = Number(item && item.price) || 0, pct = myBuffs().discount;
+  const p = itemCents(item) ? 0 : Number(item && item.price) || 0, pct = myBuffs().discount;
   const g = pct > 0 && p > 0 ? p - Math.floor(p * pct / 100) : p;
   return window.FxShopPlus && typeof FxShopPlus.applyFactory === 'function' ? FxShopPlus.applyFactory(g) : g;
 }
 function shopPriceTip(item) {
+  if (itemCents(item)) return ` title="${esc(gubbyOther(itemUnits(item)))}"`;
   const full = Number(item && item.price) || 0, now = shopPriceOf(item);
   if (now < full) {
     const giving = myBuffs().discount, factory = window.FxShopPlus && typeof FxShopPlus.factoryPct === 'function' ? Math.round(FxShopPlus.factoryPct() * 1000) / 10 : 0;
@@ -24573,7 +24706,7 @@ function renderProfileWishList(p, username, isSelf, isBot) {
   if (Array.isArray(p.favorites) && p.favorites.length) ensureCatalogsLoaded();   // (staff-made items on it)
   if (Array.isArray(p.favorites) && p.favorites.some(k => String(k).startsWith('avatar:'))) ensureAvatarItems();   // (this draws again when they're in)
   const all = favEntries(p).filter(e => SHOP_CATEGORY_DEFS[e.cat] && e.id !== '__default__'), want = all.filter(e => !e.owned);
-  if (profileWishSort !== 'new') want.sort((a, b) => (shopPriceOf(a.item) - shopPriceOf(b.item)) * (profileWishSort === 'low' ? 1 : -1));
+  if (profileWishSort !== 'new') want.sort((a, b) => (itemCostRank(a.item) - itemCostRank(b.item)) * (profileWishSort === 'low' ? 1 : -1));
   const list = [...want, ...all.filter(e => e.owned)], coming = comingTo(p), who = displayNameOf(p);
   $('profile-wish-count').textContent = `${list.length} Item${list.length === 1 ? '' : 's'}`;
   $('profile-wish-note').classList.toggle('hidden', !isSelf);
@@ -24587,10 +24720,10 @@ function renderProfileWishList(p, username, isSelf, isBot) {
   }
   const shown = profileWishOpen === username ? list : list.slice(0, 24);
   box.innerHTML = `<div class="pw-grid">${shown.map(e => {
-    const name = String(e.item.name || ''), kind = SHOP_KIND_LABELS[e.cat] || '', way = !e.owned && coming.has(`${e.cat}:${e.id}`), price = shopPriceOf(e.item);
-    const says = e.owned ? (isSelf ? 'You have it' : 'They have it') : way ? 'On its way' : `${price.toLocaleString()} Orbs`;
+    const name = String(e.item.name || ''), kind = SHOP_KIND_LABELS[e.cat] || '', way = !e.owned && coming.has(`${e.cat}:${e.id}`);
+    const says = e.owned ? (isSelf ? 'You have it' : 'They have it') : way ? 'On its way' : itemCents(e.item) ? itemCostText(e.item) : `${shopPriceOf(e.item).toLocaleString()} Orbs`;
     const does = e.owned || way ? '' : isSelf ? '. Open it in the Shop' : `. Buy it for ${who}`;
-    const cap = e.owned || way ? `<span class="pw-price">${says}</span>` : `<span class="${isSelf ? 'pw-price' : 'pw-buy'}">${isSelf ? '' : 'Buy '}${orbIconSVG(12)}${fmtOrbs(price)}</span>`;
+    const cap = e.owned || way ? `<span class="pw-price">${says}</span>` : `<span class="${isSelf ? 'pw-price' : 'pw-buy'}">${isSelf ? '' : 'Buy '}${itemCostHTML(e.item, 12)}</span>`;
     return `<div class="pw-tile${e.owned ? ' is-owned' : way ? ' is-coming' : ''}" data-cat="${e.cat}" data-id="${esc(e.id)}">
       <button type="button" class="pw-hit" title="${esc(name)} (${esc(kind)})" aria-label="${esc(`${name}, ${kind}: ${says}${does}`)}"${does ? '' : ' aria-disabled="true"'}><span class="pw-art">${wishTileArt(e.cat, e.item, p)}</span>${e.owned ? '<span class="pw-have"><svg viewBox="0 0 24 24" width="46" height="46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 13L9 17.5 19.5 7"/></svg></span>' : ''}<span class="pw-cap"><span class="pw-name">${esc(name)}</span>${cap}</span></button>
       ${isSelf ? `<button type="button" class="pw-off" title="Remove" aria-label="Remove ${esc(name)} from your wishlist">${X_ICON}</button>` : ''}</div>`;
@@ -24609,17 +24742,21 @@ async function giftWishItem(username, cat, id) {
   const def = SHOP_CATEGORY_DEFS[cat], item = def && shopItemOf(cat, id);
   if (!item || shopBuying || !myProfile) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
-  const who = displayNameOf(profileCache[username] || { username }), price = shopPriceOf(item);
+  const who = displayNameOf(profileCache[username] || { username }), price = shopPriceOf(item), units = itemUnits(item);
+  const have = units ? await gubbyEnough(units, `${item.name} costs`) : 0n;
+  if (have == null) return;
   confirmAction({
-    title: `Buy ${item.name} for ${who}?`, body: `Costs ${price.toLocaleString()} Orbs. It is sent to them.`, confirmLabel: 'Buy It', danger: false,
+    title: `Buy ${item.name} for ${who}?`, body: units ? `Costs ${gubbySay(units)}. You have ${gubbyText(have)}. It is sent to them.` : `Costs ${price.toLocaleString()} Orbs. It is sent to them.`, confirmLabel: 'Buy It', danger: false,
     onConfirm: async () => {
       if (shopBuying) return;
       shopBuying = true;
       try {
         await flushEarn();
-        const r = typeof bankWithPayment === 'function'
+        // (GubbyCoin comes off the Main Card by itself, so there's no card to pick)
+        const r = units ? await orbsCall('giftshop', { to: username, cat, id, gubby: String(units) }) : typeof bankWithPayment === 'function'
           ? await bankWithPayment(`Buy ${item.name} for ${who}`, price, pay => orbsCall('giftshop', { to: username, cat, id, ...buffSeen(price), ...pay }))
           : await orbsCall('giftshop', { to: username, cat, id, ...buffSeen(price) });
+        gubbyPaid(r);
         const b = buffObj(myProfile.buffs);
         if (r && r.buffs) myProfile.buffs = { ...b, ...r.buffs };   // (the three buffs of Giving, right away)
         // (#128: by delivery, it's theirs once it gets there; the buffs run from now on)
@@ -24632,7 +24769,7 @@ async function giftWishItem(username, cat, id) {
         }
         if (r && r.orbs != null) myProfile.orbs = r.orbs;
         wishCopies(username).forEach(x => { x[def.ownedField] = [...new Set([...(x[def.ownedField] || []), id])]; });
-        myProfile.buffs = { ...buffObj(myProfile.buffs), given: buffNum(b.given) + (Number(item.price) || 0), gifts: buffNum(b.gifts) + 1 };
+        myProfile.buffs = { ...buffObj(myProfile.buffs), given: buffNum(b.given) + (units ? 0 : Number(item.price) || 0), gifts: buffNum(b.gifts) + 1 };
         toast(`You bought ${item.name} for ${who}.` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : ''));
         eggFindOnce('wishgranted');
         syncBuffsButton();
@@ -24809,21 +24946,22 @@ const SHOP_COLLECTIONS = [
 ];
 const SHOP_PAGE_SIZE = 48;
 let shopActiveTab = 'featured';
-// The Shop's sections: handcrafted and staff-made items, the Great Shop Rush (gsr_*), and the Main Hall's own goods
-const SHOP_SECTIONS = { classic: 'Original Shop', rush: 'Shop Rush', hall: 'Main Hall' };
+// The Shop's sections: everything together, handcrafted and staff-made items, the ones that cost GubbyCoin, the Great Shop
+// Rush (gsr_*), and the Main Hall's own goods. An item is in one of them and in All.
+const SHOP_SECTIONS = { all: 'All', classic: 'Original Shop', gubby: 'Gubby Shop', rush: 'Shop Rush', hall: 'Main Hall' };
+const SHOP_SECTION_KEYS = Object.keys(SHOP_SECTIONS).filter(m => m !== 'all');
 let shopSectionMode = 'classic';
 const shopLimits = {};
 const shopFilters = {};
 function isShopRushItem(item) {
   return !!(item && (item.gsr === true || (typeof item.id === 'string' && item.id.startsWith('gsr_'))));
 }
-function shopItemInSection(item, mode = shopSectionMode) {
-  if (mode === 'all') return true;
-  return mode === (item.hall ? 'hall' : isShopRushItem(item) ? 'rush' : 'classic');
-}
+const shopSectionOfItem = item => (item.hall ? 'hall' : itemCents(item) ? 'gubby' : isShopRushItem(item) ? 'rush' : 'classic');
+function shopItemInSection(item, mode = shopSectionMode) { return mode === 'all' || mode === shopSectionOfItem(item); }
 // What a search found in the other sections (n: how many in each), with a button that goes there. any: there were hits here too
 function shopCrossHints(n, any) {
-  return Object.keys(SHOP_SECTIONS).filter(m => m !== shopSectionMode && n[m] > 0).map((m, i) => `<div class="shop-cross-hint"><span>${any || i ? `Also found ${n[m].toLocaleString()} in ${SHOP_SECTIONS[m]}.` : `No matches in ${SHOP_SECTIONS[shopSectionMode]}, but ${n[m].toLocaleString()} matched in ${SHOP_SECTIONS[m]}.`}</span><button type="button" class="shop-rush-switch-btn" data-switch-section="${m}">View in ${SHOP_SECTIONS[m]} (${n[m].toLocaleString()})</button></div>`).join('');
+  if (shopSectionMode === 'all') return '';   // (there is nothing outside of it)
+  return SHOP_SECTION_KEYS.filter(m => m !== shopSectionMode && n[m] > 0).map((m, i) => `<div class="shop-cross-hint"><span>${any || i ? `Also found ${n[m].toLocaleString()} in ${SHOP_SECTIONS[m]}.` : `No matches in ${SHOP_SECTIONS[shopSectionMode]}, but ${n[m].toLocaleString()} matched in ${SHOP_SECTIONS[m]}.`}</span><button type="button" class="shop-rush-switch-btn" data-switch-section="${m}">View in ${SHOP_SECTIONS[m]} (${n[m].toLocaleString()})</button></div>`).join('');
 }
 function shopGridClass(key) {
   return 'shop-grid' + ((key === 'music' || key === 'pings') ? ' music-shop-grid' : (key === 'themes' || key === 'banners') ? ' theme-shop-grid' : '');
@@ -25086,25 +25224,29 @@ async function saveShopEditCats(type, id, item, [picked, made]) {   // (picked, 
   if (JSON.stringify([next.list, [...next.gone], next.assign]) === JSON.stringify([shopCatCfg.list, [...shopCatCfg.gone], shopCatCfg.assign])) return true;
   return saveShopCatCfg(next);
 }
-function shopCatalogCounts(mode = 'all') {
-  let total = 0;
-  const counts = {};
-  Object.entries(SHOP_CATEGORY_DEFS).forEach(([k, def]) => {
-    const n = def.catalog.filter(i => !i.disabled && shopItemInSection(i, mode)).length + (k === 'pings' && (mode === 'classic' || mode === 'all') ? 1 : 0);
-    counts[k] = n; total += n;
-  });
-  return { total, counts };
+// How many items each section has, in total and of each kind: { all: { total, counts: { themes: 12, ... } }, classic: ... }
+function shopCounts() {
+  const out = {};
+  Object.keys(SHOP_SECTIONS).forEach(m => { out[m] = { total: 0, counts: Object.fromEntries(Object.keys(SHOP_CATEGORY_DEFS).map(k => [k, 0])) }; });
+  const add = (m, k) => { [m, 'all'].forEach(x => { out[x].total++; out[x].counts[k]++; }); };
+  Object.entries(SHOP_CATEGORY_DEFS).forEach(([k, def]) => def.catalog.forEach(i => { if (!i.disabled) add(shopSectionOfItem(i), k); }));
+  add('classic', 'pings');   // (the free Default Ping)
+  return out;
 }
 function syncShopSectionBar() {
   // (Favorites, Bundles, Delivery and the Holiday tab show the same thing either way, so the switch isn't there)
   $('shop-section-bar').classList.toggle('hidden', shopActiveTab !== 'featured' && !SHOP_CATEGORY_DEFS[shopActiveTab]);
   let activeCounts = {};
+  const all = shopCounts();
   Object.keys(SHOP_SECTIONS).forEach(m => {
-    const c = shopCatalogCounts(m), on = shopSectionMode === m, btn = $('shop-sec-' + m), n = $(`shop-sec-${m}-cnt`);
+    const c = all[m], on = shopSectionMode === m, btn = $('shop-sec-' + m), n = $(`shop-sec-${m}-cnt`);
     if (on) activeCounts = c.counts;
     if (n) n.textContent = c.total.toLocaleString();
     if (btn) { btn.classList.toggle('on', on); btn.setAttribute('aria-selected', String(on)); }
   });
+  // (on a narrow screen they scroll sideways: the picked one is always in sight)
+  const bar = $('shop-section-bar'), cur = $('shop-sec-' + shopSectionMode);
+  if (cur && bar.scrollWidth > bar.clientWidth) { const off = cur.getBoundingClientRect(), box = bar.getBoundingClientRect(); if (off.left < box.left || off.right > box.right) bar.scrollLeft += off.left - box.left - (box.width - off.width) / 2; }
   document.querySelectorAll('.shop-browse-opt[data-shop-tab]').forEach(opt => {
     if (!opt.dataset.baseLabel) opt.dataset.baseLabel = opt.textContent.trim();
     const cnt = Number(activeCounts[opt.dataset.shopTab]) || 0;
@@ -25114,7 +25256,7 @@ function syncShopSectionBar() {
 }
 function switchShopSection(mode) {
   shopSectionMode = SHOP_SECTIONS[mode] ? mode : 'classic';
-  if (shopSectionMode === 'hall') loadHallGoods().catch(() => toast('Some items could not load. Check your connection and try again.', 'error'));
+  if (shopSectionMode === 'hall' || shopSectionMode === 'all') loadHallGoods().catch(() => toast('Some items could not load. Check your connection and try again.', 'error'));
   Object.keys(shopLimits).forEach(k => delete shopLimits[k]);
   Object.values(shopFilters).forEach(f => { if (f) { f.sec = 'all'; f.cats = []; } });
   syncShopSectionBar();
@@ -25127,8 +25269,9 @@ function wireShopSectionSwitches(wrap) {
     btn.onclick = () => switchShopSection(btn.dataset.switchSection);
   });
 }
+// What's left to buy: how many items, what they cost in Orbs, and the GubbyCoin for the ones that cost that (gubby, in units)
 function shopUnownedSummary() {
-  let count = 0, total = 0;
+  const left = [];
   const seenByField = {}, pend = shopPendingKeys();   // (#128: what's on its way isn't bought again)
   Object.entries(SHOP_CATEGORY_DEFS).forEach(([key, def]) => {
     if (key === 'avatar' && avatarItemsState !== 'ok') return;   // (the server doesn't sell them before their table is there)
@@ -25137,16 +25280,16 @@ function shopUnownedSummary() {
     def.catalog.forEach(item => {
       if (!item || item.disabled || have.has(item.id) || seen.has(item.id) || pend.has(`${key}:${item.id}`)) return;
       seen.add(item.id);
-      count++;
-      total += shopPriceOf(item);
+      left.push(item);
     });
   });
-  return { count, total };
+  const c = itemsCost(left);
+  return { count: left.length, total: c.orbs, gubby: c.units, gubbyCount: c.gubbyItems };
 }
 function updateBuyEntireShopBtn() {
   const top = $('shop-buy-entire-btn');
   if (!top || !myProfile) return;
-  const { count, total } = shopUnownedSummary();
+  const { count, total, gubby } = shopUnownedSummary();
   if (!count) {
     top.classList.add('is-done');
     top.disabled = true;
@@ -25154,72 +25297,88 @@ function updateBuyEntireShopBtn() {
   } else {
     top.classList.remove('is-done');
     top.disabled = false;
-    top.innerHTML = `Buy Entire Shop ${orbIconSVG(12)}<span>${fmtOrbs(total)}</span>`;
-    top.title = `Buy all ${count.toLocaleString()} remaining items across every category (${total.toLocaleString()} Orbs)`;
+    top.innerHTML = `Buy Entire Shop ${costHTML(total, gubby)}`;
+    top.title = `Buy all ${count.toLocaleString()} remaining items across every category (${total.toLocaleString()} Orbs${gubby ? ' and ' + gubbySay(gubby) : ''})`;
   }
 }
 async function promptBuyEntireShop() {
   if (!myProfile || shopBuying) return;
-  await Promise.all([loadHallGoods().catch(() => {}), ensureAvatarItems().then(() => Promise.race([avatarItemsIn, new Promise(r => setTimeout(r, 5000))])).catch(() => {})]);   // (so the price has them in it)
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
-  const { count, total } = shopUnownedSummary();
-  if (!count) { toast(shopPendingKeys().size ? 'Everything you don\'t own is already on its way.' : 'You already own the entire Shop.'); return; }
-  const body = hasInfiniteOrbs(myProfile)
-    ? `Buy all ${count.toLocaleString()} remaining items across every category in the Shop? Nothing gets equipped.`
-    : `Buy all ${count.toLocaleString()} remaining items across every category in the Shop for ${fmtOrbs(total)} Orbs (${total.toLocaleString()} Orbs)? Nothing gets equipped.`;
-  confirmAction({ title: 'Buy Entire Shop', body, confirmLabel: 'Buy Entire Shop', danger: false, onConfirm: () => buyEntireShop(total) });
+  shopBuying = true;
+  let t = null;
+  try {
+    if (platformRank(myProfile) >= 2) await syncShopPrices();
+    t = await orbsCall('buyshop', { ask: true });   // (what it all costs, from the server: it buys nothing)
+  } catch (e) {
+    toast(e.status === 409 ? shopPendingKeys().size ? 'Everything you don\'t own is already on its way.' : 'You already own the entire Shop.' : e.message || 'The price could not be loaded. Try again.', e.status === 409 ? undefined : 'error');
+  } finally { shopBuying = false; }
+  if (t) await askEntireShop(t, '');
 }
-async function buyEntireShop(total = shopUnownedSummary().total) {
+// The question before everything is bought. Both prices are in it, or the one that isn't 0. Somebody without enough GubbyCoin isn't asked.
+async function askEntireShop(t, first) {
+  const gubby = gubbyUnitsOf(t.gubby), cost = (t.total > 0 || !gubby ? `${t.total >= 1e4 ? `${fmtOrbs(t.total)} Orbs (${t.total.toLocaleString()} Orbs)` : `${t.total.toLocaleString()} Orbs`}` : '') + (gubby ? `${t.total > 0 ? ' and ' : ''}${gubbySay(gubby)}` : '');
+  const have = gubby ? await gubbyEnough(gubby, `Everything you don't own costs${t.total > 0 ? ` ${fmtOrbs(t.total)} Orbs and` : ''}`) : 0n;
+  if (have == null) return;
+  confirmAction({ title: 'Buy Entire Shop', body: `${first}Buy all ${t.count.toLocaleString()} remaining items in the Shop for ${cost}? ${gubby ? `You have ${gubbySay(have)}. ` : ''}Nothing gets equipped.`, confirmLabel: 'Buy Entire Shop', danger: false, onConfirm: () => buyEntireShop(t) });
+}
+async function buyEntireShop({ total, gubby, count, gubbyCount }) {
   if (shopBuying) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   shopBuying = true;
   try {
     await flushEarn();
     if (myProfile && platformRank(myProfile) >= 2) await syncShopPrices();
-    // (`price`: what this page showed. The server never charges more: it answers with the new total, and you're asked again)
-    const r = typeof bankWithPayment === 'function'
-      ? await bankWithPayment('Buy Entire Shop', total, pay => orbsCall('buyshop', { ...pay, price: total }))
-      : await orbsCall('buyshop', { price: total });
-    if (shopDeliveryAnswer(r, 'The Entire Shop')) return;   // (#128)
-    Object.entries(r.added || {}).forEach(([field, ids]) => {
+    // (`price` and `gubby`: what this page showed. The server never charges more: it answers with the new totals, and you're asked again)
+    const send = pay => orbsCall('buyshop', { ...pay, price: total, gubby: String(gubby || 0) });
+    const r = typeof bankWithPayment === 'function' && count > (gubbyCount || 0) ? await bankWithPayment('Buy Entire Shop', total, send) : await send({});
+    gubbyPaid(r);
+    Object.entries(r.added || {}).forEach(([field, ids]) => {   // (with deliveries: only what was paid with GubbyCoin)
       myProfile[field] = [...new Set([...(myProfile[field] || []), ...ids])];
     });
+    if (shopDeliveryAnswer(r, 'The Entire Shop')) {   // (#128; what costs GubbyCoin is there at once)
+      if (gubbyUnitsOf(r.gubby)) toast(`Bought ${(gubbyCount || 0).toLocaleString()} ${gubbyCount === 1 ? 'item' : 'items'} for ${gubbySay(gubbyUnitsOf(r.gubby))}.`);
+      checkAllBadges(); return;
+    }
     if (r.orbs != null) myProfile.orbs = r.orbs;
-    toast(`Bought ${Number(r.count || 0).toLocaleString()} items across the entire Shop for ${fmtOrbs(r.total)} Orbs` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '!');
+    toast(`Bought ${Number(r.count || 0).toLocaleString()} items across the entire Shop for ${costSay(r.total, gubbyUnitsOf(r.gubby))}` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '!');
     if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
     checkAllBadges();
     refreshOpenShopPanes();
   } catch (e) {
-    if (e.total > total) {
-      confirmAction({ title: 'Buy Entire Shop', body: `The Shop has changed. Everything you don't own is now ${fmtOrbs(e.total)} Orbs (${e.total.toLocaleString()} Orbs). Buy it?`, confirmLabel: 'Buy Entire Shop', danger: false, onConfirm: () => buyEntireShop(e.total) });
-    } else if (!e.cancelled) toast(e.message || 'Could not buy the entire Shop.', 'error');
+    if (e.status === 409 && e.count > 0) askEntireShop(e, 'The Shop has changed. ');
+    else if (!e.cancelled) toast(e.message || 'Could not buy the entire Shop.', 'error');
   } finally { shopBuying = false; }
 }
 if ($('shop-buy-entire-btn')) $('shop-buy-entire-btn').onclick = promptBuyEntireShop;
+// The Gubby Shop's own line: what you have, and the way to more
+function gubbyShopRowHTML() {
+  const have = myGubbyUnits();
+  return `<div class="shop-gubby-row"><span class="shop-gubby-have">${gubbyIconSVG(18)}<span>You have <b id="shop-gubby-bal">${have == null ? '...' : esc(gubbyText(have))}</b></span></span><button type="button" class="shop-rush-switch-btn" data-open-gubby="1">Open GubbyCoin</button></div>`;
+}
 function renderShopFeatured() {
   const wrap = $('shop-pane-featured');
   const keys = SHOP_FEATURED_ORDER.concat(Object.keys(SHOP_CATEGORY_DEFS).filter(k => !SHOP_FEATURED_ORDER.includes(k)));
   const q = ($('shop-search').value || '').trim().toLowerCase();
-  const sectionLabel = SHOP_SECTIONS[shopSectionMode];
+  const inSection = shopSectionMode === 'all' ? '' : ` in ${SHOP_SECTIONS[shopSectionMode]}`;
   if (q) {
     // Search within the active section across all categories, while surfacing any hits in the other sections
-    const hits = [], otherHits = { classic: 0, rush: 0, hall: 0 };
+    const hits = [], otherHits = Object.fromEntries(SHOP_SECTION_KEYS.map(m => [m, 0]));
     keys.forEach(key => {
       const def = SHOP_CATEGORY_DEFS[key];
       if (!def) return;
       def.catalog.forEach(item => {
         if (item.disabled || !shopItemMatchesQuery(item, q)) return;
         if (shopItemInSection(item, shopSectionMode)) hits.push({ key, item });
-        else otherHits[item.hall ? 'hall' : isShopRushItem(item) ? 'rush' : 'classic']++;
+        else otherHits[shopSectionOfItem(item)]++;
       });
     });
     const lim = shopLimits.featured || SHOP_PAGE_SIZE;
     const shown = hits.slice(0, lim);
     wrap.innerHTML = (hits.length
-      ? `<div class="shop-section-label">Search results in ${sectionLabel} (${hits.length.toLocaleString()} found)</div>`
+      ? `<div class="shop-section-label">Search results${inSection} (${hits.length.toLocaleString()} found)</div>`
         + `<div class="shop-grid">${shown.map(h => shopItemCardHTML(h.key, h.item, true)).join('')}</div>`
         + (hits.length > shown.length ? `<div class="shop-load-more-wrap"><button type="button" class="shop-load-more-btn" data-shop-more="featured">Load ${Math.min(SHOP_PAGE_SIZE, hits.length - shown.length)} more</button><div class="shop-load-more-sub">Showing ${shown.length.toLocaleString()} of ${hits.length.toLocaleString()} results</div></div>` : '')
-      : `<div class="shop-empty-state"><b>Nothing found in ${sectionLabel}</b><span>Try a different search${Object.values(otherHits).some(n => n > 0) ? '' : ' or another section'}.</span></div>`)
+      : `<div class="shop-empty-state"><b>Nothing found${inSection}</b><span>Try a different search${!inSection || Object.values(otherHits).some(n => n > 0) ? '' : ' or another section'}.</span></div>`)
       + shopCrossHints(otherHits, hits.length > 0);
     wireShopCardButtons(wrap);
     wireShopSectionSwitches(wrap);
@@ -25227,15 +25386,15 @@ function renderShopFeatured() {
     if (more) more.onclick = () => { shopLimits.featured = (shopLimits.featured || SHOP_PAGE_SIZE) + SHOP_PAGE_SIZE; renderShopFeatured(); };
     return;
   }
-  const activeCounts = shopCatalogCounts(shopSectionMode);
+  const activeCounts = shopCounts()[shopSectionMode];
   const rem = shopUnownedSummary();
   const pillOrder = ['avatar', 'themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'masks', 'profile_effects', 'badges', 'titles', 'pings', 'music', 'fonts'];
-  const buyEntireHeroBtn = `<button type="button" class="shop-buy-entire-btn${rem.count ? '' : ' is-done'}" id="shop-buy-entire-hero"${rem.count ? '' : ' disabled'}>${rem.count ? `Buy Entire Shop (${rem.count.toLocaleString()}) ${orbIconSVG(12)}<span>${fmtOrbs(rem.total)}</span>` : shopPendingKeys().size ? 'The Rest Is On Its Way' : 'Entire Shop Owned'}</button>`;
+  const buyEntireHeroBtn = `<button type="button" class="shop-buy-entire-btn${rem.count ? '' : ' is-done'}" id="shop-buy-entire-hero"${rem.count ? '' : ' disabled'}>${rem.count ? `Buy Entire Shop (${rem.count.toLocaleString()}) ${costHTML(rem.total, rem.gubby)}` : shopPendingKeys().size ? 'The Rest Is On Its Way' : 'Entire Shop Owned'}</button>`;
   const heroBanner = `<div class="shop-rush-banner">
-        <span class="shop-rush-title">${{ classic: 'Original Shop', rush: 'The Great Shop Rush', hall: 'The Main Hall' }[shopSectionMode]}</span>
-        <div class="shop-rush-sub">${{ classic: 'Handcrafted items from before The Great Shop Rush, plus staff-made releases.', rush: 'Generated variations of themes, nameplates, profile frames, banners, avatar decorations and profile effects.', hall: 'The items made for the shops of the Main Hall, at the same price as there.' }[shopSectionMode]}</div>
+        <span class="shop-rush-title">${{ all: 'The Entire Shop', classic: 'Original Shop', gubby: 'Gubby Shop', rush: 'The Great Shop Rush', hall: 'The Main Hall' }[shopSectionMode]}</span>
+        <div class="shop-rush-sub">${{ all: 'Every item from all sections of the Shop.', gubby: 'Items that cost GubbyCoin instead of Orbs.', classic: 'Handcrafted items from before The Great Shop Rush, plus staff-made releases.', rush: 'Generated variations of themes, nameplates, profile frames, banners, avatar decorations and profile effects.', hall: 'The items made for the shops of the Main Hall, at the same price as there.' }[shopSectionMode]}</div>
         <div class="shop-rush-pills">${pillOrder.filter(k => activeCounts.counts[k] > 0).map(k => `<button type="button" class="shop-rush-pill" data-jump-tab="${k}">${esc(SHOP_CATEGORY_DEFS[k].label)} <span>${activeCounts.counts[k].toLocaleString()}</span></button>`).join('')}</div>
-        ${buyEntireHeroBtn}${shopSectionMode === 'hall' && hallSeen() ? '<button type="button" class="shop-rush-switch-btn" data-open-hall="1">Go to the Main Hall</button>' : ''}
+        ${shopSectionMode === 'gubby' ? gubbyShopRowHTML() : buyEntireHeroBtn}${shopSectionMode === 'hall' && hallSeen() ? '<button type="button" class="shop-rush-switch-btn" data-open-hall="1">Go to the Main Hall</button>' : ''}
       </div>`;
   const sections = [heroBanner];
   if (shopSectionMode === 'classic') {
@@ -25255,20 +25414,23 @@ function renderShopFeatured() {
       const all = key === 'avatar' ? activeCounts.counts.avatar : 0;
       sections.push(`<div class="shop-section-label">${esc(def.label)}${all > items.length ? `<button type="button" class="shop-sec-more-link" data-jump-tab="avatar">See all ${all.toLocaleString()}</button>` : ''}</div><div class="${shopGridClass(key)}">${items.map(item => shopItemCardHTML(key, item)).join('')}</div>`);
     });
-  } else if (shopSectionMode === 'hall') {
-    // (all of them, it's a small section: the buttons at the top go down to their kind)
+  } else if (shopSectionMode === 'hall' || shopSectionMode === 'gubby') {
+    // (all of them, they're small sections: the buttons at the top go down to their kind)
     pillOrder.forEach(key => {
-      const items = SHOP_CATEGORY_DEFS[key].catalog.filter(item => !item.disabled && shopItemInSection(item, 'hall'));
+      const items = SHOP_CATEGORY_DEFS[key].catalog.filter(item => !item.disabled && shopItemInSection(item));
       if (items.length) sections.push(`<div class="shop-section-label" data-kind="${key}">${esc(SHOP_CATEGORY_DEFS[key].label)}${buyAllBtn(key, items)}</div><div class="${shopGridClass(key)}">${items.map(item => shopItemCardHTML(key, item)).join('')}</div>`);
     });
+    if (shopSectionMode === 'gubby' && !activeCounts.total) sections.push('<div class="shop-empty-state"><b>Nothing costs GubbyCoin yet</b></div>');
   } else {
-    ['themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'profile_effects', 'badges'].forEach(key => {
+    // Shop Rush and All: the first few of each kind
+    (shopSectionMode === 'all' ? pillOrder : ['themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'profile_effects', 'badges']).forEach(key => {
       const def = SHOP_CATEGORY_DEFS[key];
       if (!def) return;
-      const items = def.catalog.filter(item => !item.disabled && shopItemInSection(item, 'rush'));
+      const items = def.catalog.filter(item => !item.disabled && shopItemInSection(item));
       if (!items.length) return;
       const preview = items.slice(0, 8);
-      sections.push(`<div class="shop-section-label">${esc(def.label)}<button type="button" class="shop-sec-more-link" data-jump-tab="${key}">See all ${items.length.toLocaleString()}</button></div><div class="${shopGridClass(key)}">${preview.map(item => shopItemCardHTML(key, item)).join('')}</div>`);
+      if (key === 'fonts') loadShopFonts(preview.map(i => i.id));
+      sections.push(`<div class="shop-section-label">${esc(def.label)}<button type="button" class="shop-sec-more-link" data-jump-tab="${key}">See all ${activeCounts.counts[key].toLocaleString()}</button></div><div class="${shopGridClass(key)}">${preview.map(item => shopItemCardHTML(key, item)).join('')}</div>`);
     });
   }
   wrap.innerHTML = sections.join('') || '<div class="shop-empty-state"><b>Nothing featured right now</b><span>Check the other tabs.</span></div>';
@@ -25276,7 +25438,7 @@ function renderShopFeatured() {
   if (heroBuyAll) heroBuyAll.onclick = promptBuyEntireShop;
   wrap.querySelectorAll('[data-jump-tab]').forEach(b => {
     b.onclick = () => {
-      const k = b.dataset.jumpTab, here = shopSectionMode === 'hall' && wrap.querySelector(`[data-kind="${k}"]`);
+      const k = b.dataset.jumpTab, here = (shopSectionMode === 'hall' || shopSectionMode === 'gubby') && wrap.querySelector(`[data-kind="${k}"]`);
       if (here) { here.scrollIntoView({ block: 'start', behavior: fxStill() ? 'auto' : 'smooth' }); return; }
       const topTab = document.querySelector(`.shop-tab[data-shop-tab="${k}"]`) || $('shop-browse-toggle');
       switchShopTab(k, topTab);
@@ -25284,6 +25446,9 @@ function renderShopFeatured() {
   });
   const toHall = wrap.querySelector('[data-open-hall]');
   if (toHall) toHall.onclick = () => openHall();
+  const toGubby = wrap.querySelector('[data-open-gubby]');
+  if (toGubby) toGubby.onclick = () => goHomePage('bank', 'gubby');
+  if (shopSectionMode === 'gubby' && myGubbyUnits() == null) gubbyBalance().then(u => { const el = $('shop-gubby-bal'); if (el && u != null) el.textContent = gubbyText(u); });
   wireShopSectionSwitches(wrap);
   wireShopCardButtons(wrap);
   wireBuyAll(wrap);
@@ -25300,18 +25465,20 @@ function renderShopCategoryPane(key) {
   const sectionLabel = SHOP_SECTIONS[shopSectionMode], enabled = def.catalog.filter(i => !i.disabled);
   const allEnabled = enabled.filter(i => shopItemInSection(i, shopSectionMode));
   // (the first other section that has some)
-  const otherMode = Object.keys(SHOP_SECTIONS).find(m => m !== shopSectionMode && enabled.some(i => shopItemInSection(i, m)));
+  const otherMode = shopSectionMode === 'all' ? undefined : SHOP_SECTION_KEYS.find(m => m !== shopSectionMode && enabled.some(i => shopItemInSection(i, m)));
   const otherLabel = SHOP_SECTIONS[otherMode], otherEnabled = otherMode ? enabled.filter(i => shopItemInSection(i, otherMode)) : [];
   const catBar = shopCatBarHTML(key, allEnabled);   // (also drops picked categories that are empty here, so run it before filtering)
   const catQ = q ? { key, table: shopCatTable(key) } : null;
   const rerender = () => renderShopCategoryPane(key);
 
+  // (Original Shop and All always have the free Default Ping)
+  const freePing = key === 'pings' && (shopSectionMode === 'classic' || shopSectionMode === 'all');
+  if (!allEnabled.length && otherEnabled.length && !freePing) {
+    wrap.innerHTML = `<div class="shop-empty-state"><b>No ${esc(def.label)} in ${sectionLabel}</b><span>${otherLabel} has ${otherEnabled.length.toLocaleString()}.</span><button type="button" class="btn-accent-inline" data-switch-section="${otherMode}" style="margin-top:8px">Switch to ${otherLabel}</button></div>`;
+    wireShopSectionSwitches(wrap);
+    return;
+  }
   if (key === 'music') {
-    if (shopSectionMode !== 'classic') {
-      wrap.innerHTML = `<div class="shop-empty-state"><b>No Music in ${sectionLabel}</b><span>All music tracks are handcrafted in the Original Shop.</span><button type="button" class="btn-accent-inline" data-switch-section="classic" style="margin-top:8px">Switch to Original Shop</button></div>`;
-      wireShopSectionSwitches(wrap);
-      return;
-    }
     const list = allEnabled.filter(i => shopItemMatchesQuery(i, q, catQ) && shopCatMatch(key, i, f.cats));
     const maxSpd = maxMusicSpeed();
     const curSpd = musicSpeed();
@@ -25394,23 +25561,11 @@ function renderShopCategoryPane(key) {
     syncMusicPlayerUI();
     return;
   }
-  if (key === 'fonts') {
-    if (shopSectionMode !== 'classic') {
-      wrap.innerHTML = `<div class="shop-empty-state"><b>No Fonts in ${sectionLabel}</b><span>All fonts are in the Original Shop.</span><button type="button" class="btn-accent-inline" data-switch-section="classic" style="margin-top:8px">Switch to Original Shop</button></div>`;
-      wireShopSectionSwitches(wrap);
-      return;
-    }
-    loadShopFonts(SHOP_FONTS.map(f => f.id));   // (one request for the whole tab)
-  }
+  if (key === 'fonts') loadShopFonts(SHOP_FONTS.map(f => f.id));   // (one request for the whole tab)
   if (key === 'pings') {
-    if (shopSectionMode !== 'classic') {
-      wrap.innerHTML = `<div class="shop-empty-state"><b>No Pings in ${sectionLabel}</b><span>All ping sounds are in the Original Shop.</span><button type="button" class="btn-accent-inline" data-switch-section="classic" style="margin-top:8px">Switch to Original Shop</button></div>`;
-      wireShopSectionSwitches(wrap);
-      return;
-    }
     const list = allEnabled.filter(i => shopItemMatchesQuery(i, q, catQ) && shopCatMatch(key, i, f.cats));
     const now = def.catalog.find(t => t.id === myProfile.equippedPing);
-    const showDefault = (!q || 'default ping classic frixion'.includes(q)) && (!f.cats.length || f.cats.includes('sounds'));   // the free Default Ping counts as a sound
+    const showDefault = freePing && (!q || 'default ping classic frixion'.includes(q)) && (!f.cats.length || f.cats.includes('sounds'));   // the free Default Ping counts as a sound
     wrap.innerHTML = `<div class="shop-section-label">Ping Sounds${buyAllBtn(key, list)}</div>
       <div class="music-toolbar">
         <div class="mt-now"><span class="mt-label">Current ping</span> ${now ? esc(now.name) : 'Default Ping'}</div>
@@ -25421,12 +25576,6 @@ function renderShopCategoryPane(key) {
     wireShopCatBar(wrap, key, rerender);
     wireShopCardButtons(wrap);
     wireBuyAll(wrap);
-    return;
-  }
-
-  if (!allEnabled.length && otherEnabled.length) {
-    wrap.innerHTML = `<div class="shop-empty-state"><b>No ${esc(def.label)} in ${sectionLabel}</b><span>Switch to ${otherLabel} to view ${otherEnabled.length.toLocaleString()} ${esc(def.label.toLowerCase())}.</span><button type="button" class="btn-accent-inline" data-switch-section="${otherMode}" style="margin-top:8px">Switch to ${otherLabel}</button></div>`;
-    wireShopSectionSwitches(wrap);
     return;
   }
 
@@ -25446,8 +25595,8 @@ function renderShopCategoryPane(key) {
     }
     return true;
   });
-  if (f.sort === 'price_asc') list = [...list].sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
-  else if (f.sort === 'price_desc') list = [...list].sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0));
+  if (f.sort === 'price_asc') list = [...list].sort((a, b) => itemCostRank(a) - itemCostRank(b));
+  else if (f.sort === 'price_desc') list = [...list].sort((a, b) => itemCostRank(b) - itemCostRank(a));
   else if (f.sort === 'name') list = [...list].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
 
   const lim = shopLimits[key] || SHOP_PAGE_SIZE;
@@ -25477,17 +25626,18 @@ function renderShopCategoryPane(key) {
   if (key === 'badges') {
     html += '<div class="shop-note">Equip or unequip any Shop badge you own to show or hide it on your profile. Hover over a badge on a profile to read it.</div>';
   }
-  if (key === 'titles') html += `<div class="shop-note">A title shows next to your name in chat, in member lists and on your profile. You can wear one at a time.${shopSectionMode === 'hall' ? '' : ' The ones you earn are at the bottom.'}</div>`;
-  const earnedHTML = key === 'titles' && shopSectionMode !== 'hall' && f.sec === 'all' && !f.cats.length ? earnedTitlesHTML(q, f.owned) : '';
-  const hasFree = !!earnedHTML || key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all' && !f.cats.length
+  const earnedHere = shopSectionMode !== 'hall' && shopSectionMode !== 'gubby', freeHere = shopSectionMode === 'classic' || shopSectionMode === 'all';   // (what costs nothing is in the Original Shop)
+  if (key === 'titles') html += `<div class="shop-note">A title shows next to your name in chat, in member lists and on your profile. You can wear one at a time.${!earnedHere ? '' : ' The ones you earn are at the bottom.'}</div>`;
+  const earnedHTML = key === 'titles' && earnedHere && f.sec === 'all' && !f.cats.length ? earnedTitlesHTML(q, f.owned) : '';
+  const hasFree = !!earnedHTML || key === 'themes' && freeHere && f.owned !== 'owned' && f.sec === 'all' && !f.cats.length
     && THEMES.some(t => !q || t.name.toLowerCase().includes(q));
-  if (key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all' && !f.cats.length) {
+  if (key === 'themes' && freeHere && f.owned !== 'owned' && f.sec === 'all' && !f.cats.length) {
     const free = THEMES.filter(t => !q || t.name.toLowerCase().includes(q));
     if (free.length) html += `<div class="shop-section-label">Free</div><div class="${gridCls}">${free.map(freeThemeCardHTML).join('')}</div>`;
   }
 
   if (!shown.length && !hasFree) {
-    html += `<div class="shop-empty-state"><b>${q || f.sec !== 'all' || f.owned !== 'all' || f.cats.length ? 'Nothing found' : `Nothing in ${sectionLabel} yet`}</b><span>${q || f.sec !== 'all' || f.owned !== 'all' || f.cats.length ? 'Try clearing your search or filters.' : key === 'masks' ? 'Full avatar masks published by Frixion staff will appear here.' : 'New items will appear here.'}</span></div>`;
+    html += `<div class="shop-empty-state"><b>${q || f.sec !== 'all' || f.owned !== 'all' || f.cats.length ? 'Nothing found' : `Nothing in ${shopSectionMode === 'all' ? 'the Shop' : sectionLabel} yet`}</b><span>${q || f.sec !== 'all' || f.owned !== 'all' || f.cats.length ? 'Try clearing your search or filters.' : key === 'masks' ? 'Full avatar masks published by Frixion staff will appear here.' : 'New items will appear here.'}</span></div>`;
   } else if (!shown.length) {
     // Only Free themes matched search; no extra empty state needed
   } else if (SHOP_SECTIONED.includes(key) && f.sort === 'default') {
@@ -25507,7 +25657,7 @@ function renderShopCategoryPane(key) {
   html += moreHTML + earnedHTML;
 
   const otherMatches = {};
-  if (q) Object.keys(SHOP_SECTIONS).forEach(m => { if (m !== shopSectionMode) otherMatches[m] = enabled.filter(i => shopItemInSection(i, m) && shopItemMatchesQuery(i, q, catQ)).length; });
+  if (q && shopSectionMode !== 'all') SHOP_SECTION_KEYS.forEach(m => { if (m !== shopSectionMode) otherMatches[m] = enabled.filter(i => shopItemInSection(i, m) && shopItemMatchesQuery(i, q, catQ)).length; });
   html += shopCrossHints(otherMatches, shown.length > 0 || hasFree);
 
   wrap.innerHTML = html;
@@ -25532,36 +25682,42 @@ function buyAllBtn(key, items) {
   const left = items.filter(i => !i.disabled && !have.includes(i.id) && !pend.has(`${key}:${i.id}`));   // (#128: not what's on its way)
   if (left.length < 2) return '';
   const batch = left.slice(0, 60);
-  const total = batch.reduce((s, i) => s + shopPriceOf(i), 0);
+  const cost = itemsCost(batch);
   const txt = left.length > 60 ? `Buy next ${batch.length}` : `Buy all ${batch.length}`;
-  return `<button type="button" class="shop-buyall" data-buyall="${key}" data-ids="${esc(batch.map(i => i.id).join(','))}" title="Buy these items at once">${txt} ${orbIconSVG(12)}${fmtOrbs(total)}</button>`;
+  return `<button type="button" class="shop-buyall" data-buyall="${key}" data-ids="${esc(batch.map(i => i.id).join(','))}" title="Buy these items at once">${txt} ${costHTML(cost.orbs, cost.units)}</button>`;
 }
 function wireBuyAll(wrap) {
   wrap.querySelectorAll('[data-buyall]').forEach(b => {
     b.onclick = () => {
       if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
-      const key = b.dataset.buyall, def = SHOP_CATEGORY_DEFS[key], ids = b.dataset.ids.split(',').filter(Boolean);
-      const total = ids.reduce((s, id) => s + shopPriceOf(def.catalog.find(i => i.id === id) || {}), 0);
-      confirmAction({ title: 'Buy All', body: `Buy all ${ids.length} for ${fmtOrbs(total)} Orbs? Nothing gets equipped.`, confirmLabel: 'Buy All', danger: false, onConfirm: () => buyAllShopItems(key, ids) });
+      askBuyAll(b.dataset.buyall, b.dataset.ids.split(',').filter(Boolean), 'Nothing gets equipped.');
     };
   });
 }
 function checkAllBadges() { if (myProfile && SHOP_BADGES.every(b => (myProfile.ownedBadges || []).includes(b.id))) eggFindOnce('allbadges'); }
-async function buyAllShopItems(key, ids) {
+const costOfIds = (key, ids) => { const by = new Map(SHOP_CATEGORY_DEFS[key].catalog.map(i => [i.id, i])); return itemsCost(ids.map(id => by.get(id)).filter(Boolean)); };
+async function askBuyAll(key, ids, last = '', word = 'Buy') {
+  const c = costOfIds(key, ids), have = c.units ? await gubbyEnough(c.units, `These cost${c.orbs > 0 ? ` ${fmtOrbs(c.orbs)} Orbs and` : ''}`) : 0n;
+  if (have == null) return;
+  confirmAction({ title: word + ' All', body: [`${word} all ${ids.length}${c.orbs > 0 || c.units ? ` for ${costSay(c.orbs, c.units)}` : ''}?`, c.units ? `You have ${gubbySay(have)}.` : '', last].filter(Boolean).join(' '), confirmLabel: word + ' All', danger: false, onConfirm: () => buyAllShopItems(key, ids, c) });
+}
+// (cost: what the question before it said)
+async function buyAllShopItems(key, ids, cost = costOfIds(key, ids)) {
   const def = SHOP_CATEGORY_DEFS[key];
   if (shopBuying) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   shopBuying = true;
   try {
     await flushEarn();
-    const total = ids.reduce((s, id) => s + shopPriceOf(def.catalog.find(i => i.id === id) || {}), 0);
-    const r = typeof bankWithPayment === 'function'
-      ? await bankWithPayment(`Buy All ${def.label}`, total, pay => orbsCall('buyall', { cat: key, ids, ...buffSeen(total), ...pay }))
-      : await orbsCall('buyall', { cat: key, ids, ...buffSeen(total) });
-    if (shopDeliveryAnswer(r, `${(r.bought || ids).length} items`)) return;   // (#128)
-    myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), ...(r.bought || [])])];
+    const total = cost.orbs, send = pay => orbsCall('buyall', { cat: key, ids, ...(cost.units ? { gubby: String(cost.units), seen: total } : buffSeen(total)), ...pay });
+    // (only GubbyCoin: no card to pick, it comes off the Main Card)
+    const r = typeof bankWithPayment === 'function' && cost.orbItems ? await bankWithPayment(`Buy All ${def.label}`, total, send) : await send({});
+    gubbyPaid(r);
+    const here = Array.isArray(r.arrived) ? r.arrived : r.deliveries && r.deliveries.length ? [] : r.bought || [];   // (what costs GubbyCoin never waits for a delivery)
+    myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), ...here])];
+    if (shopDeliveryAnswer(r, `${(r.bought || ids).length} items`)) { if (key === 'badges') checkAllBadges(); return; }   // (#128)
     if (r.orbs != null) myProfile.orbs = r.orbs;
-    toast(`Bought ${r.bought.length} for ${fmtOrbs(r.total)} Orbs` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '.');
+    toast(`Bought ${r.bought.length} for ${costSay(r.total, gubbyUnitsOf(r.gubby))}` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '.');
     if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
     refreshOpenShopPanes();
     if (key === 'badges') checkAllBadges();
@@ -25589,7 +25745,8 @@ function refreshOpenShopPanes(changedCat) {
 }
 
 let shopBuying = false;
-async function buyShopItem(key, id) {
+// gubby: the price in GubbyCoin that was already said yes to, in units. Without one, an item that costs GubbyCoin asks first.
+async function buyShopItem(key, id, gubby = 0n) {
   const def = SHOP_CATEGORY_DEFS[key];
   const item = def && shopItemOf(key, id);
   if (!item || shopBuying) return;
@@ -25597,6 +25754,12 @@ async function buyShopItem(key, id) {
   if (item.disabled) { toast('That item is not available right now.', 'error'); return; }
   if ((myProfile[def.ownedField] || []).includes(id)) { toast('You already own this.'); return; }
   if (window.FxShopPlus && FxShopPlus.isPending(key, id)) { toast("That's already on its way."); return; }   // (#128)
+  const coin = itemCents(item) > 0;
+  if (coin && !gubby) {
+    const units = itemUnits(item), have = await gubbyEnough(units, `${item.name} costs`);
+    if (have != null) confirmAction({ title: `Buy ${item.name}?`, body: `Buy ${item.name} for ${gubbySay(units)}? You have ${gubbyText(have)}.`, confirmLabel: 'Buy It', danger: false, onConfirm: () => buyShopItem(key, id, units) });
+    return;
+  }
   shopBuying = true;
   try {
     await flushEarn();   // Orbs a game just paid count too
@@ -25605,7 +25768,9 @@ async function buyShopItem(key, id) {
     // The server (functions/api/admin/buy) charges the selected card or Auto-Pay card and adds it to owned* without auto-equipping.
     // (A limited item, from the Favorites tab, is sold by the holiday route.)
     const seen = buffSeen(shopPriceOf(item)), send = pay => (item.winter ? orbsCall('holiday', { action: 'buy_winter', id, ...seen, ...pay }) : orbsCall('buy', { cat: key, id, ...seen, ...pay }));
-    const r = typeof bankWithPayment === 'function' ? await bankWithPayment(`Buy ${item.name}`, shopPriceOf(item), send) : await send({});
+    // (GubbyCoin comes off the Main Card by itself: no card to pick, no tax, no delivery)
+    const r = coin ? await orbsCall('buy', { cat: key, id, gubby: String(gubby) }) : typeof bankWithPayment === 'function' ? await bankWithPayment(`Buy ${item.name}`, shopPriceOf(item), send) : await send({});
+    gubbyPaid(r);
     if (shopDeliveryAnswer(r, item.name)) return;   // (#128: by delivery; its cutscene can be replayed once it's here)
     if (showCut) cutsceneActive = true;
     // The server adds it to owned*, and this page only hears about it when the profile next comes in, so the Shop
@@ -25925,7 +26090,7 @@ const bundleOnSale = id => { const b = findBundle(id, staffBundles); return !!b 
 // What a bundle costs you (bundleQuote above), from the prices the Shop shows, after your Blessing of Giving and then
 // the Factory's discount (#128), as on the server. Items on their way to you count as had (q.coming), not owned.
 function bundleQuoteForMe(b, find, whole) {   // (whole: as if you had none of it)
-  const priceFor = (cat, id) => { const it = find(cat, id), p = it ? Number(it.price) : NaN; return Number.isSafeInteger(p) && p >= 0 ? p : null; };
+  const priceFor = (cat, id) => { const it = find(cat, id), p = it && !itemCents(it) ? Number(it.price) : NaN; return Number.isSafeInteger(p) && p >= 0 ? p : null; };
   const pend = shopPendingKeys(), onWay = (cat, id) => !bundleOwns(cat, id) && pend.has(`${cat}:${id}`);
   const q = bundleQuote(b, priceFor, (cat, id) => !whole && (bundleOwns(cat, id) || onWay(cat, id)), myBuffs().discount);
   if (!q) return q;
@@ -27436,15 +27601,15 @@ $('deco-publish-btn').onclick = async () => {
   const canvas = $('deco-draw-canvas');
   const name = ($('deco-name-input').value || '').trim();
   const desc = ($('deco-desc-input').value || '').trim();
-  const price = parseInt($('deco-price-input').value, 10);
   const emojis = decoMode === 'emoji' && decoEmojiEditor ? decoEmojiEditor.getLayers() : null;
   if (decoMode === 'draw' && decorationEditorCanvasIsBlank(canvas)) { toast('Draw something first.'); return; }
   if (decoMode === 'emoji' && !(emojis && emojis.length)) { toast('Add an emoji first.'); return; }
   if (!name) { toast('Enter a name.'); return; }
   if (!desc) { toast('Enter a description.'); return; }
-  if (!Number.isFinite(price) || price < 0) { toast('Enter a valid price.'); return; }
+  const cost = readPrice('deco-price-input');
+  if (!cost) return;
   try {
-    const payload = { name, desc, price, createdBy: myUid, createdAt: FieldValue.serverTimestamp() };
+    const payload = { name, desc, ...cost, createdBy: myUid, createdAt: FieldValue.serverTimestamp() };
     if (emojis) { payload.emojis = emojis; payload.emoji = emojis[0].e; } else payload.imageUrl = canvas.toDataURL('image/png');
     if (decoMaskOn()) payload.mask = true;
     const section = cleanSectionName($('deco-section-input').value);   // the Shop section it shows in (v4.62)
@@ -27453,7 +27618,7 @@ $('deco-publish-btn').onclick = async () => {
     canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
     $('deco-name-input').value = '';
     $('deco-desc-input').value = '';
-    $('deco-price-input').value = '';
+    clearPrice('deco-price-input');
     $('deco-section-input').value = '';
     updateDecorationPreview();
     toast(decoMaskOn() ? `Published "${name}" to the Avatar Masks section.` : `Published "${name}" to the Shop.`);
@@ -27534,14 +27699,14 @@ $('theme-publish-btn').onclick = async () => {
   if (!isAdmin && !isOwner) { toast('Admins only.', 'error'); return; }
   const name = ($('theme-name-input').value || '').trim();
   const desc = ($('theme-desc-input').value || '').trim();
-  const price = parseInt($('theme-price-input').value, 10);
   if (!name) { toast('Enter a name.'); return; }
   if (!desc) { toast('Enter a description.'); return; }
-  if (!Number.isFinite(price) || price < 0) { toast('Enter a valid price.'); return; }
+  const cost = readPrice('theme-price-input');
+  if (!cost) return;
   try {
     const section = cleanSectionName($('theme-section-input').value);   // the Shop section it shows in (v4.62)
     await db.collection('shopThemes').add({
-      name, desc, price,
+      name, desc, ...cost,
       bg: [$('theme-color1-input').value, $('theme-color2-input').value, $('theme-color3-input').value],
       accent: $('theme-accent-input').value,
       accent2: $('theme-accent2-input').value,
@@ -27550,7 +27715,7 @@ $('theme-publish-btn').onclick = async () => {
     });
     $('theme-name-input').value = '';
     $('theme-desc-input').value = '';
-    $('theme-price-input').value = '';
+    clearPrice('theme-price-input');
     $('theme-section-input').value = '';
     toast(`Published "${name}" to the Shop.`);
   } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
@@ -27607,20 +27772,20 @@ $('nameplate-publish-btn').onclick = async () => {
   if (!isAdmin && !isOwner) { toast('Admins only.', 'error'); return; }
   const name = ($('nameplate-name-input').value || '').trim();
   const desc = ($('nameplate-desc-input').value || '').trim();
-  const price = parseInt($('nameplate-price-input').value, 10);
   if (!name) { toast('Enter a name.'); return; }
   if (!desc) { toast('Enter a description.'); return; }
-  if (!Number.isFinite(price) || price < 0) { toast('Enter a valid price.'); return; }
+  const cost = readPrice('nameplate-price-input');
+  if (!cost) return;
   try {
     await db.collection('shopNameplates').add({
-      name, desc, price,
+      name, desc, ...cost,
       colors: colorListValues('nameplate-colors'),
       animated: $('nameplate-animated-input').checked,
       createdBy: myUid, createdAt: FieldValue.serverTimestamp(),
     });
     $('nameplate-name-input').value = '';
     $('nameplate-desc-input').value = '';
-    $('nameplate-price-input').value = '';
+    clearPrice('nameplate-price-input');
     toast(`Published "${name}" to the Shop.`);
   } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
 };
@@ -27672,23 +27837,23 @@ $('banner-publish-btn').onclick = async () => {
   if (!isAdmin && !isOwner) { toast('Admins only.', 'error'); return; }
   const name = ($('banner-name-input').value || '').trim();
   const desc = ($('banner-desc-input').value || '').trim();
-  const price = parseInt($('banner-price-input').value, 10);
   if (!name) { toast('Enter a name.'); return; }
   if (!desc) { toast('Enter a description.'); return; }
-  if (!Number.isFinite(price) || price < 0) { toast('Enter a valid price.'); return; }
+  const cost = readPrice('banner-price-input');
+  if (!cost) return;
   const draft = currentBannerDraft(), btn = $('banner-publish-btn');
   btn.disabled = true;
   try {
     if (bannerPic.file()) toast('Uploading the banner…');
     const imageUrl = await bannerPic.upload(1200, 400, true);
     await db.collection('shopBanners').add({
-      name, desc, price, colors: draft.colors, angle: draft.angle, animated: draft.animated, ...(imageUrl ? { imageUrl, moving: bannerPic.moving } : {}),
+      name, desc, ...cost, colors: draft.colors, angle: draft.angle, animated: draft.animated, ...(imageUrl ? { imageUrl, moving: bannerPic.moving } : {}),
       createdBy: myUid, createdAt: FieldValue.serverTimestamp(),
     });
     bannerPic.clear();
     $('banner-name-input').value = '';
     $('banner-desc-input').value = '';
-    $('banner-price-input').value = '';
+    clearPrice('banner-price-input');
     toast(shopPublished(name, imageUrl));
   } catch (e) { toast(e.message || 'Could not publish it.', 'error'); } finally { btn.disabled = false; }
 };
@@ -27697,7 +27862,7 @@ function renderAdminBannerList() {
   if (!wrap) return;
   const list = [...waitingBanners, ...customBanners];
   wrap.innerHTML = list.length
-    ? list.map(b => `<div class="admin-emoji-chip editable" data-id="${esc(b.id)}"><span class="admin-theme-chip-swatch" style="background:${esc(bannerGradientCSS(b))};"></span><span>${esc(b.name)}</span>${waitTag(b)}<span class="admin-chip-price">${esc(String(b.price))}</span><span class="rm" title="Delete" data-own-confirm="1">${icon('trash')}</span></div>`).join('')
+    ? list.map(b => `<div class="admin-emoji-chip editable" data-id="${esc(b.id)}"><span class="admin-theme-chip-swatch" style="background:${esc(bannerGradientCSS(b))};"></span><span>${esc(b.name)}</span>${waitTag(b)}<span class="admin-chip-price">${esc(staffCost(b, ''))}</span><span class="rm" title="Delete" data-own-confirm="1">${icon('trash')}</span></div>`).join('')
     : '<div class="empty">No banners published yet.</div>';
   wrap.querySelectorAll('.admin-emoji-chip .rm').forEach(btn => {
     btn.onclick = () => {
@@ -27775,7 +27940,7 @@ function paintShopWaiting() {
   box.classList.toggle('hidden', !n);
   $('shop-waiting-list').innerHTML = !n ? '' : list.map(([coll, i]) => `<div class="shop-wait-row" data-coll="${coll}" data-id="${esc(i.id)}">
       ${coll === 'shopBadges' ? `<span class="shop-wait-badge">${badgeSvg(i.svg, i.color || '#ffffff', 48)}</span>` : `<span class="shop-wait-banner" style="background:${esc(bannerGradientCSS(i))}"></span>`}
-      <div class="shop-wait-text"><b>${esc(i.name)}</b><span>${coll === 'shopBadges' ? 'Badge' : 'Banner'} by ${esc(shopCreatorName(shopItemCreator(i) || 'staff'))}, ${esc(fmtOrbs(i.price))} Orbs</span></div>
+      <div class="shop-wait-text"><b>${esc(i.name)}</b><span>${coll === 'shopBadges' ? 'Badge' : 'Banner'} by ${esc(shopCreatorName(shopItemCreator(i) || 'staff'))}, ${esc(staffCost(i))}</span></div>
       <button type="button" class="btn-accent-inline slim" data-ok="1">Approve</button><button type="button" class="btn-secondary slim" data-no="1">Delete</button></div>`).join('');
   $('shop-waiting-list').querySelectorAll('.shop-wait-row').forEach(row => {
     const { coll, id } = row.dataset;
@@ -27796,14 +27961,14 @@ const chipRm = () => `<span class="rm" title="Delete">${BUNDLE_X_SVG}</span>`;
 function renderAdminBadgeList() {
   const wrap = $('admin-badge-list'), list = SHOP_EDIT_TYPES.badges.custom();
   if (!wrap) return;
-  wrap.innerHTML = list.map(b => `<div class="admin-emoji-chip editable" data-id="${esc(b.id)}">${badgeSvg(b.svg || '', b.color || '#ffffff', 22)}<span>${esc(b.name)}</span>${waitTag(b)}<span class="admin-chip-price">${esc(fmtOrbs(b.price))}</span>${chipRm()}</div>`).join('') || '<div class="empty">No badges published yet.</div>';
+  wrap.innerHTML = list.map(b => `<div class="admin-emoji-chip editable" data-id="${esc(b.id)}">${badgeSvg(b.svg || '', b.color || '#ffffff', 22)}<span>${esc(b.name)}</span>${waitTag(b)}<span class="admin-chip-price">${esc(staffCost(b, ''))}</span>${chipRm()}</div>`).join('') || '<div class="empty">No badges published yet.</div>';
   wireStaffChips(wrap, list, 'Badge', n => `Remove "${n}" from the Shop? People who bought it will lose it.`);
   finishAdminShopList(wrap, 'badges');
 }
 function renderAdminTitleList() {
   const wrap = $('admin-title-list'), list = SHOP_EDIT_TYPES.titles.custom();
   if (!wrap) return;
-  wrap.innerHTML = list.map(t => `<div class="admin-emoji-chip editable" data-id="${esc(t.id)}">${titleChipHTML(staffTitleById.get(t.id) || t)}<span class="admin-chip-price">${t.goal ? 'Earned' : esc(fmtOrbs(t.price))}</span>${chipRm()}</div>`).join('') || '<div class="empty">No titles published yet.</div>';
+  wrap.innerHTML = list.map(t => `<div class="admin-emoji-chip editable" data-id="${esc(t.id)}">${titleChipHTML(staffTitleById.get(t.id) || t)}<span class="admin-chip-price">${t.goal ? 'Earned' : esc(staffCost(staffTitleById.get(t.id) || t, ''))}</span>${chipRm()}</div>`).join('') || '<div class="empty">No titles published yet.</div>';
   wireStaffChips(wrap, list, 'Title', n => `Remove "${n}"? People who have it will lose it.`);
   finishAdminShopList(wrap, 'titles');
 }
@@ -27818,9 +27983,59 @@ function renderAdminRarityList() {
   pick.value = titleRarityOptions().some(([v]) => v === was) ? was : 'common';
   if (titleMakerReady) updateTitlePreview();
 }
+// A price of a Shop item that staff type: in Orbs, or in dollars of GubbyCoin. Every price field gets the same choice above it.
+// readPrice gives what's saved ({ price } or { price: 0, usd }), or null after saying what's wrong. `was`: the item that is edited,
+// so it keeps its price in Orbs while it costs GubbyCoin, and loses its dollars when it costs Orbs again.
+const PRICE_FIELDS = ['deco', 'theme', 'nameplate', 'effect', 'frame', 'music', 'ping', 'banner', 'badge', 'title'].map(k => k + '-price-input').concat('shop-edit-price');
+function setupPriceField(id) {
+  const input = $(id), label = input.labels[0] || input.parentElement.querySelector('label');
+  label.htmlFor = id; label.textContent = 'Price';
+  input.dataset.orbs = input.placeholder; input.step = 'any';
+  const head = document.createElement('div'), pick = document.createElement('div'), note = document.createElement('small');
+  head.className = 'price-head'; pick.className = 'price-kind'; note.className = 'price-note'; note.id = id + '-note';
+  pick.setAttribute('role', 'radiogroup'); pick.setAttribute('aria-label', 'Paid with');
+  pick.innerHTML = `<button type="button" role="radio" data-price-kind="orbs">${orbIconSVG(12)}Orbs</button><button type="button" role="radio" data-price-kind="gubby">${gubbyIconSVG(13)}GubbyCoin</button>`;
+  label.before(head); head.append(label, pick); input.after(note); input.setAttribute('aria-describedby', note.id);
+  pick.onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.priceKind !== input.dataset.kind) { const keep = input.dataset.other || ''; input.dataset.other = input.value; showPriceKind(id, b.dataset.priceKind, keep); input.focus(); } };
+  pick.onkeydown = e => { if (/^Arrow/.test(e.key)) { e.preventDefault(); const b = pick.querySelector('[aria-checked="false"]'); b.click(); b.focus(); } };
+  input.addEventListener('input', () => priceNote(id));
+  showPriceKind(id, 'orbs', '');
+}
+function showPriceKind(id, kind, value) {
+  const input = $(id), gubby = kind === 'gubby';
+  input.dataset.kind = kind; input.value = value; input.placeholder = gubby ? '25' : input.dataset.orbs; input.min = gubby ? '0.01' : '0';
+  input.closest('.field').querySelectorAll('[data-price-kind]').forEach(b => { const on = b.dataset.priceKind === kind; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+  priceNote(id);
+}
+// (under the field, while it's in dollars: what that is in Gubbys)
+function priceNote(id) {
+  const input = $(id), cents = input.dataset.kind === 'gubby' ? usdCents(Number(input.value)) : 0;
+  $(id + '-note').textContent = input.dataset.kind !== 'gubby' ? '' : cents > 0 ? `In dollars. That is ${gubbyExactText(usdToUnits(cents))}.` : 'In dollars, from 0.01 to 1,000,000.';
+}
+const clearPrice = id => { $(id).dataset.other = ''; showPriceKind(id, 'orbs', ''); };
+function fillPrice(id, item) {
+  const orbs = String(Number.isFinite(Number(item.price)) ? item.price : 0), cents = itemCents(item);
+  $(id).dataset.other = cents ? orbs : '';
+  showPriceKind(id, cents ? 'gubby' : 'orbs', cents ? String(cents / 100) : orbs);
+}
+function readPrice(id, was) {
+  const input = $(id), n = Number(input.value);
+  if (input.dataset.kind === 'gubby') {
+    const cents = input.value.trim() ? usdCents(n) : -1;
+    if (cents <= 0) { toast('Enter a price from $0.01 to $1,000,000.'); return null; }
+    return { price: was ? Math.max(0, Math.floor(Number(was.price)) || 0) : 0, usd: cents / 100 };
+  }
+  if (!input.value.trim() || !Number.isInteger(n) || n < 0) { toast('Enter a valid price.'); return null; }
+  return was ? { price: n, usd: 0 } : { price: n };
+}
+const editedShopItem = (type, id) => SHOP_EDIT_TYPES[type].custom().find(x => x.id === id) || SHOP_EDIT_TYPES[type].builtins.find(x => x.id === id) || {};
+// What an item costs, in a list for staff: without anybody's discount
+const staffCost = (item, unit = ' Orbs') => (itemCents(item) ? gubbyText(itemUnits(item)) : fmtOrbs(item.price) + unit);
+PRICE_FIELDS.forEach(setupPriceField);
 const shopMakerText = (pre, price = true) => {   // name, description and price of a maker, or null after saying what's missing
-  const name = $(pre + '-name-input').value.trim(), desc = $(pre + '-desc-input').value.trim(), p = Number($(pre + '-price-input').value);
-  if (!name) toast('Enter a name.'); else if (!desc && price) toast('Enter a description.'); else if (price && (!$(pre + '-price-input').value || !Number.isInteger(p) || p < 0)) toast('Enter a valid price.'); else return { name, desc, price: price ? p : 0 };
+  const name = $(pre + '-name-input').value.trim(), desc = $(pre + '-desc-input').value.trim();
+  if (!name) toast('Enter a name.'); else if (!desc && price) toast('Enter a description.');
+  else { const cost = price ? readPrice(pre + '-price-input') : { price: 0 }; if (cost) return { name, desc, ...cost }; }
   return null;
 };
 let badgePic = null;
@@ -27843,7 +28058,7 @@ $('badge-publish-btn').onclick = async () => {
   try {
     const imageUrl = await badgePic.upload(128, 128, false);
     await db.collection('shopBadges').add({ ...t, imageUrl, color: $('badge-color-input').value, createdBy: myUid, createdAt: FieldValue.serverTimestamp() });
-    ['badge-name-input', 'badge-desc-input', 'badge-price-input'].forEach(i => { $(i).value = ''; });
+    ['badge-name-input', 'badge-desc-input'].forEach(i => { $(i).value = ''; }); clearPrice('badge-price-input');
     badgePic.clear();
     toast(shopPublished(t.name, imageUrl));
   } catch (e) { toast(e.message || 'Could not publish it.', 'error'); } finally { btn.disabled = false; }
@@ -27893,7 +28108,7 @@ $('title-publish-btn').onclick = async () => {
   btn.disabled = true;
   try {
     await db.collection('shopBadges').add({ ...t, ...d, createdBy: myUid, createdAt: FieldValue.serverTimestamp() });
-    ['title-name-input', 'title-desc-input', 'title-price-input', 'title-goal-n'].forEach(i => { $(i).value = ''; });
+    ['title-name-input', 'title-desc-input', 'title-goal-n'].forEach(i => { $(i).value = ''; }); clearPrice('title-price-input');
     updateTitlePreview();
     toast(`Published "${t.name}" to the Shop.`);
   } catch (e) { toast(e.message || 'Could not publish it.', 'error'); } finally { btn.disabled = false; }
@@ -27941,18 +28156,18 @@ $('effect-publish-btn').onclick = async () => {
   if (!isAdmin && !isOwner) { toast('Admins only.', 'error'); return; }
   const name = ($('effect-name-input').value || '').trim();
   const desc = ($('effect-desc-input').value || '').trim();
-  const price = parseInt($('effect-price-input').value, 10);
   if (!name) { toast('Enter a name.'); return; }
   if (!desc) { toast('Enter a description.'); return; }
-  if (!Number.isFinite(price) || price < 0) { toast('Enter a valid price.'); return; }
+  const cost = readPrice('effect-price-input');
+  if (!cost) return;
   try {
     await db.collection('shopProfileEffects').add({
-      name, desc, price, color: $('effect-color-input').value, style: effectEditorStyle, animated: true,
+      name, desc, ...cost, color: $('effect-color-input').value, style: effectEditorStyle, animated: true,
       createdBy: myUid, createdAt: FieldValue.serverTimestamp(),
     });
     $('effect-name-input').value = '';
     $('effect-desc-input').value = '';
-    $('effect-price-input').value = '';
+    clearPrice('effect-price-input');
     toast(`Published "${name}" to the Shop.`);
   } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
 };
@@ -28021,13 +28236,13 @@ $('frame-publish-btn').onclick = async () => {
   if (!isAdmin && !isOwner) { toast('Admins only.', 'error'); return; }
   const name = ($('frame-name-input').value || '').trim();
   const desc = ($('frame-desc-input').value || '').trim();
-  const price = parseInt($('frame-price-input').value, 10);
   if (!name) { toast('Enter a name.'); return; }
   if (!desc) { toast('Enter a description.'); return; }
-  if (!Number.isFinite(price) || price < 0) { toast('Enter a valid price.'); return; }
+  const cost = readPrice('frame-price-input');
+  if (!cost) return;
   const draft = currentFrameDraft();
   const payload = {
-    name, desc, price, color: draft.color, glow: draft.glow, animated: draft.animated,
+    name, desc, ...cost, color: draft.color, glow: draft.glow, animated: draft.animated,
     createdBy: myUid, createdAt: FieldValue.serverTimestamp(),
   };
   if (draft.colors && draft.colors.length >= 2) {
@@ -28039,7 +28254,7 @@ $('frame-publish-btn').onclick = async () => {
     await db.collection('shopProfileFrames').add(payload);
     $('frame-name-input').value = '';
     $('frame-desc-input').value = '';
-    $('frame-price-input').value = '';
+    clearPrice('frame-price-input');
     toast(`Published "${name}" to the Shop.`);
   } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
 };
@@ -28065,7 +28280,7 @@ function subscribeCustomMusic() {
     const data = (doc.exists && doc.data()) || {};
     customMusicTracks = Object.entries(data)
       .filter(([, v]) => v && typeof v === 'object' && isHttpsUrl(v.src) && v.name)
-      .map(([id, v]) => ({
+      .map(([id, v]) => cleanUsd({
         id, ...v, price: Number(v.price) || 0, featured: !!v.featured,
         desc: v.desc || 'Plays on a loop while you are signed in.',
         banner: isHttpsUrl(v.banner) ? v.banner : null, disabled: !!v.disabled,
@@ -28114,12 +28329,12 @@ if ($('music-name-input')) $('music-name-input').addEventListener('input', updat
   if (!isAdmin && !isOwner) { toast('Admins only.', 'error'); return; }
   const name = ($('music-name-input').value || '').trim();
   const desc = ($('music-desc-input').value || '').trim() || 'Plays on a loop while you are signed in.';
-  const price = parseInt($('music-price-input').value, 10);
   const audio = $('music-audio-input').files[0];
   const bannerFile = $('music-banner-input').files[0];
   const rows = [...$('music-anim-rows').children].map(r => ({ label: r.querySelector('.music-anim-name').value.trim(), file: r.querySelector('.music-anim-file').files[0] }));
   if (!name) { toast('Enter a name.'); return; }
-  if (!Number.isFinite(price) || price < 0) { toast('Enter a valid price.'); return; }
+  const cost = readPrice('music-price-input');
+  if (!cost) return;
   if (!audio) { toast('Choose the song\'s audio file.'); return; }
   if (!isMediaFile(audio) || (audio.type && !audio.type.startsWith('audio/') && !AUDIO_FILE_EXT.test(audio.name))) { toast('The song has to be an audio file (mp3, wav, ogg, m4a...).', 'error'); return; }
   if (audio.size > MAX_MEDIA_MB * 1024 * 1024) { toast(`The song is over ${MAX_MEDIA_MB}MB.`, 'error'); return; }
@@ -28143,10 +28358,10 @@ if ($('music-name-input')) $('music-name-input').addEventListener('input', updat
     }
     status.textContent = 'Publishing…';
     const id = 'cm-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const track = { name, desc, price, featured: $('music-featured-input').checked, src, cutscenes, createdBy: myUid, createdAt: Date.now() };
+    const track = { name, desc, ...cost, featured: $('music-featured-input').checked, src, cutscenes, createdBy: myUid, createdAt: Date.now() };
     if (banner) track.banner = banner;
     await db.collection('config').doc('customMusic').set({ [id]: track }, { merge: true });
-    ['music-name-input', 'music-desc-input', 'music-price-input', 'music-audio-input', 'music-banner-input'].forEach(i => { $(i).value = ''; }); updateMusicCardPreview();
+    ['music-name-input', 'music-desc-input', 'music-audio-input', 'music-banner-input'].forEach(i => { $(i).value = ''; }); clearPrice('music-price-input'); updateMusicCardPreview();
     $('music-featured-input').checked = false;
     $('music-anim-rows').innerHTML = '';
     updateMusicAnimControls();
@@ -28164,7 +28379,7 @@ function subscribeCustomPings() {
     const data = (doc.exists && doc.data()) || {};
     customPingSounds = Object.entries(data)
       .filter(([, v]) => v && typeof v === 'object' && isHttpsUrl(v.src) && v.name)
-      .map(([id, v]) => ({
+      .map(([id, v]) => cleanUsd({
         id, ...v, price: Number(v.price) || 0, featured: !!v.featured,
         desc: v.desc || 'Plays when you receive a DM, group message or @mention.',
         banner: isHttpsUrl(v.banner) ? v.banner : null, disabled: !!v.disabled,
@@ -28206,11 +28421,11 @@ if ($('ping-audio-input')) {
   if (!isOwner) { toast('Owner and Co-Owners only.', 'error'); return; }
   const name = ($('ping-name-input').value || '').trim();
   const desc = ($('ping-desc-input').value || '').trim() || 'Plays when you receive a DM, group message or @mention.';
-  const price = parseInt($('ping-price-input').value, 10);
   const audio = $('ping-audio-input').files[0];
   const bannerFile = $('ping-banner-input').files[0];
   if (!name) { toast('Enter a name.'); return; }
-  if (!Number.isFinite(price) || price < 0) { toast('Enter a valid price.'); return; }
+  const cost = readPrice('ping-price-input');
+  if (!cost) return;
   if (!audio) { toast('Choose an audio file for the ping.'); return; }
   if (!isPingAudioFile(audio)) { toast('The ping has to be an audio file (mp3, wav, ogg, m4a...).', 'error'); return; }
   if (audio.size > PING_SOUND_MAX_MB * 1024 * 1024) { toast(`The ping audio is over ${PING_SOUND_MAX_MB}MB.`, 'error'); return; }
@@ -28225,10 +28440,10 @@ if ($('ping-audio-input')) {
     if (bannerFile) { status.textContent = 'Uploading the banner…'; banner = await uploadImageToCloudinary(bannerFile, prog('Uploading the banner')); }
     status.textContent = 'Publishing…';
     const id = 'cp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const item = { name, desc, price, featured: $('ping-featured-input').checked, src, createdBy: myUid, createdAt: Date.now() };
+    const item = { name, desc, ...cost, featured: $('ping-featured-input').checked, src, createdBy: myUid, createdAt: Date.now() };
     if (banner) item.banner = banner;
     await db.collection('config').doc('customPings').set({ [id]: item }, { merge: true });
-    ['ping-name-input', 'ping-desc-input', 'ping-price-input', 'ping-audio-input', 'ping-banner-input'].forEach(i => { if ($(i)) $(i).value = ''; });
+    ['ping-name-input', 'ping-desc-input', 'ping-audio-input', 'ping-banner-input'].forEach(i => { if ($(i)) $(i).value = ''; }); clearPrice('ping-price-input');
     if (pingPreviewAudioUrl) { URL.revokeObjectURL(pingPreviewAudioUrl); pingPreviewAudioUrl = null; }
     updatePingCardPreview();
     $('ping-featured-input').checked = false;
@@ -28268,7 +28483,7 @@ function renderAdminMusicList() {
   wrap.innerHTML = '';
   if (customMusicTracks.length) {
     wrap.insertAdjacentHTML('beforeend', `<div class="admin-builtin-label">Added by staff</div>` + customMusicTracks.map(t =>
-      `<div class="admin-emoji-chip editable" data-id="${esc(t.id)}"><span>${esc(t.name)}</span><span class="admin-chip-tag">${esc(fmtOrbs(Number(t.price)))}${t.featured ? ' · Featured' : ''}${(t.cutscenes || []).length ? ` · ${t.cutscenes.length} anim` : ''}${t.disabled ? ' · Disabled' : ''}</span></div>`).join(''));
+      `<div class="admin-emoji-chip editable" data-id="${esc(t.id)}"><span>${esc(t.name)}</span><span class="admin-chip-tag">${esc(staffCost(t, ''))}${t.featured ? ' · Featured' : ''}${(t.cutscenes || []).length ? ` · ${t.cutscenes.length} anim` : ''}${t.disabled ? ' · Disabled' : ''}</span></div>`).join(''));
   }
   finishAdminShopList(wrap, 'music');
 }
@@ -28277,7 +28492,7 @@ function renderAdminPingList() {
   if (!wrap) return;
   wrap.innerHTML = customPingSounds.length
     ? customPingSounds.map(p =>
-      `<div class="admin-emoji-chip editable" data-id="${esc(p.id)}"><span>${esc(p.name)}</span><span class="admin-chip-tag">${esc(fmtOrbs(Number(p.price)))}${p.featured ? ' · Featured' : ''}${p.banner ? ' · Banner' : ''}${p.disabled ? ' · Disabled' : ''}</span></div>`).join('')
+      `<div class="admin-emoji-chip editable" data-id="${esc(p.id)}"><span>${esc(p.name)}</span><span class="admin-chip-tag">${esc(staffCost(p, ''))}${p.featured ? ' · Featured' : ''}${p.banner ? ' · Banner' : ''}${p.disabled ? ' · Disabled' : ''}</span></div>`).join('')
     : '<div class="admin-gsr-note">No custom ping sounds published yet.</div>';
   if (customPingSounds.length) finishAdminShopList(wrap, 'pings');
 }
@@ -28325,22 +28540,35 @@ function applyShopOverrides() {
   Object.entries(SHOP_EDIT_TYPES).forEach(([type, def]) => {
     def.builtins.forEach(item => {
       const key = shopOverrideKey(type, item.id);
-      if (!builtinShopOriginals.has(key)) builtinShopOriginals.set(key, { name: item.name, desc: item.desc, price: item.price, featured: !!item.featured, section: item.section, font: item.font || null, ...(type === 'music' ? { banner: item.banner || null, bannerPos: item.bannerPos || null, src: item.src, cutscenes: item.cutscenes || null, shake: !!item.shake, bars: item.bars || null } : {}) });
+      if (!builtinShopOriginals.has(key)) builtinShopOriginals.set(key, { name: item.name, desc: item.desc, price: item.price, usd: undefined, disabled: item.disabled, featured: !!item.featured, section: item.section, font: item.font || null, ...(type === 'music' ? { banner: item.banner || null, bannerPos: item.bannerPos || null, src: item.src, cutscenes: item.cutscenes || null, shake: !!item.shake, bars: item.bars || null } : {}) });
       Object.assign(item, builtinShopOriginals.get(key), shopOverrides[key] || {});
       // The shake and the bars are timed to the original recording, so they stop if the audio file is replaced.
       if (type === 'music' && shopOverrides[key] && shopOverrides[key].src) { item.shake = false; item.bars = null; }
     });
   });
+  applyUsdOverrides();
+}
+// A price in GubbyCoin on a built-in item that has no editor here (Shop Rush, badges, titles, fonts, avatar items): the server
+// sells it for that, so it shows it too.
+let usdOverridden = [];
+function applyUsdOverrides() {
+  usdOverridden.forEach(i => { delete i.usd; }); usdOverridden = [];
+  Object.entries(shopOverrides).forEach(([key, v]) => {
+    const at = key.indexOf('__'), cat = key.slice(0, at), id = key.slice(at + 2);
+    if (!v.usd || !hasOwn(SHOP_CATEGORY_DEFS, cat) || builtinShopOriginals.has(key)) return;
+    const item = SHOP_CATEGORY_DEFS[cat].catalog.find(i => i.id === id && !i.createdBy && !i.hall && !i.winter && !i.goal);
+    if (item) { item.usd = v.usd; usdOverridden.push(item); }
+  });
 }
 // What Reset puts back: everything for the Owner and Co-Owners, for an Admin what Admins can change (a song's files stay).
-const SHOP_ADMIN_FIELDS = ['name', 'desc', 'price', 'featured', 'section', 'font'];
+const SHOP_ADMIN_FIELDS = ['name', 'desc', 'price', 'usd', 'featured', 'section', 'font'];
 const shopResetFields = key => Object.keys(shopOverrides[key] || {}).filter(f => isOwner || SHOP_ADMIN_FIELDS.includes(f));
 let lastShopOverridesSig = null, shopOverridesLoaded = false;
 function subscribeShopOverrides() {
   catalogUnsubs.push(db.collection('config').doc('shopOverrides').onSnapshot(doc => {
     shopOverridesLoaded = true;
     // Only these fields may be changed on a built-in item, and they are cleaned like any staff-made item.
-    const allowed = ['name', 'desc', 'price', 'featured', 'banner', 'bannerPos', 'src', 'cutscenes', 'disabled', 'section', 'font'];
+    const allowed = ['name', 'desc', 'price', 'usd', 'featured', 'banner', 'bannerPos', 'src', 'cutscenes', 'disabled', 'section', 'font'];
     shopOverrides = {};
     Object.entries((doc.exists && doc.data()) || {}).forEach(([key, v]) => {
       if (!v || typeof v !== 'object') return;
@@ -28406,7 +28634,7 @@ function finishAdminShopList(wrap, type) {
   });
   if (def.builtins.length) {
     wrap.insertAdjacentHTML('beforeend', `<div class="admin-builtin-label">Built-in</div>` + def.builtins.map(item =>
-      `<div class="admin-emoji-chip editable" data-id="${esc(item.id)}" data-builtin="1">${builtinChipVisual(type, item)}<span>${esc(item.name)}</span><span class="admin-chip-tag">${esc(fmtOrbs(Number(item.price)))}${item.featured ? ' · Featured' : ''}</span></div>`
+      `<div class="admin-emoji-chip editable" data-id="${esc(item.id)}" data-builtin="1">${builtinChipVisual(type, item)}<span>${esc(item.name)}</span><span class="admin-chip-tag">${esc(staffCost(item, ''))}${item.featured ? ' · Featured' : ''}</span></div>`
     ).join(''));
   }
   if (typeof GSR !== 'undefined' && GSR[type] && GSR[type].length) {
@@ -28453,7 +28681,7 @@ async function openShopItemEditor(type, id) {
   $('shop-edit-kind').textContent = custom ? def.label + (shopItemCreator(custom) ? ` · Created by ${shopCreatorName(shopItemCreator(custom))}` : '') : locked && isOwner ? `${def.label} · Built-in (name, description, price, featured and banner can be changed)` : `${def.label} · Built-in (name, description, price and featured can be changed)`;
   $('shop-edit-name').value = item.name || '';
   $('shop-edit-desc').value = item.desc || '';
-  $('shop-edit-price').value = Number.isFinite(Number(item.price)) ? item.price : 0;
+  fillPrice('shop-edit-price', item);
   $('shop-edit-font').innerHTML = '<option value="">Default</option>' + SHOP_FONTS.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('');
   $('shop-edit-font').value = shopFontById(item.font) ? item.font : '';   // (#129: the font of this item's title on its Shop card)
   $('shop-edit-featured').checked = !!item.featured;
@@ -28584,11 +28812,11 @@ $('shop-edit-save-btn').onclick = async () => {
   const name = $('shop-edit-name').value.trim();
   const desc = $('shop-edit-desc').value.trim();
   if (desc.length > SHOP_DESC_MAX) { toast(`The description can be ${SHOP_DESC_MAX.toLocaleString()} characters at most.`, 'error'); return; }
-  const price = parseInt($('shop-edit-price').value, 10);
   if (!name) { toast('Enter a name.'); return; }
   if (!desc) { toast('Enter a description.'); return; }
-  if (!Number.isFinite(price) || price < 0) { toast('Enter a valid price.'); return; }
-  const update = { name, desc, price, featured: $('shop-edit-featured').checked, font: shopFontById($('shop-edit-font').value) ? $('shop-edit-font').value : null };
+  const cost = readPrice('shop-edit-price', editedShopItem(type, id));
+  if (!cost) return;
+  const update = { name, desc, ...cost, featured: $('shop-edit-featured').checked, font: shopFontById($('shop-edit-font').value) ? $('shop-edit-font').value : null };
   if (editSectioned(type)) update.section = cleanSectionName($('shop-edit-section').value);
   // read before anything uploads: another item can be open in this window by the time that's done
   const disabled = !!($('shop-edit-disabled') && $('shop-edit-disabled').checked), cats = [new Set(shopEditCatSel), new Map(shopEditCatNew)];
@@ -28669,7 +28897,7 @@ $('shop-edit-save-btn').onclick = async () => {
       }
       if (type === 'titles') {
         if (!update.own) { update.colors = FieldValue.delete(); update.ink = FieldValue.delete(); update.animated = false; }
-        if (item.goal) { update.goal = { type: update.goalType, n: Math.max(1, update.goalN || 1) }; update.price = 0; }
+        if (item.goal) { update.goal = { type: update.goalType, n: Math.max(1, update.goalN || 1) }; update.price = 0; update.usd = 0; }
         ['own', 'goalType', 'goalN'].forEach(k => { delete update[k]; });
       }
       if (type === 'music') { update.disabled = disabled; await db.collection('config').doc('customMusic').set({ [id]: update }, { merge: true }); }
@@ -28774,7 +29002,7 @@ document.querySelectorAll('.shop-mgr-tab').forEach(tab => {
 function renderAdminAvatarList() {
   const wrap = $('admin-avatar-list');
   if (!wrap) return;
-  const items = avatarAll.filter(i => i.custom), tag = i => [avatarKit.GROUPS[i.group].one, fmtOrbs(i.price) + ' Orbs', i.featured ? 'Featured' : '', i.disabled ? 'Not for sale' : ''].filter(Boolean).join(' · ');
+  const items = avatarAll.filter(i => i.custom), tag = i => [avatarKit.GROUPS[i.group].one, staffCost(i), i.featured ? 'Featured' : '', i.disabled ? 'Not for sale' : ''].filter(Boolean).join(' · ');
   wrap.innerHTML = items.map(i => {
     const by = shopItemCreator(i);
     return `<div class="admin-emoji-chip editable${canEditShopItem(i) ? '' : ' locked'}" data-id="${esc(i.id)}" title="Click to change it"><span class="admin-chip-av">${avatarPicHTML(i)}</span><span>${esc(i.name)}</span><span class="admin-chip-tag">${esc(tag(i))}</span>${by ? `<span class="admin-chip-by">by ${esc(shopCreatorName(by))}</span>` : ''}</div>`;
@@ -28800,7 +29028,7 @@ const bundleEditSlot = k => { const p = bundleItemKey(k); return p ? BUNDLE_OWNE
 function bundleEditTotal() {
   const find = shopItemFinder();
   let total = 0, missing = 0;
-  bundleEdit.items.forEach(k => { const it = find(...bundleItemKey(k)); if (it) total += Number(it.price) || 0; else missing++; });
+  bundleEdit.items.forEach(k => { const it = find(...bundleItemKey(k)); if (it && !itemCents(it)) total += Number(it.price) || 0; else missing++; });
   return { total, missing };
 }
 function updateBundleEstimates() {
@@ -28828,7 +29056,7 @@ function renderBundlePicked() {
   wrap.innerHTML = bundleEdit.items.length ? bundleEdit.items.map((k, i) => {
     const [cat, id] = bundleItemKey(k), item = find(cat, id);
     return `<div class="admin-emoji-chip bundle-chip${item ? '' : ' is-gone'}" data-i="${i}"><span class="admin-chip-tag">${esc(SHOP_KIND_LABELS[cat] || cat)}</span>`
-      + `<span>${esc(item ? item.name : id)}</span><span class="admin-chip-tag">${item ? esc(fmtOrbs(Number(item.price) || 0)) : 'Not for sale'}</span>`
+      + `<span>${esc(item ? item.name : id)}</span><span class="admin-chip-tag">${item ? esc(itemCents(item) ? 'Costs GubbyCoin' : fmtOrbs(Number(item.price) || 0)) : 'Not for sale'}</span>`
       + `<button type="button" class="rm bundle-chip-rm" title="Remove" aria-label="Remove ${esc(item ? item.name : id)}">${BUNDLE_X_SVG}</button></div>`;
   }).join('') : '<div class="bundle-picked-empty">Nothing yet. Search below to add items.</div>';
   wrap.querySelectorAll('.bundle-chip-rm').forEach(rm => {
@@ -28844,7 +29072,7 @@ function renderBundleSearch() {
   [false, true].forEach(rush => Object.entries(SHOP_CATEGORY_DEFS).forEach(([cat, def]) => {
     if (hits.length >= 40) return;
     def.catalog.forEach(item => {
-      if (hits.length >= 40 || !item || item.disabled || item.hall || isShopRushItem(item) !== rush || !BUNDLE_ITEM_ID.test(String(item.id))) return;
+      if (hits.length >= 40 || !item || item.disabled || item.hall || itemCents(item) || isShopRushItem(item) !== rush || !BUNDLE_ITEM_ID.test(String(item.id))) return;
       if (picked.has(BUNDLE_OWNED[cat] + ':' + item.id)) return;
       if (String(item.name || '').toLowerCase().includes(q) || String(item.id).toLowerCase().includes(q)) hits.push([cat, item]);
     });
@@ -28908,7 +29136,7 @@ async function saveBundle() {
   const pctRaw = $('bundle-pct-input').value.trim(), priceRaw = $('bundle-price-input').value.trim();
   if (!name) { toast('Enter a name.', 'error'); return; }
   if (bundleEdit.items.length < 2) { toast('Pick at least 2 items.', 'error'); return; }
-  if (bundleEditTotal().missing) { toast('Remove the items that aren\'t for sale first.', 'error'); return; }
+  if (bundleEditTotal().missing) { toast('Remove the items that aren\'t for sale or cost GubbyCoin first.', 'error'); return; }
   let pct = null, price = null;
   if (priceRaw !== '') {
     price = Number(priceRaw);
@@ -29977,6 +30205,8 @@ $('a11y-epilepsy-toggle').onchange = e => setEpilepsyMode(e.target.checked);
 applyEpilepsySetting();   // also applies the shake setting
 $('a11y-no-repeat-eggs-toggle').onchange = e => setNoRepeatEggs(e.target.checked);
 applyNoRepeatEggs();
+$('a11y-gubby-usd-toggle').onchange = e => setGubbyExact(!e.target.checked);
+applyGubbyExact();
 if ($('a11y-coowner-shop-toggle')) $('a11y-coowner-shop-toggle').onchange = e => setCoOwnerEditShop(e.target.checked);
 applyCoOwnerEditShop();
 if ($('ann-send-btn')) $('ann-send-btn').onclick = sendSiteAnnouncement;
@@ -30178,6 +30408,10 @@ async function orbsCall(route, body, o) {   // (o: more fetch options)
       limits: j.limits,
       configured: j.configured,
       total: j.total,
+      count: j.count,
+      gubby: j.gubby,       // (a price in GubbyCoin, in units, and in dollars)
+      usd: j.usd,
+      gubbyCount: j.gubbyCount,
     });
     if (typeof bankHandleApiError === 'function') bankHandleApiError(err);
     throw err;
@@ -35550,10 +35784,10 @@ let ocrngOpenGen = 0, ocrngPending = false;
 // What the 3D games are made of (under games/, without .js). Asked for all at once: otherwise the browser only finds out
 // about the next file when it has read the one before.
 const GAME_FILES = {
-  slapfall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/order ocrng/phone ocrng/pops ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world',
-  ocrng: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/freecam ocrng/icons ocrng/invites ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/order ocrng/phone ocrng/places ocrng/pops ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
-  unusual: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/invites ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-big unusual/floors-calm unusual/floors-dark unusual/floors-dread unusual/floors-far unusual/floors-fear unusual/floors-loud unusual/floors-night unusual/floors-odd unusual/hand unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
-  hall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring hall/arch hall/carry hall/goods hall/rooms hall/rules hall/shops hall/ui ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/invites ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/net unusual/sound unusual/things',
+  slapfall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/auto ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/order ocrng/phone ocrng/pops ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world',
+  ocrng: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/auto ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/freecam ocrng/icons ocrng/invites ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/order ocrng/phone ocrng/places ocrng/pops ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
+  unusual: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/auto ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/invites ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-big unusual/floors-calm unusual/floors-dark unusual/floors-dread unusual/floors-far unusual/floors-fear unusual/floors-loud unusual/floors-night unusual/floors-odd unusual/hand unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
+  hall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring hall/arch hall/carry hall/goods hall/rooms hall/rules hall/shops hall/ui ocrng/auto ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/invites ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/net unusual/sound unusual/things',
 };
 // (the limited games' shared part; each game's own files come from the server with its name)
 const MONTHLY_FILES = 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring monthly/engine monthly/hand monthly/icons monthly/pack monthly/room monthly/sound monthly/ui monthly/world ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/invites ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build';
@@ -35712,7 +35946,7 @@ const hallApi = {
   stock: (shop, { own, q, n }) => {
     const hit = i => !q || String(i.name || '').toLowerCase().includes(q), out = [];
     if (own) (shop.mine || []).forEach(([id]) => { const cat = id.startsWith('av_') ? 'avatar' : shop.cat, i = shopItemOf(cat, id); if (i && hit(i)) out.push([cat, i]); });
-    else for (const cat of [shop.cat, shop.also].filter(Boolean)) for (const i of SHOP_CATEGORY_DEFS[cat].catalog) if (!i.disabled && !i.hall && !i.earned && Number(i.price) >= 0 && (!shop.groups || shop.groups.includes(i.group)) && hit(i)) out.push([cat, i]);
+    else for (const cat of [shop.cat, shop.also].filter(Boolean)) for (const i of SHOP_CATEGORY_DEFS[cat].catalog) if (!i.disabled && !i.hall && !i.earned && !itemCents(i) && Number(i.price) >= 0 && (!shop.groups || shop.groups.includes(i.group)) && hit(i)) out.push([cat, i]);
     if (!own) out.sort((a, b) => (b[1].featured ? 1 : 0) - (a[1].featured ? 1 : 0) || (isShopRushItem(a[1]) ? 1 : 0) - (isShopRushItem(b[1]) ? 1 : 0));
     return { all: out.length, items: out.slice(0, n).map(([cat, i]) => hallItem(cat, i)) };
   },
@@ -35834,7 +36068,7 @@ const slapApi = {
     const has = new Set(myProfile.ownedAvatar || []), coming = shopPendingKeys();
     return {
       all: [...avatarKit.FREE_EMOTES.map(e => ({ id: e.id, name: e.name, pic: e.pic, price: 0, owned: true, free: true })),
-        ...avatarCatalog().filter(i => i.group === 'emote' && (has.has(i.id) || !i.disabled)).map(i => ({ id: i.id, name: i.name, pic: i.pic, price: shopPriceOf(i), owned: has.has(i.id), free: false, coming: coming.has('avatar:' + i.id) }))],
+        ...avatarCatalog().filter(i => i.group === 'emote' && (has.has(i.id) || (!i.disabled && !itemCents(i)))).map(i => ({ id: i.id, name: i.name, pic: i.pic, price: shopPriceOf(i), owned: has.has(i.id), free: false, coming: coming.has('avatar:' + i.id) }))],
       ring: ownedLook(myProfile.avatar, myProfile.ownedAvatar, avatarItemOf).emotes,
     };
   },
@@ -36021,7 +36255,7 @@ const EGGS = [
   { id: 'vpntrace', t: 'm', name: 'Digital Breadcrumbs', how: 'Activate a VPN Masking Ping in Bank > Security after being hacked.', hint: 'Trace an attacker trail in Frixion Bank > Security.' },
   // v4.84 (Terminal, Gubby Gifting, Scrub Player)
   { id: 'rootaccess', t: 'e', name: 'Root Access', how: 'Run your first command in Terminal or /terminal.', hint: 'Open Terminal under Settings > App and run any command.' },
-  { id: 'gubbygift', t: 'm', name: 'Generous Whale', how: 'Gift GubbyCoin from someone\'s profile.', hint: 'Click Gift Gubbys on any profile.' },
+  { id: 'gubbygift', t: 'm', name: 'Generous Whale', how: 'Gift GubbyCoin from someone\'s profile.', hint: 'Click Gift GubbyCoin on any profile.' },
   { id: 'speeddemon', t: 'm', name: 'Speed Demon', how: 'Play a Shop music track above 1x speed.', hint: 'Turn up the speed slider on a Shop music track.' },
   { id: 'toprow', t: 'e', name: 'Top of the List', how: 'Pin 3 DMs or group chats.', hint: 'Some chats deserve the top spot.' },
   { id: 'haggler', t: 'e', name: 'Haggler', how: 'Ask to change a Grow a Garden trade someone offered you.', hint: 'Answer an offer with a better one.' },

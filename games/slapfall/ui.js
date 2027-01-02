@@ -235,13 +235,14 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
 
   // ---------- the menus ----------
   const has = id => (S.gloves || []).includes(id), hasFx = id => (S.effects || []).includes(id), enough = price => Number(String(S.gubby || 0).replace(/,/g, '')) >= Number(price), busy = k => V.busy === k;
-  const price = i => btn(`${gubbyIc}${i.gubby}`, 'buy', { v: i.id, cls: 'brick price', name: `Buy ${i.name} for ${i.gubby} Gubbycoin` });
+  const coin = v => (window.gubbyText ? gubbyText(gubbyUnitsFrom(v)).replace(/ Gubbys$/, '') : String(v));   // (in dollars, or the exact amount: a switch in Frixion's settings)
+  const price = i => btn(`${gubbyIc}${esc(coin(i.gubby))}`, 'buy', { v: i.id, cls: 'brick price', name: `Buy ${i.name} for ${coin(i.gubby)} in Gubbycoin` });
   const clasp = text => `<div class="sfu-clasp"><i></i><span>${text}</span></div>`;
   const VIEWS = {
     shop() {
       const o = ITEM.overkill, x = ITEM.x2, gh = ITEM.spectator, G = GLOVE.spectator, packs = SHOP.filter(i => i.slaps);
       return { tags: label(slapIc, num(slaps()), 'Slaps'), body: `
-        <section class="sfu-part"><div class="sfu-parthead"><h3>Gubbycoin</h3>${label(gubbyIc, esc(S.gubby || '0'), 'Your Gubbycoin')}</div><div class="sfu-paid">
+        <section class="sfu-part"><div class="sfu-parthead"><h3>Gubbycoin</h3>${label(gubbyIc, esc(coin(S.gubby || '0')), 'Your Gubbycoin')}</div><div class="sfu-paid">
           <article class="sfu-hide"><div class="sfu-big">${pic('overkill', 'OVERKILL')}</div><div class="sfu-hidetext"><h4>OVERKILL</h4><p>${esc(GLOVE.overkill.text)}</p><dl><div><dt>Power</dt><dd>${lim(GLOVE.overkill.power)}</dd></div><div><dt>Speed</dt><dd>${lim(GLOVE.overkill.speed)}</dd></div><div><dt>Ability</dt><dd>${esc(GLOVE.overkill.ability)}</dd></div></dl>${has('overkill') ? '<div class="sfu-have">Owned</div>' : price(o)}</div></article>
           <article class="sfu-wool"><div class="sfu-mid">${pic('x2', 'x2 Slaps')}</div><div><h4>${esc(x.name)}</h4><p>${esc(x.text)}</p>${S.x2 === 'pass' ? '<div class="sfu-have">Owned</div>' : S.x2 === 'plan' ? '<div class="sfu-have">Included in your plan</div>' : price(x)}</div></article>
           <article class="sfu-wool sfu-mist"><div class="sfu-mid">${pic('spectator', 'SPECTATOR')}</div><div><h4>SPECTATOR</h4><p>${esc(words(G))}</p><dl><div><dt>Power</dt><dd>${lim(G.power)}</dd></div><div><dt>Speed</dt><dd>${lim(G.speed)}</dd></div><div><dt>Abilities</dt><dd>${esc(G.ability)}, ${esc(G.second)}</dd></div></dl>${has('spectator') ? '<div class="sfu-have">Owned</div>' : price(gh)}</div></article>
@@ -374,7 +375,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
     tab(v) { V.tab = v; V.look = null; V.find = ''; const f = room.querySelector('.sfu-find input'); if (f) f.value = ''; draw(); }, look(v) { V.look = { tab: V.tab || 'gloves', id: v }; draw(); room.querySelector('.sfu-hang').focus({ preventScroll: true }); },
     unsort() { forget(orderAt(V.tab || 'gloves')); sound('click'); draw(); },
     wear(v) { run('wear', () => act.wear(v), () => sound('equip')); }, effect(v) { run('fx', () => act.effect(v || null), () => sound('equip')); }, playFx() { const c = room.querySelector('canvas[data-fx]'); if (c) playFx(c, c.dataset.fx); },
-    buy(v) { const i = ITEM[v]; V.ask = { id: v, title: 'Buy ' + i.name, short: !enough(i.gubby), html: `<span class="sfu-exact">${gubbyIc}<b>${i.gubby}</b></span> Gubbycoin from your Main Card.` }; draw(); const b = room.querySelector('.sfu-ticket .sfu-btn'); if (b) b.focus({ preventScroll: true }); },
+    buy(v) { const i = ITEM[v]; V.ask = { id: v, title: 'Buy ' + i.name, short: !enough(i.gubby), html: `<span class="sfu-exact">${gubbyIc}<b>${esc(coin(i.gubby))}</b></span> in Gubbycoin from your Main Card.` }; draw(); const b = room.querySelector('.sfu-ticket .sfu-btn'); if (b) b.focus({ preventScroll: true }); },
     noAsk() { if (busy('buy')) return; V.ask = null; draw(); }, yes() { const i = ITEM[V.ask.id]; run('buy', () => act.buy(i.id), () => { V.ask = null; sound('buy'); say(`${i.name} added.`, 'good'); }); },
     crate() { const left = CRATE.price - (S.shards || 0); if (left > 0) { bad(new Error(`${num(left)} more ${left === 1 ? 'Shard' : 'Shards'} needed.`)); return; } openCrate(); },
     skip() { const c = V.crate; if (c && !c.done) { c.t.forEach(clearTimeout); c.done = true; playFx(room.querySelector('[data-crate]'), c.effect); draw(); } }, crateDone() { if (stopFx) stopFx(); V.crate = null; draw(); },

@@ -4,6 +4,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import * as R from './rules.js';
 import { SPOTS, level } from './sim.js';
+import { EDGE } from './map.js';
 const { sin, cos, atan2, hypot, PI, max, min, abs, exp, round, sqrt } = Math, V3 = THREE.Vector3, TAU = PI * 2, clamp = (v, a, b) => min(b, max(a, v)), UP = new V3(0, 1, 0), r2 = v => round(v * 100) / 100;
 export const REACH = 13, ARM = 9.5, GRAV = 66;   // how far away you can take something, how far you hold it in front of you, how it falls
 
@@ -48,7 +49,7 @@ export function createLoose(g, map, view, o) {
   function falls(b, dt) {   // true: it lies still
     b.t += dt; for (let left = min(dt, 0.1); left > 0; left -= 0.017) {
       const h = min(left, 0.017); if (b.rest) { b.rest += h; if (b.rest > 0.16) return true; continue; } b.v.y = max(-90, b.v.y - GRAV * h); const s = hypot(b.v.x, b.v.z); if (s > 0.4) { D.set(b.v.x / s, 0, b.v.z / s); E.copy(b.p); E.y += b.h * 0.6 + 0.15; const q = s * h + b.r * 0.5, d = walk.ray(E, D, q); if (d < q - 0.01) { b.v.x *= -0.3; b.v.z *= -0.3; if (s > 9) o.sound('stow', b, 0.5); } }
-      b.p.addScaledVector(b.v, h); const e = hypot(b.p.x, b.p.z); if (e > map.EDGE) { b.p.x *= map.EDGE / e; b.p.z *= map.EDGE / e; } const f = under(b.p.x, b.p.z, b.p.y + 0.3, b.i, b.r);
+      b.p.addScaledVector(b.v, h); const e = hypot(b.p.x, b.p.z); if (e > EDGE) { b.p.x *= EDGE / e; b.p.z *= EDGE / e; } const f = under(b.p.x, b.p.z, b.p.y + 0.3, b.i, b.r);
       if (b.p.y <= f) { b.p.y = f; if (b.v.y < -17 && b.t < 4) { b.v.y *= -0.26; b.v.x *= 0.5; b.v.z *= 0.5; o.sound('lands', b, min(1, -b.v.y / 9)); } else { const m = hypot(b.v.x, b.v.z); b.v.y = 0; b.v.multiplyScalar(exp(-h * 11)); if (m < 1.2 || b.t > 5) { b.rest = 0.001; b.v.set(0, 0, 0); o.sound('lands', b, 0.35); } } }
       if (goes(b)) return false;
     } return !!b.rest && b.rest > 0.16;

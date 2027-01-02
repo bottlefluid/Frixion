@@ -62,23 +62,24 @@ export async function play(spec, { early = false, join: friend = null, base } = 
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__mgDebug = { state: () => G, THREE };   // (for test scripts on your own computer)
   try {
     await Promise.all(styles.filter(Boolean)); await sleep(30); if (gone()) return;
-    const L = spec.lobby, hooks = {
+    const L = spec.lobby, hooks = which => ({
       ...(api.personOf ? { nameOf: uid => api.personOf(uid).then(p => p && p.name) } : {}),
       joined: (uid, d) => { if (g.room.host === g.me.uid && !g.room.isAll && !friendly(uid)) { g.room.kick(uid); return; } add(uid, d); if (!g.lobby && now() - g.joinedAt > 2500) tellAll(`${d.name || uid} joined the game.`); if (g.spec.joined) g.spec.joined(g, uid); g.ui.show(); }, changed: update,
       left: uid => { const o = g.others.get(uid); if (!o) return; if (!g.lobby) tellAll(`${o.data.name || uid} left the game.`); remove(uid); if (g.spec.left) g.spec.left(g, uid); g.ui.show(); },
       pos: heard, event: (from, type, data) => { if (g.mode === 'play') g.spec.event(g, from, type, data); }, state: (key, data) => { if (g.mode === 'play') g.spec.state(g, key, data); else (g.early1 ||= new Map()).set(key, data); },
-      over: why2 => { if (g.mode !== 'play') return; if (g.lobby) { g.spec.over(g, why2); return; } const t = why2 === 'elsewhere' ? 'You opened this game somewhere else.' : why2 === 'out' ? 'You were taken out of this game.' : `${g.hostName || 'The host'} closed the game.`; toTitle(false); g.ui.say(t, 'bad'); },
-    }; g.rooms = { game: createRoom(api.rtdb, api.firebase, g.me.uid, spec.id, hooks) }; if (L) { g.rooms.lobby = createRoom(api.rtdb, api.firebase, g.me.uid, spec.id + '-lobby', hooks); g.game = spec; g.spec = L; g.lobby = true; g.places = {}; } g.room = g.rooms.lobby || g.rooms.game;
+      // (only the room you're in counts. When it ends while the game is still loading, playAs() looks at it afterwards)
+      over: why2 => { if (g.room !== g.rooms[which]) return; if (g.mode === 'going') { if (!L || which === 'game') g.lost1 = why2; return; } if (g.mode !== 'play') return; if (g.lobby) { g.spec.over(g, why2); return; } if (g.host) { goOn(why2); return; } const t = overText(g, why2); toTitle(false); g.ui.say(t, 'bad'); },
+    }); g.rooms = { game: createRoom(api.rtdb, api.firebase, g.me.uid, spec.id, hooks('game')) }; if (L) { g.rooms.lobby = createRoom(api.rtdb, api.firebase, g.me.uid, spec.id + '-lobby', hooks('lobby')); g.game = spec; g.spec = L; g.lobby = true; g.places = {}; } g.room = g.rooms.lobby || g.rooms.game;
     begin(spec.id, g.settings.graphics); renderer(); LOOK.uGlow.value = 1; LOOK.uLamp.value = 1; const state = ask('state'); state.catch(() => {}); step(0.08);
     try { g.sfx = createSound(spec.sounds); g.sfx.set({ sound: g.settings.sound }); } catch (e) {}
     g.puffs = createPuffs(g.scene, g.still, g.low); g.world = await g.spec.build(g, v => { if (gone()) throw new Error('left'); step(0.08 + v * 0.6); return sleep(0); }); if (gone()) return; if (L) g.places.lobby = g.world;
     g.closet = createCloset(spec.models || {}, spec.hold || {}, spec.uses || {}, { still: g.still, low: g.low }); g.pics = {}; step(0.7);
-    let S = null; try { S = await state; } catch (e) { if (e && e.status === 403) throw e; g.offline = true; } if (gone()) return; if (S) { g.save1 = S; g.owner = !!S.owner; g.skew = (+S.now || Date.now()) - Date.now(); }
+    let S = null; try { S = await state; } catch (e) { if (e && e.status === 403) throw e; g.offline = true; } if (gone()) return; if (S) { g.save1 = S; g.readAt = performance.now(); g.owner = !!S.owner; g.skew = (+S.now || Date.now()) - Date.now(); }
     g.p = createPerson(g.scene, { name: g.me.name, glove: null, still: g.still, low: g.low, mine: true }); g.hand = createHand(g.closet, g.p, { still: g.still }); g.p.root.visible = false; g.run = createRunner(HOOKS); g.touch = isTouch(); g.ui = createUi(g, UI); input(); g.pops = createPops(g.root, [...POPS, ...(spec.pops || [])]); if (!spec.own) dressMe();
     if (g.world.walk) { g.run.enter({ walk: g.world.walk, place: g.world }); g.run.put(0, g.ground(0, 0) + 0.1, 0, 0); }
     g.ring = createEmoteRing({ host: g.root, corner: 12, touch: () => g.touch, still: () => g.still, onPick: e => { emote(e.id); grab(); } }); on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true);
     if (L) L.start(g); else spec.title(g, 0, 0); const bad = await warm(g.gl, g.scene, g.camera, { over: gone, step: v => step(0.7 + v * 0.3) }); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; }
-    begun(); g.at = performance.now(); g.mode = L ? 'play' : 'title'; if (L) { g.p.root.visible = true; g.savedAt = g.at; } g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return; step(1); on(document, 'visibilitychange', () => { if (document.hidden) save(true); }); on(window, 'pagehide', () => save(true));
+    begun(); g.at = performance.now(); g.mode = L ? 'play' : 'title'; if (L) { g.p.root.visible = true; g.savedAt = g.at; } g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return; step(1); on(document, 'visibilitychange', () => { if (document.hidden) save(true); unseen(); }); on(window, 'pagehide', () => save(true));
     if (!early && api.playing) api.playing(spec.name); await sleep(60); if (gone()) return; if (L) { await drawOnce(g.scene, [g.scene], { next: () => frames(1), over: gone, most: () => [8e6, 80] }); if (gone()) return; } $q('.mg-load').classList.add('gone'); setTimeout(() => { if (!gone()) $q('.mg-load').remove(); }, 700); if (L) { g.ui.play(); g.ui.show(); } else g.ui.title(true); g.pops.enter(); if (spec.pics) drawPics(g, gone); if (L) { g.ready = later(g, gone); g.ready.catch(() => {}); if (g.offline) g.ui.say('The server can\'t be reached. Your game is saved in this browser until it can.', 'bad'); }
     if (!L) g.ready = enough(g, stock(g, spec, [g.scene], gone, v => { g.done = v; }));
     if (g.coming) follow(g.coming);
@@ -88,7 +89,7 @@ export async function play(spec, { early = false, join: friend = null, base } = 
 }
 export function stop() {
   const g = G; if (!g || g.closed) return; each([() => { if (g.mode === 'play') save(true); }]); g.closed = true; cancelAnimationFrame(g.raf);
-  each([begun, () => { if (g.sizes) g.sizes.disconnect(); }, ...Object.values(g.rooms || {}).map(r => () => r.end()), () => { if (!g.early && API().playing) API().playing(''); }, () => { if (g.pops) g.pops.stop(); }, ...['chat', 'ui', 'ring'].map(k => () => { if (g[k]) (g[k].destroy || g[k].dispose)(); }),
+  each([begun, () => { if (g.sizes) g.sizes.disconnect(); }, ...Object.values(g.rooms || {}).map(r => () => r.end()), () => { if (!g.early && API().playing) API().playing(''); }, () => { if (g.pops) g.pops.stop(); }, () => { if (g.unseen) g.unseen(); }, ...['chat', 'ui', 'ring'].map(k => () => { if (g[k]) (g[k].destroy || g[k].dispose)(); }),
     ...g.listeners.map(([t, ev, fn, o]) => () => t.removeEventListener(ev, fn, o)), () => { if (document.pointerLockElement) document.exitPointerLock(); }, () => { if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); },
     () => { if (g.world) g.spec.stop(g); }, () => { if (g.lobby) g.game.stop(g); else if (g.game) g.game.lobby.stop(g); }, () => g.sfx.dispose(), leave, () => g.root.remove(), () => { if (g.unwhole) g.unwhole(); }]);
   document.body.classList.remove('monthly-open'); G = null;
@@ -114,13 +115,25 @@ function shell(spec) {
 let queue = Promise.resolve();
 function ask(action, body = {}, o) { const g = G, p = queue.then(() => API().monthlyCall(action, { ...body, game: g.spec.id, early: g.early || undefined }, o)); queue = p.catch(() => {}).then(() => sleep(170)); return p.then(a => { if (G === g && a && a.me && action !== 'board') { g.save1 = { ...(g.save1 || {}), me: a.me }; if (g.ui) g.ui.show(); } return a; }, e => { e.said = true; throw e; }); }
 // The world is written down every two minutes when something has changed, and when you go. A copy stays in this browser, in case the server can't be reached.
+const PAGE = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);   // this page, for the server
 const kept = () => `monthly.${G.spec.id}${G.early ? '.e' : ''}.${G.me.uid}`;
 function save(now1) {
-  const g = G; if (!g || g.mode !== 'play' || g.lobby || !g.dirty || !g.host || g.saving) return; let blob; try { blob = JSON.stringify({ v: 1, t: Date.now() + (g.skew || 0), w: g.spec.pack(g) }); } catch (e) { console.error(e); return; } g.dirty = false; g.savedAt = performance.now(); try { localStorage.setItem(kept(), blob); } catch (e) {}
-  const sum = g.spec.sum ? g.spec.sum(g) : '', since = (g.save1 && g.save1.wiped) || 0; if (now1) { API().monthlyCall('save', { game: g.spec.id, early: g.early || undefined, blob, sum, since }, blob.length < 60000 ? { keepalive: true } : undefined).catch(() => {}); return; } g.saving = true; ask('save', { blob, sum, since }).then(a => { if (G === g) { g.saving = false; if (a && a.gone) { reset(a.wiped); return; } g.offline = false; if (g.save1) { g.save1.blob = blob; g.save1.sum = sum; } } }, () => { if (G === g) { g.saving = false; g.dirty = true; g.savedAt = performance.now() - 60000; } });
+  const g = G; if (g && now1 && g.mode === 'play' && !g.lobby && !g.host && g.spec.parting) g.spec.parting(g); if (!g || g.mode !== 'play' || g.lobby || !g.dirty || !g.host) return; let blob; try { blob = JSON.stringify({ v: 1, t: Date.now() + (g.skew || 0), w: g.spec.pack(g) }); } catch (e) { console.error(e); return; } g.dirty = false; g.savedAt = performance.now(); try { localStorage.setItem(kept(), blob); } catch (e) {}
+  g.wrote = blob; const q = { blob, sum: g.spec.sum ? g.spec.sum(g) : '', since: (g.save1 && g.save1.wiped) || 0, page: PAGE, saw: g.saw || 0, ...(g.claim ? { claim: true } : {}) }; if (g.saving) g.unsent = q;
+  if (now1) { API().monthlyCall('save', { game: g.spec.id, early: g.early || undefined, ...q }, blob.length < 60000 ? { keepalive: true } : undefined).catch(() => {}); return; } if (!g.saving) put(g, q);
+}
+// (one save at a time. What came while it was on its way is sent right after it, also when you're back in the lobby by then)
+function put(g, q) {
+  const more = () => { const u = g.unsent; g.saving = false; g.unsent = null; if (u && u.since === ((g.save1 && g.save1.wiped) || 0)) { g.dirty = false; put(g, u); } }; g.saving = true;
+  ask('save', q).then(a => { if (G !== g) return; if (a && a.gone) { g.saving = false; g.unsent = null; reset(a.wiped); return; } if (a && a.moved) { g.saving = false; g.unsent = null; elsewhere(g); return; } g.offline = false; if (q.claim) g.claim = false; if (g.save1) { g.save1.blob = q.blob; g.save1.sum = q.sum; } more(); }, () => { if (G !== g) return; g.dirty = true; g.savedAt = performance.now() - 60000; more(); });
 }
 // The Owner has reset you while you were playing: back to the title screen, and nothing of the old world is kept.
 function reset(wiped) { const g = G; g.save1 = { ...(g.save1 || {}), blob: null, sum: '', wiped }; try { localStorage.removeItem(kept()); } catch (e) {} toTitle(false); if (!g.game) g.ui.title(true); g.ui.say('Your progress in this game was reset.', 'bad'); ask('play').catch(() => {}); }
+// This account has started the game on another device or in another window: that one goes on, and its save is the one that counts. Nothing of this page is written over it
+async function elsewhere(g, t = overText(g, 'elsewhere')) { g.dirty = false; try { if (localStorage.getItem(kept()) === g.wrote) localStorage.removeItem(kept()); } catch (e) {} toTitle(false); g.ui.say(t, 'bad'); await fresh1(g); }
+// the save as the server has it now (from the title or the lobby, where the page may have been open for hours)
+const wrote1 = blob => +(/^\{"v":1,"t":(\d+)/.exec(blob || '') || [])[1] || 0;
+async function fresh1(g) { const S = await Promise.race([ask('state').catch(() => null), sleep(4000)]); if (G !== g || !S) return false; g.save1 = { ...(g.save1 || {}), ...S }; g.readAt = performance.now(); return true; }
 // what was saved last: the server's or this browser's
 function lastSave() { const g = G, l = []; for (const b of [g.save1 && g.save1.blob, (() => { try { return localStorage.getItem(kept()); } catch (e) { return null; } })()]) { try { const v = b && JSON.parse(b); if (v && v.w) l.push(v); } catch (e) {} } const gone = (g.save1 && g.save1.wiped) || 0; return l.filter(v => v.t > gone).sort((a, b) => b.t - a.t)[0] || null; }
 
@@ -172,20 +185,32 @@ async function playAs({ fresh = false, room = null, group = null, wait = false, 
   const g = G; if (g.mode === 'going') return; const was = g.mode; g.mode = 'going'; g.sfx.resume(); g.veil.to = 1; g.ui.close(); await sleep(g.still ? 60 : 380); if (G !== g || g.closed) return;
   try {
     if (was === 'play') { g.mode = 'play'; save(true); end(); g.mode = 'going'; } if (g.game) { g.room = g.rooms.game; g.party = group && group.length ? new Set(group) : null; } if (API().friends) { const l = await API().friends().catch(() => []); friends.list = new Set(l.map(f => f.uid)); }
-    g.joinedAt = now(); g.early1 = new Map(); if (room) { for (let i = 0; ; i++) try { await g.room.join(room, { name: g.me.name, look: g.look || 0 }); break; } catch (e) { if (!wait || i > 14 || G !== g) throw e; await sleep(900); } g.hostName = (g.room.roster[room] || {}).name || room; for (let i = 0; i < 40 && !g.early1.size; i++) await sleep(100); }
-    if ((g.party || open) && !room) await openRoom(false).catch(() => {}); await waitReady(); if (G !== g || g.closed) return; if (g.game) place(false);
-    if (fresh) { const f = await ask('fresh').catch(() => null); if (g.save1) { g.save1.blob = null; g.save1.wiped = (f && f.wiped) || Date.now() + (g.skew || 0); } try { localStorage.removeItem(kept()); } catch (e) {} } const data = room || fresh ? null : lastSave();
-    g.mode = 'play'; g.p.root.visible = !g.spec.own; g.cam.near = undefined; g.dirty = !room; g.savedAt = performance.now(); g.spec.start(g, data && data.w, room ? 'guest' : 'own'); if (room) for (const [k, d] of g.early1) g.spec.state(g, k, d); g.early1 = null; if (room) chat(`monthly/rooms/${room}/chat`); else if (g.room.on && g.spec.opened) g.spec.opened(g); if (g.game) g.ui.play(); else g.ui.title(false); g.ui.show(); ask('play', room ? { host: room } : {}).catch(() => {});
+    g.joinedAt = now(); g.early1 = new Map(); g.lost1 = null; if (room) { for (let i = 0; ; i++) try { await g.room.join(room, { name: g.me.name, look: g.look || 0 }); break; } catch (e) { if (!wait || i > 14 || G !== g) throw e; await sleep(900); } g.hostName = (g.room.roster[room] || {}).name || room; for (let i = 0; i < 40 && !g.early1.size && !g.lost1; i++) await sleep(100); }
+    if ((g.party || open) && !room) await openRoom(false).catch(() => {}); await waitReady(); if (G !== g || g.closed) return; if (room && g.lost1) throw Object.assign(new Error(overText(g, g.lost1)), { said: true }); if (g.game) place(false);
+    if (fresh) { g.unsent = null; const f = await ask('fresh').catch(() => null); if (g.save1) { g.save1.blob = null; g.save1.wiped = (f && f.wiped) || Date.now() + (g.skew || 0); } try { localStorage.removeItem(kept()); } catch (e) {} } if (!room && !fresh && !(performance.now() - g.readAt < 20000)) { await fresh1(g); if (G !== g) return; } const data = room || fresh ? null : lastSave(); if (!room) { g.saw = Math.max(wrote1(g.save1 && g.save1.blob), (data && data.t) || 0); g.claim = performance.now() - g.readAt < 30000; }
+    g.mode = 'play'; g.p.root.visible = !g.spec.own; g.cam.near = undefined; g.dirty = !room; g.savedAt = performance.now() - (room ? 0 : 116000); g.spec.start(g, data && data.w, room ? 'guest' : 'own'); if (room) for (const [k, d] of g.early1) g.spec.state(g, k, d); g.early1 = null; if (room) chat(`monthly/rooms/${room}/chat`); else if (g.room.on && g.spec.opened) g.spec.opened(g); if (g.game) g.ui.play(); else g.ui.title(false); g.ui.show(); ask('play', room ? { host: room } : {}).catch(() => {}); if (!room && g.lost1) goOn(g.lost1);
   } catch (e) { console.error(e); if (G !== g) return; g.room.leave(); if (g.chat) { g.chat.destroy(); g.chat = null; } for (const uid of [...g.others.keys()]) remove(uid); g.veil.to = 0; if (g.game) home(); else { g.mode = 'title'; g.ui.title(true); } throw e; }
   await frames(3); if (G === g) { g.veil.to = 0; g.lockFree = false; }
 }
 function end() { const g = G; g.spec.leave && g.spec.leave(g); g.free.stop(true); for (const uid of [...g.others.keys()]) remove(uid); if (g.chat) { g.chat.destroy(); g.chat = null; } g.room.leave(); hold(null); endEmote(); setLock(false); g.p.root.visible = false; }
 function toTitle(saves = true) { const g = G; if (g.mode !== 'play' || g.lobby) return; if (saves) save(); g.ui.close(); if (g.game) { back(); return; } end(); g.mode = 'title'; if (g.spec.idle) g.spec.idle(g); g.ui.title(true); }
-async function openRoom(all) { const g = G; if (g.room.on || g.early) return; const l = API().friends ? await API().friends().catch(() => []) : []; friends.list = new Set(l.map(f => f.uid)); g.joinedAt = now(); await g.room.open({ name: g.me.name, look: g.look || 0 }, { name: g.me.name, all, ok: welcome() }); chat(g.room.chatPath()); if (g.mode === 'play' && g.spec.opened) g.spec.opened(g); }
+const overText = (g, why) => (why === 'elsewhere' ? 'You opened this game somewhere else.' : why === 'lost' ? 'The connection was lost.' : why === 'out' ? 'You were taken out of this game.' : `${g.hostName || 'The host'} closed the game.`);
+// everybody who was in your game is gone, and the game has to know it too (who rides, sleeps or drags something lets go of it)
+function alone() { const g = G; for (const uid of [...g.others.keys()]) { remove(uid); if (g.spec.left) g.spec.left(g, uid); } if (g.chat) { g.chat.destroy(); g.chat = null; } }
+// The host's room is gone, but the world is in this page: it's written down and you play on. After a lost connection the room opens again the way it was.
+// If this account has taken it on another page that one goes on, and this one goes back to the title (nothing of it is saved over the other)
+async function goOn(why) {
+  const g = G, all = g.room.isAll; if (why === 'elsewhere') { g.room.leave(true); elsewhere(g); return; } save(); alone(); g.room.leave(true); g.ui.show();
+  try { await openRoom(all, true); } catch (e) { if (G !== g || g.mode !== 'play' || g.lobby) return; if (e && e.taken) elsewhere(g); else g.ui.say('The connection was lost. You play alone now.', 'bad'); }
+}
+// again: see room.js. (What you hold and your size are only told when they change, so they come along)
+async function openRoom(all, again) {
+  const g = G, R = g.room; if (R.on || R.opening || g.early) return; const l = API().friends ? await API().friends().catch(() => []) : []; if (G !== g || g.room !== R || R.on || R.opening || g.mode === 'title') return; friends.list = new Set(l.map(f => f.uid)); g.joinedAt = now();
+  try { await R.open({ name: g.me.name, look: g.look || 0, ...(g.held ? { hold: g.held } : {}), ...(g.own.size && g.own.size !== 1 ? { size: g.own.size } : {}) }, { name: g.me.name, all, ok: welcome(), again }); } catch (e) { if (e && e.left) return; throw e; } chat(g.room.chatPath()); if (g.mode === 'play' && g.spec.opened) g.spec.opened(g); }
 const tellAll = t => { if (G.chat) G.chat.system(t, '#bdbdbd'); else G.ui.say(t); };
 
 const UI = {
-  api: API, ask, openRoom, closeRoom: () => { const g = G; for (const uid of [...g.others.keys()]) remove(uid); if (g.chat) { g.chat.destroy(); g.chat = null; } g.room.leave(); }, playAs, toTitle, setting, close: () => stop(), freecam: () => freecam(), ring: () => toggleRing(), opened: () => { closeRing(); drop(); }, closed: () => grab(), hasSave: () => !!lastSave(), sum: () => { const l = lastSave(); return l && G.spec.sumOf ? G.spec.sumOf(l.w) : ''; }, interact: () => interact(), more: () => second(), friendly,
+  api: API, ask, openRoom, closeRoom: () => { alone(); G.room.leave(); }, playAs, toTitle, setting, close: () => stop(), freecam: () => freecam(), ring: () => toggleRing(), opened: () => { closeRing(); drop(); }, closed: () => grab(), hasSave: () => !!lastSave(), sum: () => { const l = lastSave(); return l && G.spec.sumOf ? G.spec.sumOf(l.w) : ''; }, interact: () => interact(), more: () => second(), friendly,
   power(k, v) { const g = G; g.own[k] = v; if (k === 'size') g.room.update({ size: v }); }, slot: i => G.spec.pick && G.mode === 'play' && !G.free.on && G.spec.pick(G, i),
 };
 
@@ -248,12 +273,25 @@ const PR = { from: new THREE.Vector3(), way: new THREE.Vector3() };
 function pointer() { const g = G, c = g.camera, m = g.mouse, mid = middle(); PR.from.copy(c.position); PR.way.set(mid ? 0 : m.x / g.w * 2 - 1, mid ? 0 : 1 - m.y / g.h * 2, 0.5).unproject(c).sub(c.position).normalize(); return PR; }
 
 // ---------------- the loop ----------------
+// one step of the world, without what is only to be seen
+function step1(dt, t) { const g = G, S = g.spec; try { S.tick(g, dt, t); } catch (e) { if ((g.slips = (g.slips || 0) + 1) < 6) console.error(e); } if (!S.own && !g.sideways) you(dt, t); if (S.after) S.after(g, dt, t); everyone(dt, t); }
+// The host looks at another tab: a page that isn't seen draws nothing, and the world hangs on the loop below, so it would stand still for everybody in it. With
+// spec.goesOn it takes its steps from a clock in a Worker then (a hidden page's own clock slows down to one a minute). A phone stops the whole page, nothing helps there
+function unseen() {
+  const g = G; if (g.unseen) { g.unseen(); g.unseen = null; } if (!document.hidden || !(g.game || g.spec).goesOn) return; let last = performance.now(), W = null, url = '', id = 0;
+  const go = () => {
+    const n = performance.now(); let s = Math.min((n - last) / 1000, 2); last = n; if (G !== g || g.mode !== 'play' || g.lobby || !g.room.on || !g.host || g.room.alone) return;
+    for (; s > 0.001; s -= 0.1) { const dt = Math.min(s, 0.1); g.t += dt; step1(dt, g.t); if (G !== g || g.mode !== 'play') return; } if (g.dirty && n - g.savedAt > 120000) save();
+  };
+  try { url = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 200)'], { type: 'text/javascript' })); W = new Worker(url); W.onmessage = go; } catch (e) { id = setInterval(go, 200); }
+  g.unseen = () => { if (W) W.terminate(); if (url) URL.revokeObjectURL(url); clearInterval(id); };
+}
 function loop(at) {
   const g = G; if (!g) return; g.raf = requestAnimationFrame(loop); const raw = Math.max(0, at - g.at) / 1000, dt = Math.min(raw, 0.1), S = g.spec; g.at = at; g.t += dt; const t = g.t; adapt(raw); tickAir(t, g.still);
   if (g.mode === 'play') {
     if (g.free.on) { g.turn.tick(dt, g.free, FLOOR, ROOF); g.free.move(dt, g.keys, g.joy, !!(g.chat && g.chat.typing) || over()); } else g.turn.tick(dt, g.cam, S.low ?? -1.1, S.high ?? 1.35);
     if (g.room.on && g.room.isHost && !g.room.isAll && API().friends && at - friends.at > 30000) { friends.at = at; API().friends().then(l => { if (G !== g) return; friends.list = new Set(l.map(f => f.uid)); g.room.allow(welcome()); }).catch(() => {}); }
-    try { S.tick(g, dt, t); } catch (e) { if ((g.slips = (g.slips || 0) + 1) < 6) console.error(e); } if (!S.own && !g.sideways) you(dt, t); if (S.after) S.after(g, dt, t); everyone(dt, t); mouseTick(dt); if (g.pressing && !g.free.on && !g.ui.isOpen && S.use) S.use(g, false); camera(dt); g.free.view(dt, g.camera, g.run.pos); prompt(dt);
+    step1(dt, t); mouseTick(dt); if (g.pressing && !g.free.on && !g.ui.isOpen && S.use) S.use(g, false); camera(dt); g.free.view(dt, g.camera, g.run.pos); prompt(dt);
     if (g.dirty && performance.now() - g.savedAt > 120000) save();
   } else if (g.mode !== 'load') S.title(g, dt, t);
   if (G !== g) return; const q = g.free.on ? g.free.focus(g.run.pos) : g.focus || g.run.pos; g.sun.target.position.set(q.x, q.y || 0, q.z); g.sun.position.copy(g.sun.target.position).addScaledVector(g.sunAt, 130); if (S.draw) S.draw(g, dt, t); g.puffs.update(dt, g.camera, g.h * g.gl.getPixelRatio()); g.sfx.listen(g.mode === 'play' ? g.run.pos : g.camera.position, g.cam.yaw); bubbles(); g.ui.tick(dt, t);
@@ -265,7 +303,7 @@ function loop(at) {
 // more(g): a second thing for the key F, { label, run }
 const second = () => { const g = G, m = g.more; if (m && !g.ui.isOpen && !g.free.on && now() - (g.used2 || 0) > 140) { g.used2 = now(); m.run(); } };
 function prompt(dt) {
-  const g = G; if (g.free.on) { g.use = g.more = null; g.ui.more(null); g.ui.prompt(g.touch ? 'Leave' : 'Leave Freecam', 'P'); return; } const u = g.ui.isOpen || g.rooted && !g.ride ? null : g.spec.near(g), same = u && g.use && u.id === g.use.id && u.label === g.use.label; if (!same) g.holding = 0; g.use = u;
+  const g = G; if (g.free.on) { g.use = g.more = null; g.ui.more(null); g.ui.prompt(g.touch ? 'Leave' : 'Leave Freecam', 'P'); return; } const u = g.ui.isOpen || g.rooted && !g.ride && !(g.world && g.world.me && g.world.me.sleep) ? null : g.spec.near(g), same = u && g.use && u.id === g.use.id && u.label === g.use.label; if (!same) g.holding = 0; g.use = u;
   if (u && u.hold && (g.keys.e || g.pressE)) { if (!g.wasE) { g.holding = (g.holding || 0) + dt; if (g.spec.holding) g.spec.holding(g, u, dt); if (g.holding >= u.hold) { g.holding = 0; g.wasE = true; g.used1 = now(); u.run(); } } } else { g.holding = 0; g.wasE = false; } g.ui.prompt(u && (u.own && !g.touch ? '' : u.label), 'E', u && u.hold ? g.holding / u.hold : 0, u && u.sub); g.more = g.ui.isOpen || g.rooted && !g.ride || !g.spec.more ? null : g.spec.more(g); g.ui.more(g.more);
 }
 function interact() { const g = G; if (g.free.on) { freecam(false); return; } if (g.ui.isOpen) return; const u = g.use; if (u && !u.hold && now() - (g.used1 || 0) > 220) { g.used1 = now(); g.wasE = true; u.run(); } }
@@ -278,7 +316,7 @@ function freeChanged(v) { const g = G; if (!g) return; if (g.chat && g.chat.typi
 function input() {
   const g = G, k = g.keys, cvs = $q('.mg-canvas'); if (document.activeElement && document.activeElement.blur && !g.root.contains(document.activeElement)) document.activeElement.blur();
   const typing = e => e.target instanceof Element && g.root.contains(e.target) && !!e.target.closest('textarea, select, input:not([type=range]):not([type=checkbox]):not([type=button])');
-  const NAME = { ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Space: ' ' }, name = e => (e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : NAME[e.code] || (e.key || '').toLowerCase()), MOVE = new Set(['w', 'a', 's', 'd', ' ', 'e', 'shift', ...(g.spec.held || [])]);
+  const NAME = { ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Space: ' ' }, name = e => (e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : /^Digit\d$/.test(e.code) && e.key !== '/' ? e.code[5] : NAME[e.code] || e.shiftKey && { Slash: e.key === '?' && '/', Period: '.' }[e.code] || (e.key || '').toLowerCase()), MOVE = new Set(['w', 'a', 's', 'd', ' ', 'e', 'shift', ...(g.spec.held || [])]);
   on(window, 'keydown', e => {
     if (over() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)') || typing(e) || typingOver(e, g.root) || e.ctrlKey && !g.spec.sprint || e.metaKey || e.altKey || e.target.type === 'range' && /^Arrow/.test(e.code)) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (key === 'control') { if (!g.spec.sprint) return; k.control = true; g.ctrlAt = now(); if (!e.repeat && g.mode === 'play' && !g.ui.isOpen && !ringOpen() && !g.free.on) lockKey(); return; } if (e.ctrlKey && !'wasdef '.includes(key) && key !== 'shift') return;   // (with Ctrl down walking goes on, and the browser keeps its own shortcuts)

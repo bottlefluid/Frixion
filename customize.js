@@ -436,10 +436,10 @@ function drawGroups() {
   const on = S.groups.querySelector('[aria-pressed="true"]'); if (on && S.entering) intoRow(S.groups, on);
 }
 
-const priceHTML = it => `<span class="cza-price"${shopPriceTip(it)}>${shopPriceOf(it) > 0 ? `${orbIconSVG(13)}${fmtOrbs(shopPriceOf(it))}` : 'Free'}</span>`;
+const priceHTML = it => `<span class="cza-price"${shopPriceTip(it)}>${itemCents(it) ? gubbyHTML(itemUnits(it)) : shopPriceOf(it) > 0 ? `${orbIconSVG(13)}${fmtOrbs(shopPriceOf(it))}` : 'Free'}</span>`;
 const hit = name => !S.find || String(name).toLowerCase().includes(S.find);
 function sorted(items) {
-  const p = new Map(items.map(i => [i, S.sort === 'low' || S.sort === 'high' ? shopPriceOf(i) : 0]));
+  const p = new Map(items.map(i => [i, S.sort === 'low' || S.sort === 'high' ? itemCostRank(i) : 0]));
   return S.sort === 'new' ? items : [...items].sort(S.sort === 'name' ? (a, b) => byName.compare(a.name, b.name) : (a, b) => (S.sort === 'low' ? p.get(a) - p.get(b) : p.get(b) - p.get(a)) || byName.compare(a.name, b.name));
 }
 // The items of this tab: { yours, shop, free }. groups: which ones it covers (null: every one).
@@ -452,11 +452,11 @@ function inView() {
 
 const onWord = g => (g === 'emote' ? 'Equipped' : 'Wearing');
 function itemCard(it, yours) {
-  const on = isOn(it.id), coming = !yours && pending(it.id), group = K.GROUPS[it.group], wide = !K.GROUPS[S.group], price = shopPriceOf(it), edit = it.custom && staff() && canEditShopItem(it);
-  const sold = Number(it.price) > 0;   // (what you own keeps its price, #164)
+  const on = isOn(it.id), coming = !yours && pending(it.id), group = K.GROUPS[it.group], wide = !K.GROUPS[S.group], cost = itemCents(it) ? itemCostText(it) : `${shopPriceOf(it).toLocaleString()} Orbs`, edit = it.custom && staff() && canEditShopItem(it);
+  const sold = Number(it.price) > 0 || itemCents(it) > 0;   // (what you own keeps its price, #164)
   const line = yours ? (on || sold ? `${on ? `<b>${onWord(it.group)}</b>` : ''}${sold ? priceHTML(it) : ''}` : wide ? esc(group.one) : '') : coming ? 'On its way' : priceHTML(it);
-  const says = yours ? `${on ? onWord(it.group).toLowerCase() : 'yours'}${sold ? `, ${price.toLocaleString()} Orbs` : ''}` : coming ? 'on its way' : `${price.toLocaleString()} Orbs${on ? ', trying on' : ''}`;
-  return { key: 'i:' + it.id, enters: true, sig: [it.name, it.desc, it.pic, madeOf(it), on, yours, coming, price, wide, edit, lost.has(it.pic)].join('|'), html: () => `<div class="cza-card${on ? ' is-on' : ''}">
+  const says = yours ? `${on ? onWord(it.group).toLowerCase() : 'yours'}${sold ? `, ${cost}` : ''}` : coming ? 'on its way' : `${cost}${on ? ', trying on' : ''}`;
+  return { key: 'i:' + it.id, enters: true, sig: [it.name, it.desc, it.pic, madeOf(it), on, yours, coming, cost, shopPriceTip(it), wide, edit, lost.has(it.pic)].join('|'), html: () => `<div class="cza-card${on ? ' is-on' : ''}">
     <button type="button" class="cza-pick" data-do="pick" data-id="${esc(it.id)}" data-f="i:${esc(it.id)}" aria-pressed="${on}"${it.desc ? ` title="${esc(it.desc)}"` : ''} aria-label="${esc(it.name)}, ${esc(group.one)}, ${says}">
       <span class="cza-pic">${itemArt(it)}</span><span class="cza-name">${esc(it.name)}</span><span class="cza-line${yours && on && sold ? ' is-both' : ''}">${line}</span></button>
     ${favHeartHTML(['avatar:' + it.id], it.name)}${edit ? `<button type="button" class="cza-edit" data-do="edit" data-id="${esc(it.id)}" data-f="edit:${esc(it.id)}" title="Edit" aria-label="Edit ${esc(it.name)}">${PA_ICON.pencil}</button>` : ''}</div>` };
@@ -587,14 +587,14 @@ function makers(items) {   // who made them: for the names, and to know which on
 }
 const asked = new Set();
 function drawTry() {
-  const items = S.tried.map(avatarItemOf).filter(Boolean), buy = items.filter(it => !pending(it.id)), total = buy.reduce((n, it) => n + shopPriceOf(it), 0);
+  const items = S.tried.map(avatarItemOf).filter(Boolean), buy = items.filter(it => !pending(it.id)), c = itemsCost(buy), total = c.orbs > 0 || c.cents > 0;
   S.tryBox.classList.toggle('hidden', !items.length);
   S.root.classList.toggle('is-trying', items.length > 0);
   makers(items);
-  const rows = items.map(it => { const by = it.createdBy ? shopCreatorName(it.createdBy) : 'Frixion', coming = pending(it.id); return { key: it.id, sig: [it.name, it.desc, it.pic, madeOf(it), by, coming, shopPriceOf(it), items.length > 1, lost.has(it.pic)].join('|'), html: () => `<div class="cza-row"><span class="cza-thumb">${itemArt(it)}</span>
+  const rows = items.map(it => { const by = it.createdBy ? shopCreatorName(it.createdBy) : 'Frixion', coming = pending(it.id); return { key: it.id, sig: [it.name, it.desc, it.pic, madeOf(it), by, coming, itemCostRank(it), itemCostText(it), items.length > 1, lost.has(it.pic)].join('|'), html: () => `<div class="cza-row"><span class="cza-thumb">${itemArt(it)}</span>
     <div class="cza-about"><b>${esc(it.name)}</b><span>${coming ? 'On its way' : priceHTML(it)}<span class="cza-by">by ${esc(by)}</span></span></div>
     ${favHeartHTML(['avatar:' + it.id], it.name)}<button type="button" class="cza-x" data-do="off" data-id="${esc(it.id)}" data-f="off:${esc(it.id)}" title="Take off" aria-label="Take off ${esc(it.name)}">${ICON.cross}</button>${it.desc && items.length === 1 ? `<p>${esc(it.desc)}</p>` : ''}</div>` }; });
-  const all = buy.length > 1 ? ` all ${buy.length}` : '', label = S.buying ? (total > 0 ? 'Buying' : 'Adding') : !buy.length ? 'On its way' : total > 0 ? `Buy${all}<span class="cza-price">${orbIconSVG(15)}${fmtOrbs(total)}</span>` : `Get${all}`;
+  const all = buy.length > 1 ? ` all ${buy.length}` : '', label = S.buying ? (total ? 'Buying' : 'Adding') : !buy.length ? 'On its way' : total ? `Buy${all}<span class="cza-price">${costHTML(c.orbs, c.units, 15)}</span>` : `Get${all}`;
   patch(S.tryBox, items.length ? [{ key: 'rows', sig: '1', html: () => '<div class="cza-rows"></div>' }, { key: 'buy', sig: label, html: () => `<button type="button" class="btn-accent-inline cza-buy" data-do="buy" data-f="buy"${S.buying || !buy.length ? ' aria-disabled="true"' : ''}>${label}</button>` }] : []);
   if (items.length) patch(S.tryBox.firstElementChild, rows);
 }
@@ -607,8 +607,8 @@ function buyTried() {
     s.buying = false; if (S === s) draw();   // (what's yours now is worn: sync())
   };
   if (list.length === 1) { go(); return; }
-  const total = list.reduce((n, it) => n + shopPriceOf(it), 0), word = total > 0 ? 'Buy' : 'Get';
-  confirmAction({ title: `${word} ${list.length} items?`, body: `${list.slice(0, -1).map(i => i.name).join(', ')} and ${list[list.length - 1].name}${total > 0 ? `, for ${fmtOrbs(total)} Orbs` : ''}.`, confirmLabel: word + ' all', danger: false, onConfirm: go });
+  const c = itemsCost(list), total = c.orbs > 0 || c.cents > 0, word = total ? 'Buy' : 'Get';
+  confirmAction({ title: `${word} ${list.length} items?`, body: `${list.slice(0, -1).map(i => i.name).join(', ')} and ${list[list.length - 1].name}${total ? `, for ${costSay(c.orbs, c.units)}` : ''}.`, confirmLabel: word + ' all', danger: false, onConfirm: go });
 }
 
 // ============================================================

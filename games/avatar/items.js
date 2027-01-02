@@ -107,6 +107,8 @@ export function cleanItem(id, d) {
   if (!d || !Object.hasOwn(GROUPS, d.group) || !/^[\w-]{1,80}$/.test(id)) return null;
   const o = { id, group: d.group, name: String(d.name || 'Item').slice(0, 60), desc: String(d.desc || '').slice(0, 200), price: num(d.price, 0, 1e9), custom: true };
   if (d.disabled) o.disabled = true;
+  // (its price in dollars of GubbyCoin, instead of Orbs. One that isn't a real price: it isn't for sale)
+  if (d.usd != null && d.usd !== 0) { if (typeof d.usd === 'number' && d.usd >= 0.01 && d.usd <= 1e6) o.usd = Math.round(d.usd * 100) / 100; else o.disabled = true; }
   if (d.featured) o.featured = true;
   if (isFile(d.pic)) o.pic = d.pic;
   if (d.createdBy) o.createdBy = String(d.createdBy).slice(0, 80);

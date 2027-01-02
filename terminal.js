@@ -300,7 +300,7 @@ async function runTerminalCommand(raw, ctx) {
     try {
       const r = await orbsCall('bank', { action: 'gubby_summary' });
       if (typeof bankApplyGubbyPayload === 'function') bankApplyGubbyPayload(r);
-      gubTxt = `${r.balance || '0'} Gubbys (Main •••• ${r.mainCardLast4 || '----'})`;
+      gubTxt = `${gubbyText(gubbyUnitsFrom(r.balance))} (Main •••• ${r.mainCardLast4 || '----'})`;
     } catch (_) {}
     pushLines(lines,
       { t: 'out', s: `Orbs: ${orbsTxt}` },
@@ -382,7 +382,7 @@ async function runTerminalCommand(raw, ctx) {
     ctx.pending = { kind: 'purchase', planId: p.id, name: p.name, priceStr: p.priceStr };
     const isConv = !!(myProfile && myProfile.subMigrated === true && curSp && curSp.rank > p.rank);
     pushLines(lines,
-      { t: 'out', s: isConv ? `Convert: ${curSp.name} -> ${p.name} (Free, converts remaining time)` : `Subscription: ${p.name}, ${p.priceStr} Gubbys / month (auto-renews)` },
+      { t: 'out', s: isConv ? `Convert: ${curSp.name} -> ${p.name} (Free, converts remaining time)` : `Subscription: ${p.name}, ${gubbySay(p.units)} a month (auto-renews)` },
       { t: 'warn', s: 'Confirm? [y/n]' }
     );
     return { done: true };

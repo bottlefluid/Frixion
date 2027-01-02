@@ -123,7 +123,7 @@ export function createRunner(hooks) {
   const p = { pos: V(), vel: V(), yaw: 0, ground: true, airT: 0, lag: 0, camLag: 0, fly: null, free: false, skid: 0, dash: null, on: null, want: 0, slow: 0, down: 0, stride: 0, moving: false, bumped: false, turn: 0, act: 0 };
   let walk = null, slip = null;
 
-  p.enter = place => { walk = place.walk; slip = place.place.slip || null; };
+  p.enter = place => { walk = p.walk = place.walk; slip = place.place.slip || null; };
   p.put = (x, y, z, ry) => { p.pos.set(x, y, z); p.vel.set(0, 0, 0); p.yaw = ry; p.fly = p.dash = p.on = null; p.free = false; p.skid = p.slow = p.down = p.lag = p.camLag = p.airT = p.want = p.act = 0; p.ground = true; };
   // thrown: (x, z) is the direction, up and out how fast. You tumble until you land. stop: and stay where you come down
   p.launch = (x, z, up, out, stop) => { const l = Math.hypot(x, z) || 1; p.vel.set(x / l * out, up, z / l * out); p.fly = { t: 0, stop }; p.free = false; p.dash = null; p.on = null; p.skid = 0; p.ground = false; p.airT = 0.2; p.lag = p.camLag = 0; };

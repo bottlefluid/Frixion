@@ -16,7 +16,9 @@ import { createPops, popsWanted, setPops, typingOver } from '../ocrng/pops.js';
 import { freeShapes, LOOK } from '../unusual/build.js';
 import { createSound } from '../unusual/sound.js';
 import { createNet } from '../unusual/net.js';
-import { createPerson, createRunner, createTrack, dress, cleanLook } from '../slapfall/player.js';
+import { createPerson, createRunner, createTrack, dress, cleanLook, RUN, JUMP, R, H, STEP } from '../slapfall/player.js';
+import { GRAVITY } from '../slapfall/rules.js';
+import { createAuto, runner, offerGame } from '../ocrng/auto.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
 import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, each, tidy, makeGl, setLevel, shadows, lowRatio, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
@@ -65,10 +67,10 @@ export async function open({ join: friend } = {}) {
     g.hall = buildHall(o); g.scene.add(g.hall.root); g.walk = g.hall.kits[0].walk; part(0.25); await sleep(0); if (gone()) return;
     g.shops = buildShops(o); g.scene.add(g.shops.root); for (const all = g.shops.left(); g.shops.left();) { g.shops.step(); part(0.25 + 0.65 * (1 - g.shops.left() / all)); await sleep(0); if (gone()) return; } g.spots = g.shops.spots(); g.places = g.shops.list.map(t => ({ ...placeOf(t.s), s: t.s, t }));
     await came; if (gone()) return;
-    g.p = createPerson(g.scene, { name: g.me.name, glove: null, still: g.still, low: o.low, mine: true }); g.carry = createCarry(g.p, o); g.run = createRunner(HOOKS); input(); g.ui = createUi(g, UI); chat(); g.pops = createPops(g.root, POPS); dressMe();
+    g.p = createPerson(g.scene, { name: g.me.name, glove: null, still: g.still, low: o.low, mine: true }); g.carry = createCarry(g.p, o); g.run = createRunner(HOOKS); g.auto = createAuto(BODY); input(); g.ui = createUi(g, UI); chat(); g.pops = createPops(g.root, POPS); dressMe();
     g.ring = createEmoteRing({ host: g.root, corner: 14, touch: () => g.touch, still: () => g.still, onPick: e => { emote(e.id); grab(); } }); on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true);
     place('wallet', 0); place('phone', 1); g.run.enter({ walk: g.walk, place: {} }); goTo(0, 52, Math.PI); sky(byHour()); const bad = await warm(g.gl, g.scene, g.camera, { over: gone }); part(1); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; } begun(); g.at = performance.now(); g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return;
-    g.net.join({ name: g.me.name, m: 'hall', look: g.look }); g.playing = true; if (OPEN && api.playing) api.playing('The Main Hall');
+    g.net.join({ name: g.me.name, m: 'hall', look: g.look }); g.playing = true; helldive(); if (OPEN && api.playing) api.playing('The Main Hall');
     g.beat = setInterval(visit, 20000); on(window, 'pagehide', () => { if (G === g && !g.taken) goodbye(true); });
     await sleep(400); if (gone()) return; $q('.mh-load').classList.add('gone'); g.pops.enter(); g.veil.to = 0; setTimeout(() => { if (!gone()) $q('.mh-load').remove(); }, 600);
     if (friend) follow(friend);
@@ -81,7 +83,7 @@ const visit = () => { const g = G; if (g && !g.taken) store(VISIT, { sid: g.sid,
 function goodbye(quick) { const g = G; if (g.byes || !g.money) return; g.byes = true; const s = g.sid; send('leave', { sid: s }, quick ? { keepalive: true } : undefined).then(a => { const v = stored(VISIT, null); if (a && v && v.sid === s) store(VISIT, null); return API().hall.refresh(); }).catch(() => {}); }
 export function close() {   // (each step on its own, Frixion back first: card.js)
   const g = G; if (!g || g.closed) return; g.closed = true; clearInterval(g.beat); cancelAnimationFrame(g.raf);
-  each([begun, () => { if (g.sizes) g.sizes.disconnect(); }, () => { if (!g.taken) goodbye(); }, () => { if (g.net) g.net.leave(!!g.taken); }, () => { if (OPEN && g.playing && API().playing) API().playing('', !!g.taken); }, () => { if (g.pops) g.pops.stop(); }, ...['chat', 'ui', 'ring'].map(k => () => { if (g[k]) (g[k].destroy || g[k].dispose)(); }),
+  each([begun, () => { if (g.unoffer) g.unoffer(); }, () => { if (g.sizes) g.sizes.disconnect(); }, () => { if (!g.taken) goodbye(); }, () => { if (g.net) g.net.leave(!!g.taken); }, () => { if (OPEN && g.playing && API().playing) API().playing('', !!g.taken); }, () => { if (g.pops) g.pops.stop(); }, ...['chat', 'ui', 'ring'].map(k => () => { if (g[k]) (g[k].destroy || g[k].dispose)(); }),
     ...g.listeners.map(([t, ev, fn, o]) => () => t.removeEventListener(ev, fn, o)), () => { if (document.pointerLockElement) document.exitPointerLock(); }, () => { if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); },
     () => g.sfx.dispose(), leave, () => g.root.remove(), () => { if (g.unwhole) g.unwhole(); }]); document.body.classList.remove('hall-open'); G = null;
   tidy([() => { if (g.gl) { freeShared(); freeShapes(); g.gl.dispose(); g.gl.forceContextLoss(); } }, ...[...g.others.values()].flatMap(o => [() => o.carry.dispose(), () => o.p.dispose()]), ...['carry', 'p', 'shops', 'hall'].map(k => () => { if (g[k]) g[k].dispose(); })]);
@@ -218,7 +220,7 @@ function input() {
     if (key === 'escape') { if (g.ui && g.ui.isOpen) { g.ui.back(); eat(); } else if (ringOpen()) closeRing(); e.stopImmediatePropagation(); return; } if (!g.playing) return; wake();
     if (key === '.' || (ringOpen() && g.ring.key(e))) { if (key === '.' && !e.repeat) toggleRing(); eat(); return; } if (key === '/') { eat(); g.chat.focus(); return; } if (/^[0-9]$/.test(key)) { if (!e.repeat) UI.slot((+key + 9) % 10); eat(); return; }
     if ((key === 'y' || key === 'n') && g.asks.size) { if (!e.repeat) answer([...g.asks.keys()][0], key === 'y'); eat(); return; } if ((key === 'e' || e.code === 'Backquote') && !g.free.on) { if (!e.repeat) g.ui.toggle('backpack'); eat(); return; } if (key === 'm') { if (!e.repeat) g.ui.toggle('map'); eat(); return; } if (key === 'p') { if (!e.repeat) freecam(); eat(); return; } if (!['w', 'a', 's', 'd', ' ', 'f', 'shift'].includes(key) && !(['q', 'e'].includes(key) && g.free.on)) return; if (g.ui.isOpen && key === ' ' && g.root.contains(document.activeElement) && document.activeElement !== document.body) return;
-    if (!e.repeat) { if (key === 'f') interact(); if (!g.free.on) { if (key === ' ') g.press = true; if (key === 'shift' && !g.touch && g.settings.shiftLock) setLock(!g.lock); } } k[key] = true; if (key !== 'shift') grab(); eat();
+    if (!e.repeat) { if (key === 'f') interact(); if (!g.free.on) { if (key === ' ') g.press = true; if (key === 'shift' && !g.touch && g.settings.shiftLock) setLock(!g.lock); } } k[key] = true; g.auto.key(key); if (key !== 'shift') grab(); eat();
   }, true);
   on(window, 'keyup', e => { k[name(e)] = false; }, true); on(window, 'blur', () => { for (const x in k) k[x] = false; g.turning = false; }); let down = null;
   on(cvs, 'mousedown', e => { if (!g.playing) return; wake(); g.lockFree = false; if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); if (e.button === 2) g.turning = true; if (e.button === 0) down = { x: e.clientX, y: e.clientY, t: now() }; grab(); });
@@ -236,7 +238,7 @@ function touch(cvs) {
   on(window, 'touchmove', e => { for (const t of e.changedTouches) if (t.identifier === sid) push(t); else if (t.identifier === tid && last) { if (!pinch) g.turn.add((t.clientX - last.x) * 0.0062 * g.settings.camera, (t.clientY - last.y) * 0.0053 * g.settings.camera); last = { x: t.clientX, y: t.clientY }; } const l = pinch && !g.free.on && free(e); if (l && l.length > 1) g.cam.zoom = clamp(pinch.zoom * pinch.d / Math.max(20, apart(l)), 6, 34); }, { passive: true });
   on(cvs, 'touchstart', e => { wake(); full(); const l = free(e); if (l.length > 1) pinch = { d: apart(l), zoom: g.cam.zoom }; else turns(e.changedTouches[0]); }, { passive: true });
   const end = e => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; g.joy = { x: 0, y: 0 }; knob.style.transform = ''; } if (t.identifier === tid) { tid = null; last = null; } } const l = free(e); if (l.length < 2) pinch = null; if (l.length === 1 && tid === null) turns(l[0]); }; on(window, 'touchend', end); on(window, 'touchcancel', end); on(window, 'touchend', wake);
-  const key = (s, down, up) => { const b = $q(s); on(b, 'touchstart', e => { e.preventDefault(); wake(); b.classList.add('down'); if (g.playing) down(); }, { passive: false }); const off = () => { b.classList.remove('down'); if (up) up(); }; on(b, 'touchend', off); on(b, 'touchcancel', off); }; key('.mh-b-use', () => interact()); key('.mh-b-jump', () => { g.press = !g.free.on; g.keys[' '] = true; }, () => { g.keys[' '] = false; }); key('.mh-b-down', () => { g.keys.q = true; }, () => { g.keys.q = false; });
+  const key = (s, down, up) => { const b = $q(s); on(b, 'touchstart', e => { e.preventDefault(); wake(); b.classList.add('down'); if (g.playing) down(); }, { passive: false }); const off = () => { b.classList.remove('down'); if (up) up(); }; on(b, 'touchend', off); on(b, 'touchcancel', off); }; key('.mh-b-use', () => interact()); key('.mh-b-jump', () => { g.auto.key(' '); g.press = !g.free.on; g.keys[' '] = true; }, () => { g.keys[' '] = false; }); key('.mh-b-down', () => { g.keys.q = true; }, () => { g.keys.q = false; });
 }
 function full() { const g = G, el = document.documentElement; if (g.asked1 || !el.requestFullscreen || document.fullscreenElement) return; g.asked1 = true; el.requestFullscreen({ navigationUI: 'hide' }).then(() => { g.wentFull = true; return screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); }).catch(() => {}); }
 const wake = () => G.sfx.resume(), over3 = () => document.body.classList.contains('ov-open');   // (Frixion's overlay has the keys and the mouse)
@@ -269,7 +271,7 @@ function loop(at) {   // at: the time this picture is for. The server's clock co
   { const v = g.veil; v.is += clamp(v.to - v.is, -dt * 3, dt * 6); const key = v.is.toFixed(2); if (key !== v.shown) { v.shown = key; const el = $q('.mh-veil'); el.style.opacity = key; el.style.visibility = v.is < 0.01 ? 'hidden' : ''; } } g.gl.render(g.scene, g.camera);
 }
 function you(dt, t) {
-  const g = G, p = g.run, { keys: k, joy } = g.free.on ? REST : g, n = now(); if (g.free.on) g.press = false; let fx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + joy.x, fz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + joy.y; if (g.chat && g.chat.typing) fx = fz = 0; const m = Math.hypot(fx, fz);
+  const g = G, p = g.run, { keys: k, joy } = g.auto.on ? g.auto.hold(dt, g.cam.yaw) : g.free.on ? REST : g, n = now(); if (g.free.on) g.press = false; let fx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + joy.x, fz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + joy.y; if (g.chat && g.chat.typing && !g.auto.on) fx = fz = 0; const m = Math.hypot(fx, fz);
   const s = (m > 1 ? 1 / m : 1) * 0.9, y = g.cam.yaw; IN.x = (fx * Math.cos(y) + fz * Math.sin(y)) * s; IN.z = (-fx * Math.sin(y) + fz * Math.cos(y)) * s; IN.jump = !!k[' ']; IN.press = g.press; IN.lock = !!g.lock; IN.face = g.lock || (g.turning && m > 0.05) ? y + Math.PI : null; g.press = false; if (m > 0.05) g.lookBack = null;
   p.move(dt, IN); if (p.pos.y < -15) goTo(0, 52, Math.PI); if (p.moving && g.emote) endEmote(); if (g.emote && n > g.emoteEnds) endEmote(); const run = Math.hypot(p.vel.x, p.vel.z);
   g.p.animate(dt, t, { speed: p.moving ? run : 0, act: p.act, emote: g.emote, lean: p.moving ? run / 24 * 0.07 : 0, tilt: clamp(-p.turn * 0.012, -0.12, 0.12) * (p.moving ? 1 : 0), ground: p.ground ? 0 : 1 }); g.carry.arm(dt, !!g.emote); g.p.place(p.pos, p.yaw, p.lag, g.camera.position); if (g.net && g.playing) g.net.sendPos({ x: p.pos.x, y: p.pos.y, z: p.pos.z, r: p.yaw, a: p.act, hp: 100 });
@@ -278,11 +280,11 @@ function you(dt, t) {
   if (w !== g.inShop) { g.inShop = w; if (w) { g.ui.title(w.s.name); g.sfx.play('bell', { volume: 0.8 }); w.t.keeper.wave = 1.5; if (g.goal === w) g.goal = null; if (w.s.cat && !g.bought.length && g.seen.size < g.seen.add(w.s.id).size && g.seen.size === STORES) egg('justlooking'); } else { if (g.trying) tryOn(null); g.ui.left(); } }
 }
 // what you can use from where you stand
-function nearest() {
+function nearest(alone) {   // (alone: without the other people)
   const g = G, q = g.run.pos; let best = null, far = 99; const look = (x, y, z, r, label, run, more = 0) => { const d = Math.hypot(q.x - x, q.z - z) - more; if (d < r && d < far && Math.abs(q.y - y) < 5) { far = d; best = { label, run }; } };
   for (const s of g.spots) { const n = s.shop.name; look(s.x, s.y, s.z, s.r, s.kind === 'atm' ? 'Use ATM' : s.shop.id === 'bank' ? 'Ask for a Loan' : `Shop at ${n}`, () => { const t = g.shops.list.find(x => x.s === s.shop); if (s.kind === 'counter') t.keeper.wave = 1.2; g.ui.open(s.kind === 'atm' ? 'atm' : s.shop.id === 'bank' ? 'atm' : 'shop', { shop: s.shop.id, tab: s.shop.id === 'bank' && s.kind !== 'atm' ? 'loan' : undefined }); }); }
   look(DOOR.x, 0, DOOR.z, 3.4, 'Leave the Main Hall', () => close()); if (!g.held) look(WELL.x, 0, WELL.z, 11.4, 'Throw a Coin', toss); const ready = g.held === 'phone' || g.held === 'cash';
-  for (const o of g.others.values()) if (o.p.root.visible) { const r = o.p.root.position, name = o.data.name || o.uid; look(r.x, r.y, r.z, 6, g.held === 'phone' ? `Frixion Cash with ${name}` : g.held === 'cash' ? `Give Cash to ${name}` : name, () => g.ui.open(g.held === 'phone' ? 'pay' : g.held === 'cash' ? 'pay' : 'person', { uid: o.uid, kind: g.held === 'cash' ? 'cash' : 'app' }), ready ? 6 : 0); }
+  if (!alone) for (const o of g.others.values()) if (o.p.root.visible) { const r = o.p.root.position, name = o.data.name || o.uid; look(r.x, r.y, r.z, 6, g.held === 'phone' ? `Frixion Cash with ${name}` : g.held === 'cash' ? `Give Cash to ${name}` : name, () => g.ui.open(g.held === 'phone' ? 'pay' : g.held === 'cash' ? 'pay' : 'person', { uid: o.uid, kind: g.held === 'cash' ? 'cash' : 'app' }), ready ? 6 : 0); }
   return best;
 }
 const HAND = { wallet: 'Open Wallet', phone: 'Use Phone', card: 'Show Card', bag: 'Open Bag', cash: 'Count Cash' };
@@ -291,6 +293,25 @@ function prompt() {
   const t = g.held && (g.touch || now() - g.heldAt < 3500) ? thing(g.held) : null; g.ui.prompt(t ? HAND[t.kind] : null);
 }
 function interact() { const g = G; if (g.free.on) { freecam(false); return; } if (g.ui.isOpen) { g.ui.close(); return; } if (now() - (g.used || 0) < 250) return; g.used = now(); const u = nearest(); if (u) u.run(); else if (g.held) use(g.held); }
+// ---------------- walking by itself, for HELLDIVE (ocrng/auto.js, window.FxGame) ----------------
+const BODY = runner(() => G, { RUN, JUMP, GRAVITY, R, H, STEP, speed: () => RUN * 0.9, world: () => 'hall', off: () => (G.free.on ? 'Freecam is on.' : G.sideways ? 'The phone has to be turned sideways first.' : '') });
+const WORDS = { bank: 'money cash loan credit', hats: 'hat hair head', clothes: 'shirts pants clothing tailor', bags: 'bag backpack umbrella', optics: 'glasses faces masks', titles: 'titles title engraving', badges: 'badges badge medals', decorations: 'avatar decorations decoration masks crown', banners: 'banners banner', nameplates: 'nameplates nameplate', frames: 'profile frames frame', effects: 'profile effects effect', themes: 'themes theme paint', fonts: 'fonts font letters', music: 'music songs records', pings: 'pings ping sounds bells' };
+const SELLS = { hats: 'hats and hair', clothes: 'shirts and pants', bags: 'bags and backpacks', optics: 'glasses and faces', titles: 'titles', badges: 'badges', decorations: 'avatar decorations', banners: 'banners', nameplates: 'nameplates', frames: 'profile frames', effects: 'profile effects', themes: 'themes', fonts: 'fonts', music: 'music', pings: 'ping sounds' };
+function hallPlaces() {
+  const g = G, q = g.run.pos, n = (x, z, y) => ({ x, y: g.walk.floor(x, y, z, R), z }), by = a => Math.hypot(a.x - q.x, a.y - q.y, a.z - q.z), atm = g.spots.filter(s => s.kind === 'atm').sort((a, b) => by(a) - by(b))[0], l = [];
+  for (const s of g.spots) if (s.kind === 'counter') { const m = s.shop; l.push({ id: m.id, name: m.name, to: m.name.replace(/^The /, 'the '), words: `${(WORDS[m.id] || '').split(' ').map(w => `${w} ${w} shop`).join(' ')} shop store ${m.keeper}`, about: `${m.id === 'bank' ? 'Cash, cards and loans' : `Sells ${SELLS[m.id] || 'many things'}`}, on the ${m.up ? 'upper' : 'ground'} floor. ${m.keeper} works here.`, pos: { x: s.x, y: s.y, z: s.z }, near: 2.8, reach: 4.6 }); }
+  if (atm) l.push({ id: 'atm', name: 'ATM', to: 'the ATM', words: 'atms cash machine money withdraw deposit', about: 'The nearest cash machine, in the bank.', pos: { x: atm.x, y: atm.y, z: atm.z }, near: 1.4, reach: 2.8 });
+  l.push({ id: 'fountain', name: 'Fountain', to: 'the fountain', words: 'well water coin middle', about: 'The fountain in the middle of the ground floor.', pos: n(0, 22.5, 2), near: 1.6 }, { id: 'stairs', name: 'Stairs', to: 'the stairs', words: 'staircase steps', about: 'The wide stairs to the upper floor.', pos: n(0, -31, 2), near: 2 },
+    { id: 'clock', name: 'Big Clock', to: 'the big clock', words: 'time landing', about: 'On the north wall, seen from the landing of the stairs.', pos: n(0, -50, 9), near: 2 }, { id: 'upstairs', name: 'Upper Floor', to: 'the upper floor', words: 'upstairs second floor gallery balcony up', about: 'The galleries with eight more shops.', pos: n(Math.sign(q.x) * 27 || 27, -28, 18), near: 2.5 },
+    { id: 'downstairs', name: 'Ground Floor', to: 'the ground floor', words: 'downstairs first floor down', about: 'The hall with the fountain and eight shops.', pos: n(0, -26, 2), near: 2.5 }, { id: 'entrance', name: 'Entrance', to: 'the entrance', words: 'door exit spawn start', about: 'The big doors where you came in.', pos: n(0, 53, 2), near: 2 }); return l;
+}
+function helldive() {
+  const g = G; g.unoffer = offerGame(g.auto, {
+    name: 'The Main Hall', at: () => g.run.pos, list: hallPlaces, ready: () => (G !== g || !g.playing ? 'The Main Hall is not open yet.' : g.sideways ? 'The phone has to be turned sideways first.' : ''), go() { if (g.free.on) freecam(false); },
+    now() { const q = g.run.pos, by = p => Math.hypot(p.pos.x - q.x, p.pos.y - q.y, p.pos.z - q.z), l = hallPlaces().sort((a, b) => by(a) - by(b))[0], f = by(l); return `${g.inShop ? `The character is in ${g.inShop.s.name}.` : f < 7 ? `The character is at ${l.to}.` : `The nearest place is ${l.to}, ${Math.round(f)} studs away.`}\nIt is on the ${q.y > 12 ? 'upper' : 'ground'} floor.`; },
+    use() { const u = nearest(true); if (!u) return null; if (g.ui.isOpen) g.ui.close(); g.used = now(); u.run(); return { ok: u.label }; },
+  });
+}
 // ---------------- the fountain and the big clock ----------------
 const egg = id => { if (API().egg) API().egg(id); };
 // A coin for the water, from nobody's money. The others see it too (coin: when, in your entry of net.js). (an easter egg: the third one)

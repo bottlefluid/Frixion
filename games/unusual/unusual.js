@@ -21,7 +21,9 @@ import { createSound } from './sound.js';
 import { createNet } from './net.js';
 import { createUi, POPS } from './ui.js';
 import { createPops, popsWanted, setPops, typingOver } from '../ocrng/pops.js';
-import { createPerson, createRunner, createTrack, dress, cleanLook } from '../slapfall/player.js';
+import { createPerson, createRunner, createTrack, dress, cleanLook, RUN, JUMP, R, H, STEP } from '../slapfall/player.js';
+import { GRAVITY } from '../slapfall/rules.js';
+import { createAuto, runner, offerGame } from '../ocrng/auto.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
 import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, each, tidy, makeGl, setLevel, shadows, lowRatio, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
@@ -68,10 +70,10 @@ export async function open({ join: friend } = {}) {
     g.keeper = createRider(g.scene, 'moe', o); g.keeper.put(g.lobby.keeper[0], g.lobby.keeper[3], g.lobby.keeper[1], g.lobby.keeper[2]);
     g.closet = createCloset(o); for (const id of g.closet.ids) g.closet.parts(id); await sleep(0); if (gone()) return;
     g.pics = await pictures(160, () => sleep(0), gone).catch(e => { console.warn(e); return null; }); await save; if (gone()) return;
-    g.p = createPerson(g.scene, { name: g.me.name, glove: null, still: g.still, low: o.low, mine: true }); g.hand = createHand(g.closet, g.p, { still: g.still }); g.run = createRunner(HOOKS); input(); g.ui = createUi(g, UI); sort(); chat(); g.pops = createPops(g.root, POPS); dressMe();
+    g.p = createPerson(g.scene, { name: g.me.name, glove: null, still: g.still, low: o.low, mine: true }); g.hand = createHand(g.closet, g.p, { still: g.still }); g.run = createRunner(HOOKS); g.auto = createAuto(BODY); input(); g.ui = createUi(g, UI); sort(); chat(); g.pops = createPops(g.root, POPS); dressMe();
     g.ring = createEmoteRing({ host: g.root, corner: 14, touch: () => g.touch, still: () => g.still, onPick: e => { emote(e.id); grab(); } }); on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true);
     enter('lobby'); const bad = await warm(g.gl, g.scene, g.camera, { over: gone }); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; } keep(); begun(); g.at = performance.now(); g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return;
-    g.net.join({ name: g.me.name, m: 'lobby', look: g.look }); g.playing = true; if (OPEN && api.playing) api.playing('Unusual Events');   // (friends don't see a game that isn't open yet)
+    g.net.join({ name: g.me.name, m: 'lobby', look: g.look }); g.playing = true; helldive(); if (OPEN && api.playing) api.playing('Unusual Events');   // (friends don't see a game that isn't open yet)
     await sleep(500); if (gone()) return; $q('.ue-load').classList.add('gone'); g.pops.enter(); g.veil.to = 0; setTimeout(() => { if (!gone()) $q('.ue-load').remove(); }, 600);
     if (friend) follow(friend);
   } catch (e) {
@@ -80,7 +82,7 @@ export async function open({ join: friend } = {}) {
 }
 export function close() {   // (each step on its own, Frixion back first: card.js)
   const g = G; if (!g || g.closed) return; each([() => { if (g.claim) g.claim(); }]); g.closed = true; cancelAnimationFrame(g.raf);
-  each([begun, () => { if (g.sizes) g.sizes.disconnect(); }, () => { if (g.net) g.net.leave(!!g.taken); }, () => { if (OPEN && g.playing && API().playing) API().playing('', !!g.taken); }, () => { if (g.pops) g.pops.stop(); }, ...['chat', 'ui', 'ring'].map(k => () => { if (g[k]) (g[k].destroy || g[k].dispose)(); }),
+  each([begun, () => { if (g.unoffer) g.unoffer(); }, () => { if (g.sizes) g.sizes.disconnect(); }, () => { if (g.net) g.net.leave(!!g.taken); }, () => { if (OPEN && g.playing && API().playing) API().playing('', !!g.taken); }, () => { if (g.pops) g.pops.stop(); }, ...['chat', 'ui', 'ring'].map(k => () => { if (g[k]) (g[k].destroy || g[k].dispose)(); }),
     ...g.listeners.map(([t, ev, fn, o]) => () => t.removeEventListener(ev, fn, o)), () => { if (document.pointerLockElement) document.exitPointerLock(); }, () => { if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); },
     () => dropFloor(), () => g.sfx.dispose(), leave, () => g.root.remove(), () => { if (g.unwhole) g.unwhole(); }]); document.body.classList.remove('unusual-open'); G = null;
   tidy([() => { if (g.gl) { freeShared(); freeShapes(); g.gl.dispose(); g.gl.forceContextLoss(); } }, ...[...g.others.values()].flatMap(o => [() => o.hand.dispose(), () => o.p.dispose()]), ...[...g.riders.values(), ...g.resting.values()].map(r => () => r.dispose()),
@@ -344,7 +346,7 @@ function input() {
     if (key === 'escape') { if (g.ui && g.ui.isOpen) { g.ui.close(); eat(); } else if (ringOpen()) closeRing(); e.stopImmediatePropagation(); return; } if (!g.playing) return; wake();
     if (key === '.' || (ringOpen() && g.ring.key(e))) { if (key === '.' && !e.repeat) toggleRing(); eat(); return; } if (key === '/') { eat(); g.chat.focus(); return; } if (/^[0-9]$/.test(key)) { if (!e.repeat) UI.slot((+key + 9) % 10); eat(); return; }
     if (key === 'b' || key === 'i' || e.code === 'Backquote') { if (!e.repeat) g.ui.toggle(key === 'b' ? 'shop' : 'items'); eat(); return; } if (key === 'p') { if (!e.repeat) freecam(); eat(); return; } if (!['w', 'a', 's', 'd', ' ', 'e', 'shift'].includes(key) && !(key === 'q' && g.free.on)) return; if (g.ui.isOpen && key === ' ' && g.root.contains(document.activeElement) && document.activeElement !== document.body) return;
-    if (!e.repeat && !g.free.on) { if (key === ' ') g.press = true; if (key === 'e') interact(); if (key === 'shift' && !g.touch && g.settings.shiftLock) setLock(!g.lock); } k[key] = true; if (key !== 'shift') grab(); eat();
+    if (!e.repeat && !g.free.on) { if (key === ' ') g.press = true; if (key === 'e') interact(); if (key === 'shift' && !g.touch && g.settings.shiftLock) setLock(!g.lock); } k[key] = true; g.auto.key(key); if (key !== 'shift') grab(); eat();
   }, true);
   on(window, 'keyup', e => { k[name(e)] = false; }, true); on(window, 'blur', () => { for (const x in k) k[x] = false; g.turning = false; });
   on(cvs, 'mousedown', e => { if (!g.playing) return; wake(); g.lockFree = false; if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); if (e.button === 2) g.turning = true; else if (e.button === 0 && !g.touch && !g.ui.isOpen && !ringOpen()) useHeld(); grab(); }); on(window, 'mouseup', e => { if (e.button === 2) g.turning = false; if (!wants()) drop(); });
@@ -363,7 +365,7 @@ function touch(cvs) {
   const end = e => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; g.joy = { x: 0, y: 0 }; knob.style.transform = ''; } if (t.identifier === tid) { tid = null; last = null; } } const l = free(e); if (l.length < 2) pinch = null; if (l.length === 1 && tid === null) turns(l[0]); }; on(window, 'touchend', end); on(window, 'touchcancel', end); on(window, 'touchend', wake);
   // a short tap on the picture uses what's in your hand, like a click
   let tap = null; on(cvs, 'touchstart', e => { const t = e.changedTouches[0]; tap = free(e).length === 1 ? { id: t.identifier, x: t.clientX, y: t.clientY, at: performance.now() } : null; }, { passive: true }); on(cvs, 'touchend', e => { const t = e.changedTouches[0], q = tap; tap = null; if (q && t.identifier === q.id && performance.now() - q.at < 220 && Math.hypot(t.clientX - q.x, t.clientY - q.y) < 9 && !g.ui.isOpen && !ringOpen()) useHeld(); });
-  const key = (s, down, up) => { const b = $q(s); on(b, 'touchstart', e => { e.preventDefault(); wake(); b.classList.add('down'); if (g.playing) down(); }, { passive: false }); const off = () => { b.classList.remove('down'); if (up) up(); }; on(b, 'touchend', off); on(b, 'touchcancel', off); }; key('.ue-b-use', () => interact()); key('.ue-b-item', () => useHeld()); key('.ue-b-jump', () => { g.press = !g.free.on; g.keys[' '] = true; }, () => { g.keys[' '] = false; }); key('.ue-b-down', () => { g.keys.q = true; }, () => { g.keys.q = false; });
+  const key = (s, down, up) => { const b = $q(s); on(b, 'touchstart', e => { e.preventDefault(); wake(); b.classList.add('down'); if (g.playing) down(); }, { passive: false }); const off = () => { b.classList.remove('down'); if (up) up(); }; on(b, 'touchend', off); on(b, 'touchcancel', off); }; key('.ue-b-use', () => interact()); key('.ue-b-item', () => useHeld()); key('.ue-b-jump', () => { g.auto.key(' '); g.press = !g.free.on; g.keys[' '] = true; }, () => { g.keys[' '] = false; }); key('.ue-b-down', () => { g.keys.q = true; }, () => { g.keys.q = false; });
 }
 function full() { const g = G, el = document.documentElement; if (g.asked1 || !el.requestFullscreen || document.fullscreenElement) return; g.asked1 = true; el.requestFullscreen({ navigationUI: 'hide' }).then(() => { g.wentFull = true; return screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); }).catch(() => {}); }
 const wake = () => G.sfx.resume(), over = () => document.body.classList.contains('ov-open');   // (Frixion's overlay has the keys and the mouse)
@@ -395,9 +397,9 @@ function loop(at) {   // at: the time this picture is for. The server's clock co
 }
 function torch() { const g = G, on = holds('torch') && !g.off.torch, dark = fx('dark') || g.area === 'lift' && g.floor && g.floor.place.sky.dark; g.torch.intensity = on ? (dark ? 160 : 60) : 0; if (!on) return; const q = g.run.pos, y = g.run.yaw; g.torch.position.set(q.x + Math.sin(y) * 2.6 - Math.cos(y) * 1.5, q.y + 3.8, q.z + Math.cos(y) * 2.6 + Math.sin(y) * 1.5); g.torch.target.position.set(q.x + Math.sin(y) * 20, q.y + 1, q.z + Math.cos(y) * 20); }
 function you(dt, t) {
-  const g = G, p = g.run, { keys: k, joy } = g.free.on ? REST : g, F = g.area === 'lift' ? g.floor : null, n = now(); if (g.free.on) g.press = false; if (g.dead) { if (n > g.dead && !g.going) { g.dead = n + 9e6; go('lobby'); } return; }
-  let dx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + joy.x, dz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + joy.y; if (g.chat && g.chat.typing || g.going || n < g.effects.ice) dx = dz = 0; const m = Math.hypot(dx, dz), fast = n < (g.effects.fast || 0), tiny = n < (g.effects.tiny || 0), e = g.effects; for (const id in e) if (n > e[id]) delete e[id];
-  const water = F && F.place.water && !inCabin(p.pos) ? F.place.water(g.t, p.pos) : -99, deep = water - p.pos.y, swim = g.swims = deep > 2.3; const s = (m > 1 ? 1 / m : 1) * (owns('sneakers') ? 1.12 : 1) * (fast ? 1.3 : 1) * (deep > 1 ? 0.62 : 0.86) * g.own.speed * (fx('fast') ? 1.8 : 1), y = g.cam.yaw; IN.x = (dx * Math.cos(y) + dz * Math.sin(y)) * s; IN.z = (-dx * Math.sin(y) + dz * Math.cos(y)) * s; const ice = n < (e.ice || 0); g.p.ice(ice); if (ice !== !!g.iced) { g.iced = ice; g.net.update({ ice }); }
+  const g = G, p = g.run, { keys: k, joy } = g.auto.on ? g.auto.hold(dt, g.cam.yaw) : g.free.on ? REST : g, F = g.area === 'lift' ? g.floor : null, n = now(); if (g.free.on) g.press = false; if (g.dead) { if (n > g.dead && !g.going) { g.dead = n + 9e6; go('lobby'); } return; }
+  let dx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + joy.x, dz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + joy.y; if (g.chat && g.chat.typing && !g.auto.on || g.going || n < g.effects.ice) dx = dz = 0; const m = Math.hypot(dx, dz), fast = n < (g.effects.fast || 0), tiny = n < (g.effects.tiny || 0), e = g.effects; for (const id in e) if (n > e[id]) delete e[id];
+  const water = F && F.place.water && !inCabin(p.pos) ? F.place.water(g.t, p.pos) : -99, deep = water - p.pos.y, swim = g.swims = deep > 2.3; const s = (m > 1 ? 1 / m : 1) * (g.pace = (owns('sneakers') ? 1.12 : 1) * (fast ? 1.3 : 1) * (deep > 1 ? 0.62 : 0.86) * g.own.speed * (fx('fast') ? 1.8 : 1)), y = g.cam.yaw; IN.x = (dx * Math.cos(y) + dz * Math.sin(y)) * s; IN.z = (-dx * Math.sin(y) + dz * Math.cos(y)) * s; const ice = n < (e.ice || 0); g.p.ice(ice); if (ice !== !!g.iced) { g.iced = ice; g.net.update({ ice }); }
   IN.jump = !!k[' '] && !g.going && !ice; IN.press = g.press && !ice; IN.lock = !!g.lock; IN.face = g.lock || (g.turning && m > 0.05) ? y + Math.PI : null; g.press = false;
   // what you stand on takes you along
   const on = p.on; if (on && F) { p.pos.x += on.dx; p.pos.y += on.dy; p.pos.z += on.dz; } if (F && F.place.wind && p.pos.z < 0) { const w = F.place.wind(p.pos, g.t); if (w && p.ground && !on) { p.pos.x += w[0] * dt; p.pos.z += w[1] * dt; } }
@@ -424,6 +426,32 @@ function nearest() {
 }
 function prompt() { const g = G; if (g.free.on) { g.use = null; g.ui.prompt(g.touch ? 'Leave' : 'Leave Freecam', 'P'); return; } const u = g.ui.isOpen ? null : nearest(); g.use = u; g.ui.prompt(u && u.label); }
 function interact() { const g = G; if (g.free.on) { freecam(false); return; } if (g.ui.isOpen) { g.ui.close(); return; } const u = nearest(); if (u && now() - (g.used || 0) > 250) { g.used = now(); u.run(); } }
+
+// ---------------- walking by itself, for HELLDIVE (ocrng/auto.js, window.FxGame) ----------------
+const light = () => G.floaty || (G.area === 'lift' && G.floor && G.floor.place.light && !inCabin(G.run.pos)) || fx('light');
+const BODY = runner(() => G, {
+  RUN, JUMP, GRAVITY, R, H, STEP, deep: 2.5, float: 2.3, bank: 4, gravity: () => (light() ? GRAVITY - 62 : GRAVITY), speed: () => RUN * (G.pace || 0.86), world: () => G.area + (G.floor && G.area === 'lift' ? G.floor.n : ''),
+  water: (x, y, z) => { const F = G.area === 'lift' && G.floor, w = F && F.place.water && z < -0.2 ? F.place.water(G.t, { x, y, z }) : -99; return w > -90 ? w : null; },
+  off(goal) { const g = G, p = g.run; return g.going ? goal.through ? '' : 'The character is on its way somewhere else.' : g.dead ? 'The character is out.' : g.free.on ? 'Freecam is on.' : p.fly || p.down ? 'The character was hit.' : p.free ? 'The character is flying.' : now() < (g.effects.ice || 0) ? 'The character is frozen.' : ''; },
+});
+function liftPlaces() {
+  const g = G, q = g.run.pos, l = [], by = a => Math.hypot(a.x - q.x, (a.y || 0) - q.y, a.z - q.z); if (g.going || g.dead) return l; const n = (x, z, y = 2) => ({ x, y: g.run.walk.floor(x, y, z, R), z });
+  if (g.area === 'lobby') { const d = g.lobby.desk; return [{ id: 'elevator', name: 'Elevator', to: 'the elevator', words: 'lift doors play start go in', about: 'Walking in takes you to the floor where everybody is.', pos: { x: 0, y: 0, z: -29.4 }, near: 1.6, reach: 3, through: true }, { id: 'shop', name: 'Shop', to: 'the shop', words: 'desk store buy items bottlecaps keeper', about: 'The desk in the lobby, for bottlecaps.', pos: { x: d.x - 1.5, y: 0, z: d.z }, near: 1.5, reach: d.r - 2 }, { id: 'start', name: 'Lobby', to: 'the middle of the lobby', words: 'spawn start middle', about: 'Where everybody comes in.', pos: { x: 0, y: 0, z: 9 }, near: 2 }]; }
+  const F = g.floor, P = F && F.place, out = F && g.t > 0 && g.t < FLOORS[F.id].secs - 1; if (!F) return l;
+  l.push({ id: 'elevator', name: 'Elevator', to: 'the elevator', words: 'lift cabin inside back safe doors', about: 'Back inside. The doors shut by themselves.', pos: { x: 0, y: 0, z: 9 }, near: 2, reach: 5 });
+  for (const r of g.riders.values()) if (!r.walking && (out || inCabin(r.pos))) l.push({ id: 'rider_' + r.id, name: r.name, to: r.name, words: 'character talk person', about: 'A character of the elevator. You can talk to them.', leaves: true, pos: { x: r.pos.x, y: r.pos.y, z: r.pos.z }, near: 3.2, reach: 4.4 });
+  if (!out) return l;
+  const o = (P.out || [])[0]; if (o) l.push({ id: 'floor', name: FLOORS[F.id].name, to: 'the floor', words: 'outside out leave floor', about: 'Out of the elevator, onto this floor.', pos: n(o[0], o[1], 3), near: 2, reach: 6 });
+  const seen = new Set(); for (const u of (P.uses || []).filter(u => !u.ok || u.ok()).sort((a, b) => by(a) - by(b))) if (/^(Shop|Drink)$/.test(u.label) && !seen.has(u.label)) { seen.add(u.label); l.push({ id: u.label.toLowerCase(), name: u.label === 'Shop' ? 'Shop' : 'Tea', to: u.label === 'Shop' ? 'the shop' : 'the tea', words: u.label === 'Shop' ? 'store buy vending machine items' : 'drink cup table', about: u.label === 'Shop' ? 'The items of this floor, for bottlecaps.' : 'A cup of tea to drink.', pos: { x: u.x, y: u.y || 0, z: u.z }, near: Math.max(1.5, (u.r || 5) - 2.5), reach: (u.r || 5) - 0.6 }); }
+  const c = F.caps.filter(c => !c.got && !c.pull && c.m.visible).map(c => c.m.position).sort((a, b) => by(a) - by(b))[0]; if (c) l.push({ id: 'cap', name: 'Bottlecap', to: 'the nearest bottlecap', words: 'bottlecaps cap caps coin money collect', about: 'The nearest one that lies around on this floor.', pos: { x: c.x, y: g.run.walk.floor(c.x, c.y, c.z, R), z: c.z }, near: 1.4, reach: 2 }); return l;
+}
+function helldive() {
+  const g = G; g.unoffer = offerGame(g.auto, {
+    name: 'Unusual Events', at: () => g.run.pos, list: liftPlaces, ready: () => (G !== g || !g.playing ? 'Unusual Events is not open yet.' : g.sideways ? 'The phone has to be turned sideways first.' : g.going ? 'The character is on its way somewhere else.' : g.dead ? 'The character is out.' : ''), go() { if (g.free.on) freecam(false); },
+    now() { const s = g.stop, f = s && FLOORS[s.id], left = f ? Math.ceil(f.secs - g.t) : 0; return [g.area === 'lobby' ? 'The character is in the lobby.' : inCabin(g.run.pos) ? 'The character is in the elevator.' : 'The character is out on the floor.', f ? g.t < 0 ? `The elevator opens in ${Math.ceil(-g.t)} seconds.` : g.area === 'lobby' ? `The elevator is at ${f.name}.` : `Floor: ${f.name}. The doors shut in ${Math.max(0, left)} seconds.` : '', g.dead ? 'The character is out.' : `Health: ${Math.round(Math.max(0, g.hp))} of ${most()}.`].filter(Boolean).join('\n'); },
+    use() { const u = g.free.on ? null : nearest(); if (!u) return null; if (g.ui.isOpen) g.ui.close(); g.used = now(); u.run(); return { ok: u.label }; },
+  });
+}
 
 // ---------------- freecam: P, the button or /freecam (ocrng/freecam.js) ----------------
 // While the doors are shut there is nothing outside the elevator, so the camera is back inside by then (keepIn).

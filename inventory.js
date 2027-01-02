@@ -120,7 +120,7 @@ function wornNow() {
   return on;
 }
 // (staff can change these on one of Frixion's own items, which stays the same object)
-const lookOf = i => `${i.name}|${i.price}|${i.font}|${i.banner}|${i.bannerPos}|${!!i.desc}|${i.cutscenes ? i.cutscenes.length : 0}`;
+const lookOf = i => `${i.name}|${i.price}|${i.usd || ''}|${i.font}|${i.banner}|${i.bannerPos}|${!!i.desc}|${i.cutscenes ? i.cutscenes.length : 0}`;
 const hasCatalog = new Set();
 // What isn't from the Shop, only in Settings: { cat: what one of them is called }
 const EXTRA = { slap_gloves: 'Slapfall Glove', slap_effects: 'Slap Effect', slap_badges: 'Slapfall Badge', rng_auras: 'Overcontrol RNG Aura' };
@@ -160,7 +160,7 @@ const meSig = p => JSON.stringify([displayNameOf(p), p.username, p.avatarUrl, p.
 
 // The order of a view is set when it opens (what you wear first): a card doesn't move away when its button is pressed.
 function inOrder(items) {
-  const first = S.first, list = items.map((x, i) => ({ x, i, w: first.has(x.key) ? 0 : 1, p: S.sort === 'price' && !EXTRA[x.cat] ? shopPriceOf(x.item) : 0 }));
+  const first = S.first, list = items.map((x, i) => ({ x, i, w: first.has(x.key) ? 0 : 1, p: S.sort === 'price' && !EXTRA[x.cat] ? itemCostRank(x.item) : 0 }));
   const by = S.sort === 'name' ? (a, b) => byName.compare(a.x.name, b.x.name) : S.sort === 'price' ? (a, b) => b.p - a.p : () => 0;
   return list.sort((a, b) => a.w - b.w || by(a, b) || a.i - b.i).map(o => o.x);
 }
@@ -316,6 +316,7 @@ function drawList(kinds, limited, whole) {
 function noteOf(x) {
   const i = x.item;
   if (EXTRA[x.cat]) return x.on ? '' : i.note;
+  if (S.sort === 'price' && itemCents(i)) return gubbyText(itemUnits(i));
   if (S.sort === 'price' && Number(i.price) > 0) return `${fmtOrbs(shopPriceOf(i))} Orbs`;
   if (S.filter === 'limited' || (S.filter === 'all' && S.find)) return kindName(x.cat);
   if (x.cat === 'titles' && !i.winter) return i.section || 'Earned';

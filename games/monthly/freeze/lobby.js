@@ -182,8 +182,8 @@ export function createLobby(spec, o) {
     try {
       const f = g.game.friends && o.friends ? await o.friends() : new Set(), all = (await R1.list()).filter(r => r.all && r.n + room1 <= MOST); pals = f.size ? f : pals; palsAt = g.t; if (!ok()) return; const me = openedAt; if (!ok() || (merge && (!R1.on || !R1.alone || mine.i >= 0))) return;
       const l = all.filter(r => !merge || r.n > 1 || r.t < me).sort((a, b) => f.has(b.host) - f.has(a.host) || b.n - a.n || a.t - b.t).slice(0, 3), data = () => ({ name: g.me.name, look: g.look || 0, d: '' });
-      entering = true; for (const r of l) { try { if (R1.on) { R1.leave(); g.talk(null); } await R1.join(r.host, data()); break; } catch (e) { if (!ok()) return; } } if (!ok()) { if (!g || !g.lobby || off) R1.leave(); return; }
-      if (!R1.on) await R1.open(data(), { name: g.me.name, all: true }); openedAt = now(); keep = 0; if (!ok()) { if (!g || !g.lobby) R1.leave(); return; } g.joinedAt = Date.now(); g.talk(R1.chatPath()); tellMine();
+      entering = true; for (const r of l) { try { if (R1.on) { R1.leave(); g.talk(null); } await R1.join(r.host, data()); break; } catch (e) { if (!ok()) return; } } if (!ok()) { R1.leave(); return; }
+      if (!R1.on) await R1.open(data(), { name: g.me.name, all: true }); openedAt = now(); keep = 0; if (!ok()) { R1.leave(); return; } g.joinedAt = Date.now(); g.talk(R1.chatPath()); tellMine();
     } catch (e) { console.warn(e); } finally { entering = false; }
   }
 

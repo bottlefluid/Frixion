@@ -76,7 +76,7 @@ export async function createWorld(scene, quality, step = async () => {}) {
     eggs: { ...far.eggs, duck: far.eggs.duck || { pos: V3(27, 0, 128), r: 10, name: 'the rubber duck' } },
     // the chasm in the cave: fall in and you are back in the corridor
     pit: far.pit, stellaCamp: far.stellaCamp, caveMouth: far.caveMouth, nullRoom: far.nullRoom, arena: far.arena, rooms: far.rooms,
-    summit: V3(mt.summit.x, mt.summit.y, mt.summit.z), trail: mt.trail, tentDoor: tent.door,
+    summit: V3(mt.summit.x, mt.summit.y, mt.summit.z), trail: mt.trail, tentDoor: tent.door, parkour: far.live.parkour,
     setPortals: far.setPortals, setCards: far.setCards, setChest: far.setChest, setHalloween(on) { spooky = on; far.setHalloween(on); }, inLimbo: far.inLimbo,
     // Limbo and the Null room are black, whatever the weather is on the island.
     mood: p => (far.inLimbo(p) || Math.hypot(p.x - far.nullRoom.spawn.x, p.z - far.nullRoom.spawn.z) < 40 ? 'limbo' : null),

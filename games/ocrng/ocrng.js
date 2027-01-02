@@ -17,6 +17,7 @@ import { createCrawler } from './raid.js';
 import { createXFight } from './xfight.js';
 import { createTurn } from './turn.js';
 import { createFreecam, FREE_ICON, FLOOR, ROOF, REST } from './freecam.js';
+import { createAuto, offerGame } from './auto.js';
 import { createCmdFight, ARENA as CMD_ARENA, rocketSparks } from './cmdfight.js';
 import { makeItem, makeShield, makeElytra, makeChestplate, FX as MCFX } from './xboss.js';
 import { buildAvatar, AuraFX, shirtColorFor } from './avatar.js';
@@ -100,17 +101,17 @@ export async function open({ join } = {}) {
     if (gone()) return;
     setLoading('Joining', 0.66);
     buildPlayer();
-    setupInput();
+    g.auto = createAuto(BODY); setupInput();
     refreshWorldFlags();
     const bad = await warm(g.renderer, g.scene, g.camera, { step: k => setLoading('Joining', 0.66 + k * 0.32), over: gone }); if (gone() || gaveUp(g.renderer)) return; if (bad && quality !== 'lowest') { g.lower('lowest'); return; }
     begun(); loop();
     setLoading('Ready', 1);
     await sleep(500);
     if (gone()) return;
-    if (!join) { showTitle(); return; }
+    if (!join) { showTitle(); helldive(); return; }
     $q('.oc-loading').classList.add('gone');
     setTimeout(() => G === g && $q('.oc-loading').classList.add('hidden'), 600);
-    play();
+    play(); helldive();
     follow(join);
   } catch (e) {
     if (gone() || gaveUp(g.renderer)) return;   // closed mid-load (e.g. Quick Open toggled shut): cancel silently, never show an error toast
@@ -124,7 +125,7 @@ export function close() {   // (each step on its own, Frixion back first: card.j
   if (!G || G.closed) return;
   const g = G;
   g.closed = true; clearInterval(g.slowTimer); cancelAnimationFrame(g.raf);
-  each([begun, () => { if (g.pops) g.pops.stop(); }, () => saveNow(), () => { const a = API(); if (a.playing) a.playing(''); }, () => { if (g.cmd) g.cmd.finish('left'); }, () => { if (g.sessionOff) g.sessionOff(); },
+  each([begun, () => { if (g.unoffer) g.unoffer(); }, () => { if (g.pops) g.pops.stop(); }, () => saveNow(), () => { const a = API(); if (a.playing) a.playing(''); }, () => { if (g.cmd) g.cmd.finish('left'); }, () => { if (g.sessionOff) g.sessionOff(); },
     () => { if (g.net) g.net.leave(); }, () => { if (g.chat) g.chat.destroy(); }, () => { if (g.music) g.music.dispose(); }, () => { if (g.sizes) g.sizes.disconnect(); },
     ...g.listeners.map(([t, ev, fn, o]) => () => t.removeEventListener(ev, fn, o)),
     () => { if (document.pointerLockElement) document.exitPointerLock(); }, () => { if (document.fullscreenElement && g.wentFullscreen) document.exitFullscreen().catch(() => {}); },
@@ -141,7 +142,7 @@ function ensureCss() {
     f.id = 'ocrng-font'; f.rel = 'stylesheet'; f.href = 'https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap';
     document.head.appendChild(f);
   }
-  const href = new URL('./ocrng.css?v=' + VERSION + '.8', import.meta.url).href;   // (.2: vh and vw follow the UI size. .3: the emote menu. .4: phones, to the edge of the screen. .5: short numbers, the chat has its own file)
+  const href = new URL('./ocrng.css?v=' + VERSION + '.9', import.meta.url).href;   // (.2: vh and vw follow the UI size. .3: the emote menu. .4: phones, to the edge of the screen. .5: short numbers, the chat has its own file)
   const old = document.getElementById('ocrng-css');
   if (old && old.href === href) return;
   if (old) old.remove();
@@ -539,7 +540,7 @@ function setupInput() {
     if (key === 'i' || key === 'o') { zoomBy(key === 'i' ? -1 : 1); e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (key === 'tab') { e.preventDefault(); $q('.oc-players').classList.toggle('closed'); return; }
     if (e.repeat && ['e', 'r', 'f', 'z', 'x', 'c', 'v', 'shift'].includes(key)) return;
-    k[key] = true;
+    k[key] = true; G.auto.key(key);
     if (key === 'e' && !G.free.on) { if (G.panel && G.near) closePanel(); interact(); }
     if (key === 'r' && !G.panel) rollOnce();
     if (['z', 'x', 'c', 'v', 'f'].includes(key) && !G.panel) useMove(key);
@@ -608,7 +609,7 @@ function setupInput() {
     on(window, 'touchend', lift); on(window, 'touchcancel', lift);
     for (const [s, key] of [['.oc-jump', ' '], ['.oc-down', 'q']]) {
       const b = $q(s); let off = 0; const up = () => { clearTimeout(off); off = setTimeout(() => { if (G) G.input.keys[key] = false; }, 90); };   // (a very short tap still counts)
-      on(b, 'touchstart', e => { e.preventDefault(); clearTimeout(off); G.input.keys[key] = true; if (key === ' ' && G.player) G.player.jumpWas = false; }, { passive: false }); on(b, 'touchend', up); on(b, 'touchcancel', up);
+      on(b, 'touchstart', e => { e.preventDefault(); clearTimeout(off); G.input.keys[key] = true; if (key === ' ' && G.player) { G.player.jumpWas = false; G.auto.key(key); } }, { passive: false }); on(b, 'touchend', up); on(b, 'touchcancel', up);
     }
     on($q('.oc-act'), 'click', () => interact());
     on($q('.oc-prompt'), 'click', () => interact());   // on phones the prompt itself is the button
@@ -947,7 +948,7 @@ function slowTick() {
 }
 
 function movePlayer(dt) {
-  const p = G.player, { keys: k, joy: j } = G.free.on ? REST : G.input, n = now(), from = WAS.copy(p.pos);
+  const p = G.player, { keys: k, joy: j } = G.auto.on ? G.auto.hold(dt, G.cam.yaw) : G.free.on ? REST : G.input, n = now(), from = WAS.copy(p.pos);
   { const e = Math.exp(-dt * 18), c = Math.exp(-dt * 14); p.lag *= e; p.camLag *= c; }
   const jumpPress = !!k[' '] && !p.jumpWas; p.jumpWas = !!k[' '];
   if (p.emote && (n > p.emoteUntil || k[' '] || p.xdive || p.joust || p.emace || p.glide)) endEmote();
@@ -964,7 +965,7 @@ function movePlayer(dt) {
   eatTick();
   let fx = (k.d || k.arrowright ? 1 : 0) - (k.a || k.arrowleft ? 1 : 0) + j.x;
   let fz = (k.s || k.arrowdown ? 1 : 0) - (k.w || k.arrowup ? 1 : 0) + j.y;
-  if (G.fishing || (G.chat && G.chat.typing) || G.cine) { fx = 0; fz = 0; }   // (an open menu doesn't stop you)
+  if (G.fishing || (G.chat && G.chat.typing && !G.auto.on) || G.cine) { fx = 0; fz = 0; }   // (an open menu doesn't stop you)
   const m = Math.min(1, Math.hypot(fx, fz));
   const yaw = G.cam.yaw;
   const dirX = fx * Math.cos(yaw) + fz * Math.sin(yaw), dirZ = -fx * Math.sin(yaw) + fz * Math.cos(yaw);
@@ -1069,6 +1070,66 @@ function ripple(x, y, z, r, life) {
   const m = new THREE.Mesh(RING, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false, opacity: 0.5 })); m.rotation.x = -Math.PI / 2; m.position.set(x, y + 0.06, z); m.renderOrder = 3; G.scene.add(m);
   let t = 0;
   G.fxObjects.push({ update(dt) { t += dt; const k = t / life; if (k >= 1) { m.parent && m.parent.remove(m); m.material.dispose(); return false; } m.scale.setScalar(0.8 + (r - 0.8) * (1 - (1 - k) * (1 - k))); m.material.opacity = 0.5 * (1 - k); return true; } });
+}
+// ---------------- walking by itself, for HELLDIVE (auto.js, window.FxGame) ----------------
+// The numbers movePlayer uses, and who it must not disturb: a key, a fight, dying, flying, fishing and a cutscene end it.
+const SPARE = [];   // (secrets it keeps away from, so that it finds none by accident: the easter eggs, unless the way goes right there)
+const BODY = {
+  R, H, STEP, JUMP, air: 0, fall: 90, deep: 3.4, float: 3.3, gravity: () => GRAVITY, speed: () => WALK, walk: () => G.world.walk, water: waterLevel,
+  me: () => { const p = G.player; BODY.now.pos = p.pos; BODY.now.ground = p.onGround; BODY.now.vy = p.vel.y; BODY.now.swim = !!(p.swim || p.climb); return BODY.now; }, now: {},
+  world: () => (G.cmdColliders ? 'fight' : G.world.isHere(G.player.pos) ? 'island' : 'room'),
+  cost: (x, y, z) => { for (const e of SPARE) if (e.box ? x > e.box.min.x && x < e.box.max.x && z > e.box.min.z && z < e.box.max.z : Math.hypot(x - e.pos.x, z - e.pos.z) < e.r + 1.5 && Math.abs(y - e.pos.y) < e.r + 5) return e.shut ? Infinity : 5; return 1; },
+  keys: () => { const { keys: k, joy: j } = G.input; return !!(k.w || k.a || k.s || k.d || k[' '] || k.arrowup || k.arrowdown || k.arrowleft || k.arrowright || j.x || j.y); },
+  rest: () => !!G.cine,
+  // up and down the mountain by its trail, which takes the search far less than the whole mountain
+  road(p, goal) {
+    const T = G.world.trail, at = q => { let b = -1, d = 30; if (q.y > 16) T.forEach((t, i) => { const e = Math.hypot(t[0] - q.x, t[2] - q.z) + Math.abs(t[1] - q.y) * 1.5; if (e < d) { d = e; b = i; } }); return b; }, a = at(p), b = at(goal), l = []; if (a < 0 && b < 0) return l;
+    const from = Math.max(0, a), to = Math.max(0, b), s = Math.sign(to - from), put = i => l.push({ x: T[i][0], y: T[i][1], z: T[i][2] }); if (a < 0) put(0); for (let i = from + s * 6; s && (to - i) * s > 3; i += s * 6) put(i); if (b < 0) put(0); return l;
+  },
+  off: () => {
+    const p = G.player, n = now(); if (G.respawning) return 'The character died.'; if (G.free.on) return 'Freecam is on.'; if (G.fishing) return 'The character is fishing.';
+    if (p.fly || p.flyUntil > n || p.flyToggle || p.glide || p.joust || p.emace || p.xdive) return 'The character is flying.'; if (p.knock || (p.pvp && p.hp < G.autoHp) || p.raidHp < G.autoRaid) return 'A fight started.'; return '';
+  },
+};
+const fxPlaces = () => {
+  const W = G.world, P = W.places, c = W.parkour, list = [], n = (x, z, y = 40) => ({ x, y: W.walk.floor(x, y, z, R), z });
+  const add = (id, name, to, words, about, pos, o) => { list.push({ id, name, to, words, about, pos, ...o }); }, at = (id, name, to, words, about, o) => { if (P[id] && placeActive(id)) add(id, name, to, words, about, P[id].pos, { near: 1.2, reach: P[id].r * 0.8, ...o }); };
+  if (!W.isHere(G.player.pos) || G.cmdColliders) return list;   // (from a room that is nowhere you can't walk anywhere)
+  add('obby', 'Sky Parkour', 'the Sky Parkour', 'obby parkour obstacle course jumping course jump islands', 'Floating islands to jump up, south-west of the plaza. The top gives 30% more luck for a minute.', c.ground, { near: 2, course: () => { const was = G.save.lastObby || 0, early = now() - was < 180000; return { ...c, tries: 5, done: () => (G.save.lastObby || 0) !== was, says: early ? 'Reached the top of the Sky Parkour. It gives its luck once every 3 minutes' : 'Finished the Sky Parkour' }; } });
+  add('plaza', 'Plaza', 'the plaza', 'spawn start middle center town home square', 'The middle of the island, where everybody starts.', W.spawn, { near: 2 });
+  add('fountain', 'Fountain', 'the fountain', 'crystal water statue', 'The fountain with the big crystal on the plaza.', n(0, -8, 6), { near: 1.5 });
+  at('questboard', 'Quest Board', 'the Quest Board', 'quests daily quests missions tasks board', 'The daily quests, on the plaza.');
+  at('mari', 'Mari', 'Mari', 'potions potion shop gear shop merchant store', 'Sells potions and gear, west of the plaza.'); at('jake', 'Jake', 'Jake', 'gears workshop craft crafting make gears gloves blacksmith', 'Makes gears in his workshop, north-west of the plaza.');
+  at('nova', 'Nova', 'Nova', 'daily shop deals store new items', 'The Daily Shop, near the plaza.'); at('finn', 'Old Finn', 'Old Finn', 'fishing supplies rod rods bait', 'Sells fishing supplies at the dock.'); at('marlin', 'Marlin', 'Marlin', 'sell fish fish market fishmonger', 'Buys fish at the dock.');
+  at('fish_dock', 'Dock', 'the dock', 'fish fishing spot pier lake', 'A fishing spot at the lake, south of the plaza.'); at('fish_lagoon', 'Sunset Lagoon', 'the Sunset Lagoon', 'fish fishing spot pier sea ocean', 'A fishing spot on the pier in the east.');
+  at('fish_creek', 'Tower Creek', 'the Tower Creek', 'fish fishing spot river stream', 'A fishing spot by the creek in the west.'); at('fish_falls', 'Waterfall Pool', 'the Waterfall Pool', 'fish fishing spot falls waterfall', 'A fishing spot under the waterfall.');
+  add('beach', 'Beach', 'the beach', 'sand sea ocean towels swim', 'The beach in the east.', n(266, 84), { near: 2 }); add('lake', 'Lake', 'the lake', 'water shore swim', 'The lake south of the plaza.', n(36, 104, 4), { near: 2.5, reach: 8 });
+  at('jester', 'Jester', 'the Jester', 'clown merchant void coins', 'In his tent in the east, now.', { leaves: true }); add('tent', "Jester's Tent", "the Jester's tent", 'jester tent circus big top', 'The big tent in the east. The Jester is there for a while every 4 hours.', n(W.tentDoor.x, W.tentDoor.z), { near: 2.5 });
+  at('stella', 'Stella', 'Stella', 'cauldron brewer brew brewing crafting potions make potions witch', 'Brews potions deep in the cave of the mountain.'); add('cave', 'Cave', 'the cave', 'cavern entrance mine', 'The way into the mountain, on its south side.', n(8, -101, 6), { near: 2 });
+  add('mountain', 'Mountain', 'the mountain trail', 'mountain trail foot hill path climb', 'Where the trail up the mountain starts.', { x: W.trail[0][0], y: W.trail[0][1], z: W.trail[0][2] }, { near: 2.5 }); at('bell', 'Bell', 'the bell on the mountain', 'summit peak top of the mountain up the mountain bell ring', 'On top of the mountain. Ringing it gives more luck for 2 minutes.');
+  at('portal_stella', 'Portal to Stella', 'the portal to Stella', 'portal teleport', 'The short way to Stella, next to the mountain.'); at('portal_back', 'Portal Outside', 'the portal outside', 'portal teleport back exit', 'The short way out of the cave.');
+  add('tower', 'Tower', 'the tower', 'watchtower old tower stairs', 'The old tower in the west.', n(-182, 51, 14), { near: 2.5 }); add('graveyard', 'Graveyard', 'the graveyard', 'cemetery graves tombs', 'In the south-west.', n(-165.5, 175.5, 9), { near: 2.5 }); at('ghost', 'Ghost', 'the Ghost', 'spirit locket', 'In the graveyard, only at night.', { near: 2, leaves: true });
+  at('jack', 'Jack', 'Jack', 'pumpkin tokens halloween', 'Trades pumpkin tokens at the graveyard, on Halloween.'); at('hex', 'Hex', 'Hex', 'halloween auras', 'Has Halloween auras at the graveyard, on Halloween.');
+  add('pit', 'Pit', 'the Pit', 'arena raid crawler sand fight', 'The sand arena in the south-east.', n(168, 120, 6), { near: 3 }); add('camp', 'Camp', 'the camp', 'campfire tents fire', 'A campfire with tents in the west.', n(-147, -31, 12), { near: 2.5 });
+  add('oak', 'Sky Oak', 'the Sky Oak', 'tree big tree treehouse oak deck', 'The giant tree south-east of the plaza, with a deck high up in it.', n(75, 86, 8), { near: 2.5 }); return list;
+};
+// (the boss: HELLDIVE may not say that it's beaten while this stands there)
+const fxBoss = () => { const r = G.raid; return r && !r.dead && !r.gone && r.until > srvNow() && G.crawler ? `The boss ${RAID.name} is alive in the Pit: ${Math.max(0, Math.round(r.hp)).toLocaleString()} of ${r.max.toLocaleString()} health, ${fmtTime(r.until - srvNow())} left.` : ''; };
+function fxNow() {
+  const q = G.player.pos, far = p => Math.hypot(p.pos.x - q.x, p.pos.y - q.y, p.pos.z - q.z), l = fxPlaces().sort((a, b) => far(a) - far(b))[0], e = G.env, w = WEATHERS[e.weather], p = G.player, f = l ? far(l) : 0;
+  const top = G.world.places.obby.pos; return [!l ? 'The character is not on the island.' : Math.hypot(top.x - q.x, top.y - q.y, top.z - q.z) < 9 ? 'The character is on top of the Sky Parkour.' : f < 8 ? `The character is at ${l.to}.` : `The nearest place is ${l.to}, ${Math.round(f)} studs away.`, `It is ${e.time === 'night' ? 'night' : 'day'}${w ? `, and the biome is ${w.name}` : ''}.${e.jester ? ' The Jester is here.' : ''}`, fxBoss(), p.pvp || p.raidHp < 100 ? `Health: ${Math.round(Math.max(0, p.pvp ? p.hp : p.raidHp))} of 100.` : ''].filter(Boolean).join('\n');
+}
+function helldive() {
+  const g = G;
+  g.unoffer = offerGame(g.auto, {
+    name: 'Overcontrol RNG', at: () => G.player.pos, list: fxPlaces, now: fxNow, plays: isOwner,
+    ready(goal) { if (G !== g || g.respawning) return 'The character died a moment ago.'; if (g.portraitBlock) return 'The phone has to be turned sideways first.'; if (!g.playing) play(); return ''; },
+    go(pos) {
+      if (G.fishing) stopFishing(); if (G.free.on) freecam(false); G.autoHp = G.player.hp; G.autoRaid = G.player.raidHp; SPARE.length = 0;
+      for (const [id, e] of Object.entries(G.world.eggs)) { const at = e.pos || { x: (e.box.min.x + e.box.max.x) / 2, y: 0, z: (e.box.min.z + e.box.max.z) / 2 }, there = Math.hypot(at.x - pos.x, at.z - pos.z) < (e.r || 12) + 1; if (!there && (id === 'glitch' || !G.save.eggs[id])) SPARE.push({ ...e, pos: at, shut: id === 'glitch' }); }
+    },
+    use() { if (!G.near || G.near === 'freecam' || G.portraitBlock) return null; const pl = G.world.places[G.near]; if (G.panel) closePanel(); interact(); return { ok: pl.label }; },
+  });
 }
 // Where you would land at (x, z) coming down from height y: the land, anything you can stand on, or the water.
 function groundUnder(x, y, z) {

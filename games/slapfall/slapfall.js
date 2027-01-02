@@ -10,9 +10,10 @@
 // out by the game of the one who was hit: it checks the slap, throws you, and tells the server who it was.
 // ============================================================
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { GLOVE, GLOVES, isGlove, waitOf, slapsPerHit, COLD, HP, REACH, HIGH, GUN, launch, FROZEN, BACK, BADGES, PALMS, ONE_NUT, TOUR, slotAt, startOf, prizeOf, gloveIn, placeOf, AREAS, BOTS, botsOpen, botGlove, knocksOut, outFor } from './rules.js';
+import { GLOVE, GLOVES, isGlove, waitOf, slapsPerHit, COLD, HP, REACH, HIGH, GUN, launch, FROZEN, BACK, BADGES, PALMS, ONE_NUT, TOUR, slotAt, startOf, prizeOf, gloveIn, placeOf, AREAS, BOTS, botsOpen, botGlove, knocksOut, outFor, GRAVITY } from './rules.js';
 import { createWorld, placeTime } from './world.js';
-import { createPerson, createRunner, createTrack, dress, cleanLook, HIT_AT, FREEZE } from './player.js';
+import { createPerson, createRunner, createTrack, dress, cleanLook, HIT_AT, FREEZE, RUN, JUMP, R, H, STEP } from './player.js';
+import { createAuto, runner, offerGame } from '../ocrng/auto.js';
 import { createNet, botsOf, botWord } from './net.js';
 import { createSky } from './sky.js';
 import { createFx } from './fx.js';
@@ -72,7 +73,7 @@ export async function open({ join: friend } = {}) {   // friend: whose Join butt
     const bad = await warm(g.gl, g.scene, g.camera, { step: k => loading(0.52 + k * 0.4), over: gone }); if (gone()) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; }
     g.at = performance.now(); g.raf = requestAnimationFrame(loop);
     await frames(3); if (gone()) return;
-    begun(); loading(1); join(); g.playing = true; if (api.playing) api.playing('Slapfall');   // (your friends see it)
+    begun(); loading(1); join(); g.playing = true; helldive(); if (api.playing) api.playing('Slapfall');   // (your friends see it)
     g.slow = setInterval(slow, 250);
     if (friend) { await follow(friend); if (gone()) return; } else await sleep(260); if (gone()) return;   // (you come out of the loading screen next to them)
     $q('.sf-load').classList.add('gone'); g.pops.enter(); g.veil.to = 0; g.sfx.play('spawn'); g.fx.spawn(g.run.pos);
@@ -87,7 +88,7 @@ export function close() {   // (each step on its own, Frixion back first: card.j
   const g = G; if (!g || g.closed) return;
   each([() => { if (!g.save) return; const slot = g.tour ? g.tour.on && !g.tour.over && g.tour.slot : g.joined; if (slot) send('tour', { out: slot, up: standing(slot) }).catch(() => {}); sync(true); }]);
   g.closed = true; cancelAnimationFrame(g.raf); clearInterval(g.slow);
-  each([begun, () => { if (g.pops) g.pops.stop(); }, () => { if (g.sizes) g.sizes.disconnect(); }, () => { if (g.net) g.net.leave(!!g.taken); }, () => { if (g.playing && API().playing) API().playing('', !!g.taken); },   // (taken: another window of yours goes on playing)
+  each([begun, () => { if (g.unoffer) g.unoffer(); }, () => { if (g.pops) g.pops.stop(); }, () => { if (g.sizes) g.sizes.disconnect(); }, () => { if (g.net) g.net.leave(!!g.taken); }, () => { if (g.playing && API().playing) API().playing('', !!g.taken); },   // (taken: another window of yours goes on playing)
     ...['chat', 'ui', 'ring'].map(k => () => { if (g[k]) (g[k].destroy || g[k].dispose)(); }), ...g.listeners.map(([t, ev, fn, o]) => () => t.removeEventListener(ev, fn, o)),
     () => { if (document.pointerLockElement) document.exitPointerLock(); }, () => { if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); }, () => { if (g.sfx && g.sfx.dispose) g.sfx.dispose(); }, leave, () => g.root.remove(), () => { if (g.unwhole) g.unwhole(); }]);
   document.body.classList.remove('slapfall-open'); G = null;
@@ -255,7 +256,7 @@ const HOOKS = {
 };
 function body() {
   const g = G; g.p = createPerson(g.scene, { name: g.me.name, glove: inHand('lobby', g.save.glove), still: g.still, low: isLow(g.settings.graphics), mine: true });
-  g.run = createRunner(HOOKS); g.wants = g.save.glove; const sees = () => G === g;
+  g.run = createRunner(HOOKS); g.auto = createAuto(BODY); g.wants = g.save.glove; const sees = () => G === g;
   g.gun = createCannon({ scene: g.scene, still: g.still, now, place: () => g.world.place, walk: () => g.world.walk, sfx: (n, at) => { if (sees()) g.sfx.play(n, { at }); }, fx: { muzzle: (...a) => g.fx.muzzle(...a), boom: at => { g.fx.boom(at); const d = Math.hypot(at.x - g.camera.position.x, at.y - g.camera.position.y, at.z - g.camera.position.z); if (d < 110) kick(0, 0, 0.9 * (1 - d / 110)); }, wisp: at => g.fx.wisp(at) }, hit: blasted });
 }
 // what is under someone's feet, for the sound of steps
@@ -735,7 +736,7 @@ function input() {
     if (key === 'p') { if (!e.repeat) freecam(); eat(); return; }
     if (!['w', 'a', 's', 'd', ' ', 'e', 'shift'].includes(key) && !(key === 'q' && g.free.on)) return;
     if (!e.repeat && !g.free.on) { if (key === ' ') g.press = true; if (key === 'e') ability(); if (key === 'shift' && !g.touch && g.settings.shiftLock) setLock(!g.lock); }
-    k[key] = true; if (key !== 'shift') grab(); eat();
+    k[key] = true; g.auto.key(key); if (key !== 'shift') grab(); eat();
   }, true);
   on(window, 'keyup', e => { k[name(e)] = false; }, true);
   on(window, 'blur', () => { for (const x in k) k[x] = false; g.turning = false; });
@@ -774,7 +775,7 @@ function touch(cvs) {
   const end = e => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; g.joy = { x: 0, y: 0 }; knob.style.transform = ''; } if (t.identifier === tid) { tid = null; last = null; } } const l = free(e); if (l.length < 2) pinch = null; if (l.length === 1 && tid === null) turns(l[0]); };   // (the finger left over after a pinch turns the camera)
   on(window, 'touchend', end); on(window, 'touchcancel', end); on(window, 'touchend', wake);   // (only when a finger lifts does a phone let the sound start, or go on after a call)
   const key = (s, down, up) => { const b = $q(s); on(b, 'touchstart', e => { e.preventDefault(); wake(); b.classList.add('down'); if (g.playing) down(); }, { passive: false }); const off = () => { b.classList.remove('down'); if (up) up(); }; on(b, 'touchend', off); on(b, 'touchcancel', off); };
-  key('.sf-b-slap', slap); key('.sf-b-act', ability); key('.sf-b-jump', () => { g.press = !g.free.on; g.keys[' '] = true; }, () => { g.keys[' '] = false; }); key('.sf-b-down', () => { g.keys.q = true; }, () => { g.keys.q = false; });
+  key('.sf-b-slap', slap); key('.sf-b-act', ability); key('.sf-b-jump', () => { g.auto.key(' '); g.press = !g.free.on; g.keys[' '] = true; }, () => { g.keys[' '] = false; }); key('.sf-b-down', () => { g.keys.q = true; }, () => { g.keys.q = false; });
 }
 function full() { const g = G, el = document.documentElement; if (g.asked1 || !el.requestFullscreen || document.fullscreenElement) return; g.asked1 = true; el.requestFullscreen({ navigationUI: 'hide' }).then(() => { g.wentFull = true; return screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); }).catch(() => {}); }
 const wake = () => { G.sfx.resume(); G.lastInput = now(); };
@@ -836,9 +837,9 @@ function loop(at) {   // at: the time this picture is for. (A clock read in here
   veil(dt); g.gl.render(g.scene, g.camera);
 }
 function you(dt, t) {
-  const g = G, p = g.run, { keys: k, joy } = g.free.on ? REST : g, f = Math.min(g.hold, dt), md = dt - f; g.hold -= f; if (g.free.on) g.press = false;
+  const g = G, p = g.run, { keys: k, joy } = g.auto.on ? g.auto.hold(dt, g.cam.yaw) : g.free.on ? REST : g, f = Math.min(g.hold, dt), md = dt - f; g.hold -= f; if (g.free.on) g.press = false;
   if (g.frozen && now() > g.frozen) thaw(); const stiff = g.frozen > 0;
-  let fx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + joy.x, fz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + joy.y; if (g.chat && g.chat.typing || (g.tour && !g.tour.on) || g.dead || stiff) fx = fz = 0;
+  let fx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + joy.x, fz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + joy.y; if (g.chat && g.chat.typing && !g.auto.on || (g.tour && !g.tour.on) || g.dead || stiff) fx = fz = 0;
   const m = Math.hypot(fx, fz), s = m > 1 ? 1 / m : 1, y = g.cam.yaw; IN.x = (fx * Math.cos(y) + fz * Math.sin(y)) * s; IN.z = (-fx * Math.sin(y) + fz * Math.cos(y)) * s;
   if (g.aim && (g.aim.t -= dt) <= 0) g.aim = null;
   IN.jump = !!k[' '] && !stiff; IN.press = g.press && !stiff; IN.lock = !!g.lock; IN.face = stiff ? null : g.lock || g.turning && m > 0.05 ? y + Math.PI : g.aim ? g.aim.a : null; if (md > 0) g.press = false;
@@ -857,6 +858,34 @@ function you(dt, t) {
   g.p.animate(dt, t, { speed: p.moving || p.free ? run : 0, act: p.dash ? 2 : p.act, emote: g.emote, lean: p.dash ? 0.5 : p.moving ? run / 24 * 0.07 : 0, tilt: clamp(-p.turn * 0.012, -0.12, 0.12) * (p.moving ? 1 : 0), ground: p.ground ? 0 : p.pos.y - g.world.walk.floor(p.pos.x, p.pos.y, p.pos.z) });
   g.p.place(p.pos, p.yaw, p.lag, g.camera.position); crumbs(g.p, p.pos);
   if (g.net && g.playing && !(g.tour && !g.tour.on)) { g.net.sendPos(mine(), g.sendSoon || p.act !== g.sentAct, crewAt()); g.sendSoon = false; g.sentAct = p.act; }
+}
+// ---------------- walking by itself, for HELLDIVE (ocrng/auto.js, window.FxGame) ----------------
+const BODY = runner(() => G, {
+  RUN, JUMP, GRAVITY, R, H, STEP, world: () => G.area + G.room, cost: (x, y, z) => { for (const v of G.world.place.geysers || []) if (Math.hypot(x - v.x, z - v.z) < v.r + 2.2 && Math.abs(y - v.y) < 9) return 14; return 1; },   // (not over a geyser)
+  off(goal) {
+    const g = G, p = g.run; if (g.going) return goal.through ? '' : 'The character is on its way somewhere else.'; if (g.dead) return 'The character is out.'; if (g.free.on) return 'Freecam is on.'; if (g.frozen) return 'The character is frozen.'; if (g.tour) return 'A tournament is on.';
+    return p.fly || p.down ? 'The character was hit.' : p.free ? 'The character is flying.' : p.dash || g.gun.on ? 'You took over.' : '';
+  },
+});
+const ISLES = [['meadow', 'Meadow', 'the meadow', 'middle center tree oak grass', 'The island in the middle, with the big oak.', 0, 0], ['palm', 'Palm Island', 'Palm Island', 'palms beach sand coconuts', 'Sand and palms.', 99, 50], ['mill', 'Windmill Hill', 'Windmill Hill', 'windmill mill hill', 'The hill with the windmill.', 80, -80], ['pond', 'Frozen Pond', 'the frozen pond', 'ice snow winter slippery', 'An island of snow with slippery ice.', -50, -98], ['ruins', 'Ruins', 'the ruins', 'temple stones old', 'An island with old ruins.', -114.6, 18], ['geysers', 'Geyser Terraces', 'the geyser terraces', 'geyser hot water steam', 'Hot water that throws people up.', -18, 116]];
+function slapPlaces() {
+  const g = G, P = g.world.place, l = []; if (g.going || g.tour) return l;
+  if (g.area === 'lobby') {
+    for (const p of P.portals || []) if (p.to !== 'bots' || botsOpen(now())) l.push({ id: p.to, name: AREAS[p.to] === 'BOT MODE' ? 'BOT MODE' : AREAS[p.to], to: p.to === 'bots' ? 'BOT MODE' : `the ${AREAS[p.to]}`, words: { normal: 'portal arena play fight battle', solo: 'default only solo', bots: 'bots bot practice' }[p.to], about: { normal: 'The portal to the arena with every glove.', solo: 'The portal to the arena where everybody has the Default glove.', bots: 'The portal to an arena full of bots.' }[p.to], pos: { x: p.x, y: p.y, z: p.z }, near: 2, reach: p.r, through: true });
+    for (const p of P.pedestals || []) { const v = GLOVE[p.id]; l.push({ id: 'glove_' + p.id, name: v.name, to: `the glove ${v.name}`, words: 'glove stand pedestal equip', about: `Its stand in the lobby. ${v.kind === 'paid' ? 'For GubbyCoin.' : v.kind === 'badge' ? 'Needs a badge.' : v.cost ? `Needs ${v.cost.toLocaleString('en-US')} slaps.` : 'Everybody has it.'}`, pos: { x: p.x, y: p.y, z: p.z }, near: (p.r || 2) + 2.6, reach: (p.r || 2) + 4.5, up: 5 }); }
+    const s = P.spawns[0]; if (s) l.push({ id: 'start', name: 'Start', to: 'the start', words: 'spawn beginning', about: 'Where everybody comes in.', pos: { x: 0, y: g.world.walk.floor(0, s.y + 3, 46, R), z: 46 }, near: 2.5 });
+  } else if (P.geysers) for (const [id, name, to, words, about, x, z] of ISLES) { const s = P.spawns.slice().sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]; if (s && Math.hypot(s.x - x, s.z - z) < 36) l.push({ id, name, to, words: words + ' island', about, pos: { x: s.x, y: s.y, z: s.z }, mid: { x, z }, near: 2.5, reach: 6 }); }
+  return l;
+}
+function helldive() {
+  const g = G; g.unoffer = offerGame(g.auto, {
+    name: 'Slapfall', at: () => g.run.pos, list: slapPlaces, ready: () => (G !== g || !g.playing ? 'Slapfall is not open yet.' : g.sideways ? 'The phone has to be turned sideways first.' : g.going ? 'The character is on its way somewhere else.' : g.dead ? 'The character is out.' : g.tour ? 'A tournament is on.' : ''), go() { if (g.free.on) freecam(false); },
+    now() {
+      const q = g.run.pos, by = p => Math.hypot((p.mid || p.pos).x - q.x, (p.mid || p.pos).z - q.z), l = slapPlaces().sort((a, b) => by(a) - by(b))[0], f = l ? by(l) : 0, on = l && g.area !== 'lobby' ? f < 40 : f < 9;
+      return [`The character is in the ${AREAS[g.area] || 'arena'}${l ? on ? g.area === 'lobby' ? `, at ${l.to}` : `, on ${l.to}` : `. The nearest place is ${l.to}, ${Math.round(f)} studs away` : ''}.`.replace('in the BOT', 'in BOT'), `Glove: ${GLOVE[g.wants] ? GLOVE[g.wants].name : 'none'}. Slaps: ${Number(g.save.slaps || 0).toLocaleString('en-US')}.`, g.area === 'lobby' ? '' : g.dead ? 'The character is out.' : g.frozen ? 'The character is frozen.' : `Health: ${Math.round(Math.max(0, g.hp))} of ${HP}.`].filter(Boolean).join('\n');
+    },
+    use() { const u = g.near; if (!u || g.free.on) return null; if (u.done) return { miss: g.area === 'lobby' ? `${u.text}.` : 'Somebody else is using it.' }; if (g.ui.isOpen) g.ui.close(); u.go(); return { ok: u.text }; },
+  });
 }
 // someone of gold has just gone to pieces
 function crumbs(p, at) { if (!p.broke) return; p.broke = false; G.fx.riches(chest(at)); G.sfx.play('riches', { at }); }

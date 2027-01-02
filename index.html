@@ -472,7 +472,9 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       </div>
       <div class="shop-section-bar" id="shop-section-bar" role="tablist" aria-label="Shop section">
         <div class="shop-sec-tabs">
+          <button type="button" class="shop-sec-btn" id="shop-sec-all" data-shop-section="all" role="tab" aria-selected="false">All <span class="shop-sec-count" id="shop-sec-all-cnt"></span></button>
           <button type="button" class="shop-sec-btn on" id="shop-sec-classic" data-shop-section="classic" role="tab" aria-selected="true">Original Shop <span class="shop-sec-count" id="shop-sec-classic-cnt"></span></button>
+          <button type="button" class="shop-sec-btn" id="shop-sec-gubby" data-shop-section="gubby" role="tab" aria-selected="false">Gubby Shop <span class="shop-sec-count" id="shop-sec-gubby-cnt"></span></button>
           <button type="button" class="shop-sec-btn" id="shop-sec-rush" data-shop-section="rush" role="tab" aria-selected="false">Shop Rush <span class="shop-sec-count" id="shop-sec-rush-cnt"></span></button>
           <button type="button" class="shop-sec-btn" id="shop-sec-hall" data-shop-section="hall" role="tab" aria-selected="false">Main Hall <span class="shop-sec-count" id="shop-sec-hall-cnt"></span></button>
         </div>
@@ -1139,7 +1141,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="modal-header-row"><h2>Gift a Subscription</h2><span class="x" data-close="gift-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="gift-modal-desc"></p>
     <div class="gift-plans" id="gift-plans" role="radiogroup" aria-label="Subscription"></div>
-    <div class="gift-pay"><span>Main Card</span><b id="gift-bal"></b><button type="button" class="btn-secondary slim" id="gift-mine">Mine Gubbys</button></div>
+    <div class="gift-pay"><span>Main Card</span><b id="gift-bal"></b><button type="button" class="btn-secondary slim" id="gift-mine">Mine GubbyCoin</button></div>
     <span id="gift-modal-orb-amt" class="hidden"></span>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="gift-modal">Cancel</button>
@@ -1166,14 +1168,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: gift GubbyCoin (v4.84) ============ -->
 <div class="modal-overlay hidden" id="gubby-gift-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Gift Gubbys</h2><span class="x" data-close="gubby-gift-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
+    <div class="modal-header-row"><h2>Gift GubbyCoin</h2><span class="x" data-close="gubby-gift-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="gubby-gift-desc"></p>
-    <div class="field"><label for="gubby-gift-amount">Amount (Gubbys)</label><input type="text" id="gubby-gift-amount" inputmode="decimal" placeholder="0.00000153" autocomplete="off"></div>
+    <div class="field"><label for="gubby-gift-amount">Amount (Dollars)</label><input type="text" id="gubby-gift-amount" inputmode="decimal" placeholder="0.00000153" autocomplete="off"></div>
     <div class="field-hint" id="gubby-gift-usd" style="font-size:12px;color:var(--text-muted);margin:-4px 0 10px;"></div>
     <p class="loan-fine">Sent from your Main Card to theirs.</p>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="gubby-gift-modal">Cancel</button>
-      <button class="btn-accent-inline" id="gubby-gift-send">Send Gubbys</button>
+      <button class="btn-accent-inline" id="gubby-gift-send">Send GubbyCoin</button>
     </div>
   </div>
 </div>
@@ -1608,6 +1610,13 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row-desc">Easter eggs you've already found won't replay their pop-up or effects. New ones still work normally.</div>
           </div>
           <label class="toggle-switch"><input type="checkbox" id="a11y-no-repeat-eggs-toggle" checked><span class="toggle-slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-row-text">
+            <div class="setting-row-title">GubbyCoin in dollars</div>
+            <div class="setting-row-desc">Shows GubbyCoin as what it is worth, for example ~$25. When off, the exact amount is shown.</div>
+          </div>
+          <label class="toggle-switch"><input type="checkbox" id="a11y-gubby-usd-toggle" checked><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row hidden" id="a11y-coowner-shop-row">
           <div class="setting-row-text">
