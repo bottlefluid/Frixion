@@ -131,7 +131,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="help-row ov-help-row"><span class="help-kbds" id="help-overlay-kbd"></span><span>Open the overlay (friends, DMs, servers)</span></div>
     <div class="help-row egg-tip-row"><span>Some shortcuts aren't on this list.</span></div>
   </div>
-  <div class="help-foot">See what's new in Settings > Update Log.</div>
+  <div class="help-foot">See what's new in Settings, Update Log.</div>
 </div>
 
 <div id="page-body">
@@ -404,7 +404,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       </div>
       <div class="mp-body">
         <div id="friends-add-pane" class="hidden">
-          <div class="field"><label for="add-friend-username">Add Friend</label><input type="text" id="add-friend-username" placeholder="Enter a username" title="Anyone's username. Even yours." maxlength="24"></div>
+          <div class="field"><label for="add-friend-username">Add Friend</label><input type="text" id="add-friend-username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Enter a username" title="Anyone's username. Even yours." maxlength="24"></div>
           <button class="btn-accent-inline" id="send-friend-req-btn">Send Friend Request</button>
           <div class="auth-error" id="add-friend-error"></div>
         </div>
@@ -1050,7 +1050,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="modal-header-row"><h2>Message a Friend</h2><span class="x" data-close="new-dm-modal" role="button" tabindex="0" aria-label="Close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Enter their exact username to start a conversation.</p>
     <div class="auth-error" id="new-dm-error"></div>
-    <div class="field"><label for="new-dm-username">Username</label><input type="text" id="new-dm-username" placeholder="username"></div>
+    <div class="field"><label for="new-dm-username">Username</label><input type="text" id="new-dm-username" placeholder="Username" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="new-dm-modal">Cancel</button>
       <button class="btn-accent-inline" id="confirm-new-dm">Message</button>
@@ -1063,7 +1063,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   <div class="modal-box" style="max-width:440px;">
     <div class="modal-header-row"><h2>Schedule Message</h2><span class="x" data-close="schedule-msg-modal" role="button" tabindex="0" aria-label="Close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Send a message automatically at a specific date and time.</p>
-    <div class="field"><label for="sched-msg-text">Message</label><textarea id="sched-msg-text" rows="3" maxlength="4000" placeholder="Write your message..."></textarea></div>
+    <div class="field"><label for="sched-msg-text">Message</label><textarea id="sched-msg-text" rows="3" maxlength="4000" placeholder="Write your message"></textarea></div>
     <div class="field"><label for="sched-msg-when">Send at</label><input type="datetime-local" id="sched-msg-when"></div>
     <div class="modal-actions">
       <button type="button" class="btn-secondary" data-close="schedule-msg-modal">Cancel</button>
@@ -1155,7 +1155,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   <div class="modal-box">
     <div class="modal-header-row"><h2>Gift Orbs</h2><span class="x" data-close="orb-gift-modal" role="button" tabindex="0" aria-label="Close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="orb-gift-desc"></p>
-    <div class="field"><label for="orb-gift-amount">How many Orbs</label><input type="number" id="orb-gift-amount" min="1" step="1" placeholder="1000"></div>
+    <div class="field"><label for="orb-gift-amount">How many Orbs</label><input type="number" inputmode="numeric" id="orb-gift-amount" min="1" step="1" placeholder="1000"></div>
     <div class="field"><label for="orb-gift-note">Note (optional)</label><input type="text" id="orb-gift-note" maxlength="120" placeholder="What it's for"></div>
     <p class="loan-fine">Gifts can't be taken back. They appear on both profiles, under Loans and Gifts.</p>
     <div class="modal-actions">
@@ -1185,7 +1185,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   <div class="modal-box">
     <div class="modal-header-row"><h2>Ask for a Loan</h2><span class="x" data-close="loan-modal" role="button" tabindex="0" aria-label="Close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="loan-desc"></p>
-    <div class="field"><label for="loan-amount">How many Orbs</label><input type="number" id="loan-amount" min="10" step="1" placeholder="1000"></div>
+    <div class="field"><label for="loan-amount">How many Orbs</label><input type="number" inputmode="numeric" id="loan-amount" min="10" step="1" placeholder="1000"></div>
     <div class="field"><label for="loan-time">Pay it back within</label>
       <select id="loan-time"><option value="1h">1 hour</option><option value="1d" selected>1 day</option><option value="3d">3 days</option><option value="7d">7 days</option><option value="14d">14 days</option><option value="30d">30 days</option></select></div>
     <div class="field"><label for="loan-note">Note (optional)</label><input type="text" id="loan-note" maxlength="120" placeholder="What it's for"></div>
@@ -1307,7 +1307,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <div id="profile-actions"></div>
               <!-- while someone's profile loads, and when it can't be -->
               <div class="profile-wait" aria-hidden="true"><i class="pwt-badges"></i><span class="pwt-row"><i></i><i></i><i></i></span><i class="pwt-h"></i><i class="pwt-line"></i><i class="pwt-h"></i><i class="pwt-line short"></i><i class="pwt-h"></i><i class="pwt-line short"></i></div>
-              <div class="profile-fail" role="alert"><b>Couldn't load this profile</b><span>Check your connection, then try again.</span><button type="button" class="pa-btn" id="profile-retry">Try Again</button></div>
+              <div class="profile-fail" role="alert"><b>Could not load this profile</b><span>Check your connection, then try again.</span><button type="button" class="pa-btn" id="profile-retry">Try Again</button></div>
               <div class="profile-section hidden" id="profile-activity"></div>
               <div class="profile-part" id="profile-bio-part"><h3>Bio</h3><div class="profile-section" id="profile-bio-view"></div></div>
               <div class="profile-part hidden" id="profile-keep"></div>
@@ -1746,7 +1746,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <div class="ann-card-title">Site-Wide Announcement</div>
           <div class="ann-card-desc">Shows a live banner at the top of Frixion for everyone until cleared or dismissed.</div>
           <div class="field"><label for="ann-title">Title (optional)</label><input type="text" id="ann-title" maxlength="80" placeholder="Announcement"></div>
-          <div class="field"><label for="ann-message">Message</label><textarea id="ann-message" rows="3" maxlength="500" placeholder="Write a message for everyone on Frixion..."></textarea></div>
+          <div class="field"><label for="ann-message">Message</label><textarea id="ann-message" rows="3" maxlength="500" placeholder="Write a message for everyone on Frixion"></textarea></div>
           <div class="field">
             <label for="ann-style">Style</label>
             <select id="ann-style">
@@ -1933,7 +1933,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <label class="deco-mask-opt"><input type="checkbox" id="deco-mask-input"> <span><b>Full avatar mask</b>: covers the whole avatar and is sold in the shop's Avatar Masks section instead of Avatar Decorations</span></label>
         <div class="field" style="margin-top:14px;"><label class="fld-label" for="deco-name-input">Name</label><input type="text" id="deco-name-input" maxlength="24" placeholder="e.g. Wizard Hat" class="fld-input"></div>
         <div class="field"><label class="fld-label" for="deco-desc-input">Description</label><textarea id="deco-desc-input" maxlength="5000" rows="2" placeholder="e.g. Pointy blue wizard hat" class="fld-input shop-desc-field"></textarea></div>
-        <div class="field"><label class="fld-label" for="deco-price-input">Price (Orbs)</label><input type="number" id="deco-price-input" min="0" placeholder="800" class="fld-input"></div>
+        <div class="field"><label class="fld-label" for="deco-price-input">Price (Orbs)</label><input type="number" inputmode="decimal" id="deco-price-input" min="0" placeholder="800" class="fld-input"></div>
         <div class="field"><label class="fld-label" for="deco-section-input">Shop section</label><input type="text" id="deco-section-input" maxlength="30" list="deco-section-list" placeholder="e.g. Hats &amp; Crowns (empty: More)" class="fld-input"><datalist id="deco-section-list"></datalist></div>
         <button class="btn-accent-inline" id="deco-publish-btn">Publish to Shop</button>
       </div>
@@ -1967,7 +1967,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <button type="button" class="btn-secondary slim" id="theme-randomize-btn">Randomize Colors</button>
             <div class="field"><label class="fld-label" for="theme-name-input">Name</label><input type="text" id="theme-name-input" maxlength="24" placeholder="e.g. Midnight Rose" class="fld-input"></div>
             <div class="field"><label class="fld-label" for="theme-desc-input">Description</label><textarea id="theme-desc-input" maxlength="5000" rows="2" placeholder="e.g. Deep pink and dark blue" class="fld-input shop-desc-field"></textarea></div>
-            <div class="field"><label class="fld-label" for="theme-price-input">Price (Orbs)</label><input type="number" id="theme-price-input" min="0" placeholder="300" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="theme-price-input">Price (Orbs)</label><input type="number" inputmode="decimal" id="theme-price-input" min="0" placeholder="300" class="fld-input"></div>
             <div class="field"><label class="fld-label" for="theme-section-input">Shop section</label><input type="text" id="theme-section-input" maxlength="30" list="theme-section-list" placeholder="e.g. Neon (empty: More)" class="fld-input"><datalist id="theme-section-list"></datalist></div>
             <button class="btn-accent-inline" id="theme-publish-btn">Publish to Shop</button>
           </div>
@@ -1990,7 +1990,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated (shimmer sweep)</div></div><label class="toggle-switch"><input type="checkbox" id="nameplate-animated-input" aria-label="Animated (shimmer sweep)"><span class="toggle-slider"></span></label></div>
             <div class="field"><label class="fld-label" for="nameplate-name-input">Name</label><input type="text" id="nameplate-name-input" maxlength="24" placeholder="e.g. Rosewood" class="fld-input"></div>
             <div class="field"><label class="fld-label" for="nameplate-desc-input">Description</label><textarea id="nameplate-desc-input" maxlength="5000" rows="2" placeholder="e.g. Warm rosewood grain" class="fld-input shop-desc-field"></textarea></div>
-            <div class="field"><label class="fld-label" for="nameplate-price-input">Price (Orbs)</label><input type="number" id="nameplate-price-input" min="0" placeholder="600" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="nameplate-price-input">Price (Orbs)</label><input type="number" inputmode="decimal" id="nameplate-price-input" min="0" placeholder="600" class="fld-input"></div>
             <button class="btn-accent-inline" id="nameplate-publish-btn">Publish to Shop</button>
           </div>
         </div>
@@ -2020,7 +2020,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             </div>
             <div class="field"><label class="fld-label" for="effect-name-input">Name</label><input type="text" id="effect-name-input" maxlength="24" placeholder="e.g. Golden Dust" class="fld-input"></div>
             <div class="field"><label class="fld-label" for="effect-desc-input">Description</label><textarea id="effect-desc-input" maxlength="5000" rows="2" placeholder="e.g. Drifting gold particles" class="fld-input shop-desc-field"></textarea></div>
-            <div class="field"><label class="fld-label" for="effect-price-input">Price (Orbs)</label><input type="number" id="effect-price-input" min="0" placeholder="750" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="effect-price-input">Price (Orbs)</label><input type="number" inputmode="decimal" id="effect-price-input" min="0" placeholder="750" class="fld-input"></div>
             <button class="btn-accent-inline" id="effect-publish-btn">Publish to Shop</button>
           </div>
         </div>
@@ -2060,7 +2060,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Glowing (pulsing border)</div></div><label class="toggle-switch"><input type="checkbox" id="frame-glow-input" aria-label="Glowing (pulsing border)"><span class="toggle-slider"></span></label></div>
             <div class="field"><label class="fld-label" for="frame-name-input">Name</label><input type="text" id="frame-name-input" maxlength="24" placeholder="e.g. Prism Frame" class="fld-input"></div>
             <div class="field"><label class="fld-label" for="frame-desc-input">Description</label><textarea id="frame-desc-input" maxlength="5000" rows="2" placeholder="e.g. Glowing gradient ring" class="fld-input shop-desc-field"></textarea></div>
-            <div class="field"><label class="fld-label" for="frame-price-input">Price (Orbs)</label><input type="number" id="frame-price-input" min="0" placeholder="800" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="frame-price-input">Price (Orbs)</label><input type="number" inputmode="decimal" id="frame-price-input" min="0" placeholder="800" class="fld-input"></div>
             <button class="btn-accent-inline" id="frame-publish-btn">Publish to Shop</button>
           </div>
         </div>
@@ -2075,7 +2075,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="music-creator">
           <div class="field"><label class="fld-label" for="music-name-input">Name</label><input type="text" id="music-name-input" maxlength="40" placeholder="e.g. Midnight Drive" class="fld-input"></div>
           <div class="field"><label class="fld-label" for="music-desc-input">Description (optional)</label><textarea id="music-desc-input" maxlength="5000" rows="2" placeholder="Plays on a loop while you are signed in." class="fld-input shop-desc-field"></textarea></div>
-          <div class="field"><label class="fld-label" for="music-price-input">Price (Orbs)</label><input type="number" id="music-price-input" min="0" placeholder="250000" class="fld-input"></div>
+          <div class="field"><label class="fld-label" for="music-price-input">Price (Orbs)</label><input type="number" inputmode="decimal" id="music-price-input" min="0" placeholder="250000" class="fld-input"></div>
           <div class="field"><label class="fld-label" for="music-audio-input">Song (audio file, up to 100 MB)</label><input type="file" id="music-audio-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" class="music-file-input"></div>
           <div class="field"><label class="fld-label" for="music-banner-input">Banner image (optional, shown behind the name on its Shop card)</label><input type="file" id="music-banner-input" accept="image/*" class="music-file-input"></div>
           <div class="field"><label class="fld-label">Card preview</label><div id="music-card-preview" class="music-card-preview"></div></div>
@@ -2107,9 +2107,9 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         </div>
         <div class="field"><label class="fld-label">Total of the items</label><div class="bundle-total" id="bundle-total" aria-live="polite"></div></div>
         <div class="bundle-price-pair">
-          <div class="field"><label class="fld-label" for="bundle-pct-input">Discount (5 to 15%)</label><input type="number" id="bundle-pct-input" min="5" max="15" step="1" placeholder="10" class="fld-input"><div class="bundle-est" id="bundle-pct-est"></div></div>
+          <div class="field"><label class="fld-label" for="bundle-pct-input">Discount (5 to 15%)</label><input type="number" inputmode="numeric" id="bundle-pct-input" min="5" max="15" step="1" placeholder="10" class="fld-input"><div class="bundle-est" id="bundle-pct-est"></div></div>
           <div class="bundle-or">or</div>
-          <div class="field"><label class="fld-label" for="bundle-price-input">Set price (Orbs)</label><input type="number" id="bundle-price-input" min="0" step="1" placeholder="Any amount" class="fld-input"><div class="bundle-est" id="bundle-price-est"></div></div>
+          <div class="field"><label class="fld-label" for="bundle-price-input">Set price (Orbs)</label><input type="number" inputmode="decimal" id="bundle-price-input" min="0" step="1" placeholder="Any amount" class="fld-input"><div class="bundle-est" id="bundle-price-est"></div></div>
         </div>
         <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Show in the Shop</div></div><label class="toggle-switch"><input type="checkbox" id="bundle-shown-input" checked aria-label="Show in the Shop"><span class="toggle-slider"></span></label></div>
         <div class="ab-row bundle-mgr-actions">
@@ -2129,7 +2129,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="music-creator">
           <div class="field"><label class="fld-label" for="ping-name-input">Name</label><input type="text" id="ping-name-input" maxlength="40" placeholder="e.g. Pure Vessel" class="fld-input"></div>
           <div class="field"><label class="fld-label" for="ping-desc-input">Description (optional)</label><textarea id="ping-desc-input" maxlength="5000" rows="2" placeholder="Plays when you receive a DM, group message or @mention." class="fld-input shop-desc-field"></textarea></div>
-          <div class="field"><label class="fld-label" for="ping-price-input">Price (Orbs)</label><input type="number" id="ping-price-input" min="0" placeholder="5000" class="fld-input"></div>
+          <div class="field"><label class="fld-label" for="ping-price-input">Price (Orbs)</label><input type="number" inputmode="decimal" id="ping-price-input" min="0" placeholder="5000" class="fld-input"></div>
           <div class="field"><label class="fld-label" for="ping-audio-input">Ping audio (up to 15 MB)</label>
             <div class="ab-row">
               <input type="file" id="ping-audio-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus,.webm" class="music-file-input">
@@ -2199,9 +2199,9 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               </div>
             </div>
             <div class="ab-row">
-              <div class="field" style="flex:1;"><label class="fld-label" for="bc-mgr-fee-pct">Purchase Tax (%)</label><input type="number" id="bc-mgr-fee-pct" min="0" max="50" step="0.5" value="2" class="fld-input"></div>
-              <div class="field" style="flex:1;"><label class="fld-label" for="bc-mgr-create-fee-pct">Creation Fee (%)</label><input type="number" id="bc-mgr-create-fee-pct" min="0" max="50" step="0.5" value="0" class="fld-input"></div>
-              <div class="field" style="flex:1;"><label class="fld-label" for="bc-mgr-create-fee-flat">Flat Fee (Orbs)</label><input type="number" id="bc-mgr-create-fee-flat" min="0" max="10000000" step="1" value="0" class="fld-input"></div>
+              <div class="field" style="flex:1;"><label class="fld-label" for="bc-mgr-fee-pct">Purchase Tax (%)</label><input type="number" inputmode="decimal" id="bc-mgr-fee-pct" min="0" max="50" step="0.5" value="2" class="fld-input"></div>
+              <div class="field" style="flex:1;"><label class="fld-label" for="bc-mgr-create-fee-pct">Creation Fee (%)</label><input type="number" inputmode="decimal" id="bc-mgr-create-fee-pct" min="0" max="50" step="0.5" value="0" class="fld-input"></div>
+              <div class="field" style="flex:1;"><label class="fld-label" for="bc-mgr-create-fee-flat">Flat Fee (Orbs)</label><input type="number" inputmode="numeric" id="bc-mgr-create-fee-flat" min="0" max="10000000" step="1" value="0" class="fld-input"></div>
             </div>
             <div class="field">
               <label class="fld-label" for="bc-mgr-hack-diff">Hack Security Difficulty</label>
@@ -2251,7 +2251,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <button type="button" class="btn-secondary slim" id="banner-randomize-btn">Randomize Colors</button>
             <div class="field"><label class="fld-label" for="banner-name-input">Name</label><input type="text" id="banner-name-input" maxlength="24" placeholder="e.g. Crimson Dusk" class="fld-input"></div>
             <div class="field"><label class="fld-label" for="banner-desc-input">Description</label><textarea id="banner-desc-input" maxlength="5000" rows="2" placeholder="e.g. Dark red to black" class="fld-input shop-desc-field"></textarea></div>
-            <div class="field"><label class="fld-label" for="banner-price-input">Price (Orbs)</label><input type="number" id="banner-price-input" min="0" placeholder="400" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="banner-price-input">Price (Orbs)</label><input type="number" inputmode="decimal" id="banner-price-input" min="0" placeholder="400" class="fld-input"></div>
             <button class="btn-accent-inline" id="banner-publish-btn">Publish to Shop</button>
           </div>
         </div>
@@ -2269,7 +2269,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="field"><label class="fld-label" for="badge-color-input">Color of its name</label><input type="color" id="badge-color-input" value="#ff4d6d" class="deco-color-input"></div>
             <div class="field"><label class="fld-label" for="badge-name-input">Name</label><input type="text" id="badge-name-input" maxlength="24" placeholder="e.g. Lighthouse" class="fld-input"></div>
             <div class="field"><label class="fld-label" for="badge-desc-input">Description</label><textarea id="badge-desc-input" maxlength="5000" rows="2" placeholder="e.g. Lighthouse at night" class="fld-input shop-desc-field"></textarea></div>
-            <div class="field"><label class="fld-label" for="badge-price-input">Price (Orbs)</label><input type="number" id="badge-price-input" min="0" placeholder="2500" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="badge-price-input">Price (Orbs)</label><input type="number" inputmode="decimal" id="badge-price-input" min="0" placeholder="2500" class="fld-input"></div>
             <button class="btn-accent-inline" id="badge-publish-btn">Publish to Shop</button>
           </div>
         </div>
@@ -2294,10 +2294,10 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="field"><label class="fld-label" for="title-get-input">How to get it</label><select id="title-get-input" class="fld-input"><option value="buy">Buy it</option><option value="earn">Earn it</option></select></div>
             <div id="title-goal-wrap" class="hidden">
               <div class="field"><label class="fld-label" for="title-goal-input">Goal</label><select id="title-goal-input" class="fld-input"></select></div>
-              <div class="field"><label class="fld-label" for="title-goal-n">How many</label><input type="number" id="title-goal-n" min="1" placeholder="100" class="fld-input"></div>
+              <div class="field"><label class="fld-label" for="title-goal-n">How many</label><input type="number" inputmode="numeric" id="title-goal-n" min="1" placeholder="100" class="fld-input"></div>
             </div>
             <div class="field"><label class="fld-label" for="title-desc-input">Description</label><textarea id="title-desc-input" maxlength="5000" rows="2" class="fld-input shop-desc-field"></textarea></div>
-            <div class="field" id="title-price-wrap"><label class="fld-label" for="title-price-input">Price (Orbs)</label><input type="number" id="title-price-input" min="0" placeholder="5000" class="fld-input"></div>
+            <div class="field" id="title-price-wrap"><label class="fld-label" for="title-price-input">Price (Orbs)</label><input type="number" inputmode="decimal" id="title-price-input" min="0" placeholder="5000" class="fld-input"></div>
             <button class="btn-accent-inline" id="title-publish-btn">Publish to Shop</button>
           </div>
         </div>
@@ -2364,11 +2364,11 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <option value="orbs">Orbs</option>
             <option value="premium">Frixion Plus (days)</option>
           </select>
-          <input class="fld-input" id="gen-code-value" type="number" min="1" placeholder="Amount">
+          <input class="fld-input" id="gen-code-value" type="number" inputmode="numeric" min="1" placeholder="Amount">
         </div>
         <div class="ab-row gen-code-uses-row">
           <label class="fld-label" for="gen-code-uses">Times it can be redeemed</label>
-          <input class="fld-input" id="gen-code-uses" type="number" min="0" step="1" value="1">
+          <input class="fld-input" id="gen-code-uses" type="number" inputmode="numeric" min="0" step="1" value="1">
           <small class="hint">0 = unlimited. Each account can redeem a code once.</small>
         </div>
         <div class="ab-row" style="margin-top:8px;">
@@ -2409,12 +2409,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <div class="field"><label class="fld-label" for="gag-seed-name">Name</label><input class="fld-input" id="gag-seed-name" maxlength="24" placeholder="e.g. Moon Melon"></div>
               <div class="field"><label class="fld-label" for="gag-seed-ic">Emoji</label><input class="fld-input" id="gag-seed-ic" maxlength="8" placeholder="🍈"></div>
               <div class="field"><label class="fld-label" for="gag-seed-rarity">Rarity</label><select class="fld-input" id="gag-seed-rarity"></select></div>
-              <div class="field"><label class="fld-label" for="gag-seed-cost">Price (Sheckles)</label><input class="fld-input" id="gag-seed-cost" type="number" min="0" placeholder="5000"></div>
-              <div class="field"><label class="fld-label" for="gag-seed-grow">Grow time (seconds)</label><input class="fld-input" id="gag-seed-grow" type="number" min="1" placeholder="60"></div>
-              <div class="field"><label class="fld-label" for="gag-seed-sell">Sell value (Sheckles)</label><input class="fld-input" id="gag-seed-sell" type="number" min="1" placeholder="12000"></div>
-              <div class="field"><label class="fld-label" for="gag-seed-weight">Base weight (kg)</label><input class="fld-input" id="gag-seed-weight" type="number" min="0.01" step="0.01" placeholder="1.5"></div>
+              <div class="field"><label class="fld-label" for="gag-seed-cost">Price (Sheckles)</label><input class="fld-input" id="gag-seed-cost" type="number" inputmode="decimal" min="0" placeholder="5000"></div>
+              <div class="field"><label class="fld-label" for="gag-seed-grow">Grow time (seconds)</label><input class="fld-input" id="gag-seed-grow" type="number" inputmode="decimal" min="1" placeholder="60"></div>
+              <div class="field"><label class="fld-label" for="gag-seed-sell">Sell value (Sheckles)</label><input class="fld-input" id="gag-seed-sell" type="number" inputmode="decimal" min="1" placeholder="12000"></div>
+              <div class="field"><label class="fld-label" for="gag-seed-weight">Base weight (kg)</label><input class="fld-input" id="gag-seed-weight" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="1.5"></div>
               <div class="field"><label class="fld-label" for="gag-seed-fn">Function</label><select class="fld-input" id="gag-seed-fn"></select></div>
-              <div class="field"><label class="fld-label" for="gag-seed-fnval">Function value</label><input class="fld-input" id="gag-seed-fnval" type="number" min="0" placeholder="e.g. 50 (%) or 2 (crops)"></div>
+              <div class="field"><label class="fld-label" for="gag-seed-fnval">Function value</label><input class="fld-input" id="gag-seed-fnval" type="number" inputmode="decimal" min="0" placeholder="e.g. 50 (%) or 2 (crops)"></div>
             </div>
             <button class="btn-accent-inline" id="gag-seed-publish">Publish Seed</button>
           </div>
@@ -2428,11 +2428,11 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <div class="field"><label class="fld-label" for="gag-spr-name">Name</label><input class="fld-input" id="gag-spr-name" maxlength="24" placeholder="e.g. Storm Sprinkler"></div>
               <div class="field"><label class="fld-label" for="gag-spr-ic">Emoji</label><input class="fld-input" id="gag-spr-ic" maxlength="8" placeholder="⛈️"></div>
               <div class="field"><label class="fld-label" for="gag-spr-rarity">Rarity</label><select class="fld-input" id="gag-spr-rarity"></select></div>
-              <div class="field"><label class="fld-label" for="gag-spr-cost">Price (Sheckles)</label><input class="fld-input" id="gag-spr-cost" type="number" min="0" placeholder="50000"></div>
-              <div class="field"><label class="fld-label" for="gag-spr-speed">Grow speed (+%)</label><input class="fld-input" id="gag-spr-speed" type="number" min="0" placeholder="100"></div>
-              <div class="field"><label class="fld-label" for="gag-spr-weight">Fruit weight (+%)</label><input class="fld-input" id="gag-spr-weight" type="number" min="0" placeholder="50"></div>
-              <div class="field"><label class="fld-label" for="gag-spr-mut">Mutation chance (+%)</label><input class="fld-input" id="gag-spr-mut" type="number" min="0" placeholder="0"></div>
-              <div class="field"><label class="fld-label" for="gag-spr-sell">Sell value (+%)</label><input class="fld-input" id="gag-spr-sell" type="number" min="0" placeholder="0"></div>
+              <div class="field"><label class="fld-label" for="gag-spr-cost">Price (Sheckles)</label><input class="fld-input" id="gag-spr-cost" type="number" inputmode="decimal" min="0" placeholder="50000"></div>
+              <div class="field"><label class="fld-label" for="gag-spr-speed">Grow speed (+%)</label><input class="fld-input" id="gag-spr-speed" type="number" inputmode="decimal" min="0" placeholder="100"></div>
+              <div class="field"><label class="fld-label" for="gag-spr-weight">Fruit weight (+%)</label><input class="fld-input" id="gag-spr-weight" type="number" inputmode="decimal" min="0" placeholder="50"></div>
+              <div class="field"><label class="fld-label" for="gag-spr-mut">Mutation chance (+%)</label><input class="fld-input" id="gag-spr-mut" type="number" inputmode="decimal" min="0" placeholder="0"></div>
+              <div class="field"><label class="fld-label" for="gag-spr-sell">Sell value (+%)</label><input class="fld-input" id="gag-spr-sell" type="number" inputmode="decimal" min="0" placeholder="0"></div>
             </div>
             <small class="hint">A sprinkler can combine any of these boosts. Leave a boost at 0 to skip it.</small>
             <button class="btn-accent-inline" id="gag-spr-publish">Publish Sprinkler</button>
@@ -2447,7 +2447,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <div class="field"><label class="fld-label" for="gag-pet-name">Name</label><input class="fld-input" id="gag-pet-name" maxlength="24" placeholder="e.g. Golden Frog"></div>
               <div class="field"><label class="fld-label" for="gag-pet-ic">Emoji</label><input class="fld-input" id="gag-pet-ic" maxlength="8" placeholder="🐸"></div>
               <div class="field"><label class="fld-label" for="gag-pet-rarity">Rarity</label><select class="fld-input" id="gag-pet-rarity"></select></div>
-              <div class="field"><label class="fld-label" for="gag-pet-cost">Price (Sheckles)</label><input class="fld-input" id="gag-pet-cost" type="number" min="0" placeholder="250000"></div>
+              <div class="field"><label class="fld-label" for="gag-pet-cost">Price (Sheckles)</label><input class="fld-input" id="gag-pet-cost" type="number" inputmode="decimal" min="0" placeholder="250000"></div>
               <div class="field gag-abilities-field"><label class="fld-label">Abilities (up to 4)</label>
                 <div class="gag-abilities" id="gag-pet-abilities"></div>
                 <button type="button" class="btn-secondary slim" id="gag-pet-add-ability">+ Add another ability</button></div>
@@ -2464,7 +2464,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <small class="hint">The garden has its own weather every few minutes. Weather you start here is added to everyone's garden immediately. While it's on, growing crops can get its mutation.</small>
             <div class="gag-form">
               <div class="field"><label class="fld-label" for="gag-wx-type">Weather</label><select class="fld-input" id="gag-wx-type"></select></div>
-              <div class="field"><label class="fld-label" for="gag-wx-mins">Minutes</label><input class="fld-input" id="gag-wx-mins" type="number" min="1" max="60" value="5"></div>
+              <div class="field"><label class="fld-label" for="gag-wx-mins">Minutes</label><input class="fld-input" id="gag-wx-mins" type="number" inputmode="numeric" min="1" max="60" value="5"></div>
             </div>
             <button class="btn-accent-inline" id="gag-wx-start">Start Weather</button>
             <button class="btn-secondary" id="gag-wx-stop">End Staff Weather Now</button>
@@ -2504,12 +2504,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="gag-form">
               <div class="field"><label class="fld-label" for="cc-up-name">Name</label><input class="fld-input" id="cc-up-name" maxlength="24" placeholder="e.g. Sugar Gloves"></div>
               <div class="field"><label class="fld-label" for="cc-up-ic">Emoji</label><input class="fld-input" id="cc-up-ic" maxlength="8" placeholder="🧤"></div>
-              <div class="field"><label class="fld-label" for="cc-up-cost">Price (cookies)</label><input class="fld-input" id="cc-up-cost" type="number" min="0" step="any" placeholder="5000"></div>
+              <div class="field"><label class="fld-label" for="cc-up-cost">Price (cookies)</label><input class="fld-input" id="cc-up-cost" type="number" inputmode="decimal" min="0" step="any" placeholder="5000"></div>
               <div class="field"><label class="fld-label" for="cc-up-fn">Effect</label><select class="fld-input" id="cc-up-fn"></select></div>
-              <div class="field"><label class="fld-label" for="cc-up-val">Effect value</label><input class="fld-input" id="cc-up-val" type="number" min="0" step="any" placeholder="2"></div>
+              <div class="field"><label class="fld-label" for="cc-up-val">Effect value</label><input class="fld-input" id="cc-up-val" type="number" inputmode="decimal" min="0" step="any" placeholder="2"></div>
               <div class="field hidden" id="cc-up-target-field"><label class="fld-label" for="cc-up-target">Boosts this building / item</label><select class="fld-input" id="cc-up-target"></select></div>
               <div class="field"><label class="fld-label" for="cc-up-req">Unlocks after owning (optional)</label><select class="fld-input" id="cc-up-req"></select></div>
-              <div class="field"><label class="fld-label" for="cc-up-reqn">How many to own</label><input class="fld-input" id="cc-up-reqn" type="number" min="1" step="1" placeholder="10"></div>
+              <div class="field"><label class="fld-label" for="cc-up-reqn">How many to own</label><input class="fld-input" id="cc-up-reqn" type="number" inputmode="numeric" min="1" step="1" placeholder="10"></div>
             </div>
             <small class="hint" id="cc-up-hint"></small>
             <button class="btn-accent-inline" id="cc-up-publish">Publish Upgrade</button>
@@ -2523,9 +2523,9 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="gag-form">
               <div class="field"><label class="fld-label" for="cc-it-name">Name</label><input class="fld-input" id="cc-it-name" maxlength="24" placeholder="e.g. Cookie Dragon"></div>
               <div class="field"><label class="fld-label" for="cc-it-ic">Emoji</label><input class="fld-input" id="cc-it-ic" maxlength="8" placeholder="🐉"></div>
-              <div class="field"><label class="fld-label" for="cc-it-cost">Starting price (cookies)</label><input class="fld-input" id="cc-it-cost" type="number" min="1" step="any" placeholder="250000"></div>
-              <div class="field"><label class="fld-label" for="cc-it-cps">Cookies per second (each)</label><input class="fld-input" id="cc-it-cps" type="number" min="0" step="any" placeholder="120"></div>
-              <div class="field"><label class="fld-label" for="cc-it-growth">Price rise per one owned (%)</label><input class="fld-input" id="cc-it-growth" type="number" min="1" max="100" step="any" placeholder="15"></div>
+              <div class="field"><label class="fld-label" for="cc-it-cost">Starting price (cookies)</label><input class="fld-input" id="cc-it-cost" type="number" inputmode="decimal" min="1" step="any" placeholder="250000"></div>
+              <div class="field"><label class="fld-label" for="cc-it-cps">Cookies per second (each)</label><input class="fld-input" id="cc-it-cps" type="number" inputmode="decimal" min="0" step="any" placeholder="120"></div>
+              <div class="field"><label class="fld-label" for="cc-it-growth">Price rise per one owned (%)</label><input class="fld-input" id="cc-it-growth" type="number" inputmode="decimal" min="1" max="100" step="any" placeholder="15"></div>
             </div>
             <small class="hint">Items appear in the shop under the buildings and can be bought repeatedly. Like buildings, owning 10, 25, 50, 100, 150 and 200 doubles their output. Built-in buildings use 15%.</small>
             <button class="btn-accent-inline" id="cc-it-publish">Publish Item</button>
@@ -2586,7 +2586,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="purgeperm-pane">
         <p class="purgeperm-note">Only you and people switched on below can use <b>/purge</b> in any chat they're in (servers, DMs, and groups). Co-Owners, Admins, and server owners need it turned on too. Only you can change this.</p>
         <div class="purgeperm-add">
-          <input class="fld-input" id="purgeperm-search" placeholder="Search people..." autocomplete="off" maxlength="60">
+          <input class="fld-input" id="purgeperm-search" placeholder="Search people" autocomplete="off" maxlength="60">
         </div>
         <div class="admin-user-list" id="purgeperm-list"></div>
       </div>
@@ -2595,7 +2595,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="purgeperm-pane">
         <p class="purgeperm-note">Anyone switched on below gets unlimited daily SapphireAI tokens instead of the daily cap. You can switch yourself on too. Only you can change this.</p>
         <div class="purgeperm-add">
-          <input class="fld-input" id="infai-search" placeholder="Search people..." autocomplete="off" maxlength="60">
+          <input class="fld-input" id="infai-search" placeholder="Search people" autocomplete="off" maxlength="60">
         </div>
         <div class="admin-user-list" id="infai-list"></div>
       </div>
@@ -2604,7 +2604,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="purgeperm-pane">
         <p class="purgeperm-note" id="aimodels-note"></p>
         <div class="purgeperm-add">
-          <input class="fld-input" id="aimodels-search" placeholder="Search people..." autocomplete="off" maxlength="60">
+          <input class="fld-input" id="aimodels-search" placeholder="Search people" autocomplete="off" maxlength="60">
         </div>
         <div class="admin-user-list" id="aimodels-list"></div>
       </div>
@@ -2700,10 +2700,10 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="fwd-preview" id="forward-preview"></div>
     <div class="field fwd-note-field">
       <label for="forward-note">Add a note (optional)</label>
-      <input type="text" id="forward-note" maxlength="400" placeholder="Add an optional comment..." autocomplete="off">
+      <input type="text" id="forward-note" maxlength="400" placeholder="Add an optional comment" autocomplete="off">
     </div>
     <div class="field fwd-search-field">
-      <input type="search" id="forward-search" placeholder="Search DMs, groups, or server channels..." autocomplete="off">
+      <input type="search" id="forward-search" placeholder="Search DMs, groups, or server channels" autocomplete="off">
     </div>
     <div id="forward-targets" class="fwd-targets"></div>
   </div>
@@ -2726,7 +2726,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <span class="x" data-close="bookmarks-modal" aria-label="Close" role="button" tabindex="0"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>
     </div>
     <div class="field bm-search-field">
-      <input type="search" id="bookmarks-search" placeholder="Search saved messages..." autocomplete="off">
+      <input type="search" id="bookmarks-search" placeholder="Search saved messages" autocomplete="off">
     </div>
     <div id="bookmarks-list" class="bm-list"></div>
   </div>
@@ -2904,7 +2904,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <select id="sai-gh-branch"></select>
           </div>
           <div class="sai-env-foot">
-            <button type="button" class="btn-secondary slim" id="sai-open-gh-apps">Settings &gt; Applications</button>
+            <button type="button" class="btn-secondary slim" id="sai-open-gh-apps">Open Applications</button>
           </div>
         </div>
         <div class="sai-env-pane hidden" id="sai-env-local-pane">
@@ -2990,7 +2990,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="shop-edit-kind" id="shop-edit-kind"></div>
     <div class="field"><label for="shop-edit-name">Name</label><input type="text" id="shop-edit-name" maxlength="24"></div>
     <div class="field"><label for="shop-edit-desc">Description</label><textarea id="shop-edit-desc" class="shop-desc-field" maxlength="5000" rows="3"></textarea></div>
-    <div class="field"><label for="shop-edit-price">Price (Orbs)</label><input type="number" id="shop-edit-price" min="0"></div>
+    <div class="field"><label for="shop-edit-price">Price (Orbs)</label><input type="number" inputmode="decimal" id="shop-edit-price" min="0"></div>
     <div class="field"><label for="shop-edit-font">Title font</label><select id="shop-edit-font"></select></div>
     <div class="field hidden" id="shop-edit-section-wrap"><label for="shop-edit-section">Shop section</label><input type="text" id="shop-edit-section" maxlength="30" list="shop-section-list" placeholder="Pick one or type a new name"></div>
     <datalist id="shop-section-list"></datalist>
@@ -3034,16 +3034,16 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 </div>
 
 <script defer src="voice.js?v=3"></script>
-<script defer src="script.js?v=327"></script>
-<script defer src="bank.js?v=20"></script>
-<script defer src="hacker.js?v=22"></script>
-<script defer src="jailshop.js?v=5"></script>
-<script defer src="cardsec.js?v=4"></script>
+<script defer src="script.js?v=328"></script>
+<script defer src="bank.js?v=21"></script>
+<script defer src="hacker.js?v=23"></script>
+<script defer src="jailshop.js?v=6"></script>
+<script defer src="cardsec.js?v=5"></script>
 <script defer src="season-pass.js?v=27"></script>
 <script defer src="shop-plus.js?v=6"></script>
 <script defer src="shop-holiday.js?v=10"></script>
-<script defer src="terminal.js?v=9"></script>
-<script defer src="casino.js?v=13"></script>
-<script defer src="sapphire-ai.js?v=20"></script>
+<script defer src="terminal.js?v=10"></script>
+<script defer src="casino.js?v=14"></script>
+<script defer src="sapphire-ai.js?v=21"></script>
 </body>
 </html>
