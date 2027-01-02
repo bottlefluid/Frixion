@@ -3,7 +3,7 @@
 // { how, start, tick(dt, k), paint(t), down, move, up, key }. The server starts and ends the round and decides what it's worth;
 // Bunny Shooter is a 3D game of its own in games/bunny/.
 import { rnd, pt, egg, shell, DESIGNS, TULIP, FUR, tulip, daisy, blossom, grass, rabbit, hopper, chick, butterfly, WINGS, cloud, fence, blossomTree, basket, carrot, windmill, onCanvas, stamps } from './season-art-5.js?v=1';
-import { gameName, POT } from './event-5-view.js?v=4';
+import { gameName, POT } from './event-5-view.js?v=5';
 
 const PI2 = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k, any = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -35,7 +35,7 @@ const SOUND = {
 // THE FRAME: the window, the clock, the points, the server's part
 // ============================================================
 export async function play(K, id) {
-  if (id === 'shoot') { const r = ((K.F.state() || {}).box || {}); if (!r.earning) return; const m = await import('./games/bunny/bunny.js?v=4'); return m.open(K); }
+  if (id === 'shoot') { const r = ((K.F.state() || {}).box || {}); if (!r.earning) return; const m = await import('./games/bunny/bunny.js?v=5'); return m.open(K); }
   return frame(K, id, { make: GAMES[id], name: gameName(id), cls: 'is-easter', one: 'painted egg', many: 'painted eggs', short: 'egg', pic: () => `<svg viewBox="-33 -43 66 86" aria-hidden="true">${egg('egw', 0, 0, 41, any(DESIGNS))}</svg>` });
 }
 // o: make(x) the game, its name, the event's class, what a round gives (one, many, short, pic); free: no clock is shown;

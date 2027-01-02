@@ -13,7 +13,7 @@ const DAY = 86400000, S = 300000000, feb = d => Date.UTC(2027, 1, d, 5);     // 
 export const LUNARFEST = {
   id: 'lunarfest', name: 'Lunar New Year Event', shop: 'Lunar New Year Shop', from: feb(1), endsAt: Date.UTC(2027, 2, 1, 5), seed: 'lunarfest', tag: 'l',
   deals: ['daily', 'weekly'], upgrades: true, kind: 'envelope', names: ['lucky envelope', 'lucky envelopes'], box: 'Night Market', hello: 'The Lunar New Year Event has started.', greeting: 'Happy Lunar New Year',
-  page: './event-6.js?v=1', view: './event-6-view.js?v=2', css: 'event-6.css?v=1',
+  page: './event-6.js?v=1', view: './event-6-view.js?v=3', css: 'event-6.css?v=1',
   // the market's four parts, and the first evening each stall is open
   parts: [['Getting Ready', feb(1)], ['New Year', feb(6)], ['Lantern Festival', feb(13)], ['Last Nights', feb(21)]],
   stalls: { dumpling: feb(1), tangram: feb(1), tiles: feb(3), lion: feb(5), dragon: feb(6), riddles: feb(13) }, lit: feb(20), again: { from: Date.UTC(2027, 1, 21), daily: 20, weekly: 21 },   // (again: the deals of the Last Nights are those from February 1 on, once more)

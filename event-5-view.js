@@ -141,7 +141,7 @@ document.addEventListener('click', async e => {
   if (!b || b.disabled || !window.FxSeason) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('play this')) return;
   b.disabled = true;
-  try { games = games || await import('./event-5-games.js?v=5'); await games.play(KIT, b.dataset.id); }
+  try { games = games || await import('./event-5-games.js?v=6'); await games.play(KIT, b.dataset.id); }
   catch (err) { console.warn('Easter games:', err); if (typeof toast === 'function') toast((err && err.status && err.message) || 'The game didn\'t load. Check your connection and try again.', 'error'); }
   finally { b.disabled = false; }
 });
