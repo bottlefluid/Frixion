@@ -426,7 +426,10 @@ function boxQuests(out, now, can) {
   if (box.allDone && x.q.length >= box.quests.length && !x.all) { x.all = true; out.items.push(box.allDone); out.news.push({ text: box.allText || 'Every resolution kept', item: box.allDone }); }
 }
 // what in the document is worth a write (the counters alone are, once they've changed)
-const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.q, d.d.done], d && d.w && [d.w.k, d.w.q, d.w.done], d && d.x, d && d.y, d && d.h, d && d.n, d && d.c, d && d.p, d && d.bd]);
+// (the database gives an object's fields back in its own order, so they are put in one order here: before 2027-01-02 every
+// look at the pass counted as a change and was saved. ca goes in by 6 hours: the counters' time may not get old, see advance)
+const inOrder = (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(x => [x, v[x]])) : v);
+const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.q, d.d.done], d && d.w && [d.w.k, d.w.q, d.w.done], d && d.x, d && d.y, d && d.h, d && d.n, d && d.c, d && d.p, d && d.bd, d && Math.floor(num(d.ca) / (6 * HOUR))], inOrder);
 
 // ---------- What only the server has until its month begins ----------
 // items, fx (a file with their drawn effects), css with anims (moving theme backgrounds the page doesn't have), and event

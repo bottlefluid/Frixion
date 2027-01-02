@@ -939,7 +939,7 @@ function renderBlackMarketBody(body) {
         st.activeTier = t;
         st.tab = 'console';
         renderHackWindow();
-        if (typeof toast === 'function') toast(`${CONSOLE_META[t].name} unlocked!`, 'success');
+        if (typeof toast === 'function') toast(`${CONSOLE_META[t].name} unlocked.`, 'success');
       } catch (err) {
         if (!err.cancelled && typeof toast === 'function') toast(err.message || 'Could not unlock console.', 'error');
         b.disabled = false;
@@ -1511,7 +1511,7 @@ window.renderBankSecurityTab = function (body) {
         applyHackState(res);
         window.renderBankSecurityTab(body);
         if (typeof window.bankRefresh === 'function') window.bankRefresh();
-        if (typeof toast === 'function') toast(`Activated ${meta.name}!`, 'success');
+        if (typeof toast === 'function') toast(`Activated ${meta.name}.`, 'success');
       } catch (err) {
         if (!err.cancelled && typeof toast === 'function') toast(err.message || 'Purchase failed.', 'error');
         btn.disabled = false;

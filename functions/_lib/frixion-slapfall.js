@@ -143,7 +143,7 @@ export async function slapfallRoute(env, body, deps) {
     return go(async c => {
       const top = c.docs[1] ? list(c.docs[1].data.list) : [], mineThere = top.find(x => x.name === me.name);
       if (mineThere && mineThere.slaps !== c.s.total) mineThere.slaps = c.s.total;
-      const gubby = c.wallet ? (await loadMainCardAndGubby(env, me.name, c.u)).totalUnits : 0n;   // (no card yet: nothing on it)
+      const gubby = c.wallet ? (await loadMainCardAndGubby(env, me.name, c.u, c.wallet)).totalUnits : 0n;   // (no card yet: nothing on it)
       return { top: top.sort((p, q) => q.slaps - p.slaps).slice(0, TOP_SHOW), orbs: (({ used, ...o }) => o)(orbsLeft(c.u, c.docs[0])), gubby: formatGubbyUnits(gubby), owner: isOwner(c.u) };
     }, [`orbDays/${me.name}`, TOP]);
   }
@@ -210,7 +210,7 @@ export async function slapfallRoute(env, body, deps) {
       const { s, now } = c;
       if (item.glove ? s.gloves.includes(item.glove) : item.x2 && s.x2) fail(409, `You already have ${item.name}.`);
       if (item.glove && s.barred.includes(item.glove)) fail(403, `The Owner took ${item.name} from you, so you can't buy it.`);
-      const { mainCardDoc, mainCard, guDoc, guData, totalUnits } = await loadMainCardAndGubby(env, me.name, c.u);
+      const { mainCardDoc, mainCard, guDoc, guData, totalUnits } = await loadMainCardAndGubby(env, me.name, c.u, c.wallet);
       if (!mainCardDoc || !mainCard || mainCard.owner !== me.name) fail(409, 'Your Main Card isn\'t available right now.');
       if (totalUnits < price) fail(402, `${item.name} costs ${item.gubby} Gubbycoin. Your Main Card has ${formatGubbyUnits(totalUnits)}.`);
       const left = totalUnits - price;

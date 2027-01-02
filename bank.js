@@ -315,11 +315,11 @@ async function bankCall(action, payload = {}) {
   return r;
 }
 
-async function loadBankSummary(quiet = false) {
+async function loadBankSummary(quiet = false, withSub = false) {
   if (!myUid) return null;
   state.loading = true;
   try {
-    const r = await bankCall('summary');
+    const r = await bankCall('summary', withSub ? { sub: true } : {});
     state.loaded = true;
     state.cards = Array.isArray(r.cards) ? r.cards : [];
     state.savedMethods = Array.isArray(r.savedMethods) ? r.savedMethods : [];
@@ -357,8 +357,8 @@ function bankSyncOnLogin() {
   syncBrickedBanner();
   setTimeout(() => {
     if (myUid) {
-      loadBankSummary(true);
-      if (typeof window.subSyncOnLogin === 'function') window.subSyncOnLogin();
+      const uid = myUid;   // (both in one request: the cards, and the subscription, which renews itself here when it's due)
+      loadBankSummary(true, true).then(r => { if (myUid === uid && typeof window.subSyncOnLogin === 'function') window.subSyncOnLogin(false, r && r.sub); });
     }
   }, 350);
 }

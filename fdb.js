@@ -47,17 +47,25 @@
 
   function fail(code, message) { return Object.assign(new Error(message), { code, name: 'FirebaseError' }); }
   // Postgres and Supabase errors as the codes Frixion already checks (e.code === 'permission-denied' and so on)
+  // (people see these texts in about 80 places, so they say what it means; the database's own words are in .raw)
   function mapError(err, status) {
+    const e = mapped(err, status), own = err && (err.message || String(err));
+    if (own && own !== e.message) e.raw = own;
+    return e;
+  }
+  const BUSY = 'Frixion is busy right now. Try again in a moment.';
+  function mapped(err, status) {
     if (!err) return fail('unknown', 'Something went wrong.');
     const code = err.code || '', msg = err.message || String(err);
-    if (code === '42501' || /permission denied|row-level security/i.test(msg)) return fail('permission-denied', 'Missing or insufficient permissions.');
+    if (code === '42501' || /permission denied|row-level security/i.test(msg)) return fail('permission-denied', 'You don\'t have permission to do that.');
     if (code === 'P0002') return fail('not-found', 'That was deleted.');   // (people see this text; msg is "no document at servers/...")
-    if (code === '23505') return fail('already-exists', msg);
-    if (code === 'FX409') return fail('failed-precondition', msg);
+    if (code === '23505') return fail('already-exists', 'That already exists.');
+    if (code === 'FX409') return fail('failed-precondition', 'Somebody changed that at the same moment. Try again.');
     if (code === 'FX400' || code === '22023' || code === '22P02') return fail('invalid-argument', msg);
-    if (status === 401 || code === 'PGRST301' || code === 'PGRST303') return fail('unauthenticated', msg);
+    if (status === 401 || code === 'PGRST301' || code === 'PGRST303') return fail('unauthenticated', 'Your sign-in ran out. Reload Frixion.');
     if (status === 402 || status === 429 || /quota|exceed|restricted/i.test(msg)) return fail('resource-exhausted', 'Quota exceeded.');
-    if (/fetch|network|Failed to fetch|NetworkError/i.test(msg) || status === 0 || status >= 500) return fail('unavailable', msg);
+    if (/fetch|network|load failed/i.test(msg) || status === 0) return fail('unavailable', 'Can\'t reach Frixion. Check your internet connection.');
+    if (status >= 500 || /^(?:57|53|40|55)/.test(code)) return fail('unavailable', BUSY);   // (timeouts, too many connections, two changes at once)
     return fail('unknown', msg);
   }
 

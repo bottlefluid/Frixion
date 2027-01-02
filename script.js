@@ -3618,6 +3618,8 @@ const BATCHES = [
     'You can no longer fall out of the Main Hall or through the ground at the end of the corn field in Unusual Events.',
     'Notifications for new messages go out faster.',
     'Sapphire answers questions about the Main Hall again, and two people who send each other a friend request in the same moment become friends.',
+    'Turning the mouse wheel over a number you typed in, like a bet or a gift, no longer changes it.',
+    'Buying, betting and opening Frixion ask the server less often, and when something can\'t be saved, the message says why.',
   ] },
   { date: '2027-01-01', notes: [
     'Sapphire runs on new models and answers better. If one is busy, another one answers.',
@@ -8325,6 +8327,18 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', queueViewportSync);
   window.visualViewport.addEventListener('scroll', queueViewportSync);
 }
+// Browsers put their own list of old entries (names, addresses, passwords) over Frixion's boxes unless a box says no.
+// Only the boxes for signing in want that, and those have it set.
+document.addEventListener('focusin', e => {
+  const el = e.target;
+  if (el.matches && el.matches('input, textarea') && !el.hasAttribute('autocomplete')) el.autocomplete = 'off';
+});
+// Turning the mouse wheel over a number box somebody has just typed in counts it up or down (a bet of 500 became 497
+// while scrolling). The box lets go instead, and the page scrolls.
+document.addEventListener('wheel', e => {
+  const el = document.activeElement;
+  if (el && el.type === 'number' && el === e.target) el.blur();
+}, { capture: true, passive: true });
 // Belt-and-suspenders for browsers/webviews that fire the events above
 // late, or not at all, relative to the keyboard's own show/hide animation:
 // re-check shortly after any text field gains or loses focus too. Two
@@ -9103,7 +9117,7 @@ function hydrateConversationPreviews(collection, conversations) {
         conversationPreviewCache.set(key, snap.empty ? null : snap.docs[0].data());
         updated = true;
       } catch (e) {
-        if (e.code !== 'permission-denied' && !/timeout|57014/i.test(e.message || '')) conversationPreviewCache.set(key, null);
+        if (e.code !== 'permission-denied' && !/timeout|57014/i.test(e.raw || e.message || '')) conversationPreviewCache.set(key, null);
       }
     }
     if (updated) scheduleRenderDMRows();
@@ -11223,7 +11237,7 @@ $('avatar-file-input').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
-  if (!file.type.startsWith('image/')) { toast('Please choose an image.', 'error'); return; }
+  if (!file.type.startsWith('image/')) { toast('Choose an image.', 'error'); return; }
   if (file.size > 8 * 1024 * 1024) { toast('That image is too big (8MB max).', 'error'); return; }
   toast('Uploading avatar…');
   try {
@@ -14895,7 +14909,7 @@ function listenToMessages(coll, onSnap, retriedOnTimeout) {
     if (tok !== msgListenToken) return;
     if (msgWatchdog) { clearTimeout(msgWatchdog); msgWatchdog = null; }
     console.warn('Messages listener stopped.', err);
-    const errText = `${(err && err.code) || ''} ${(err && err.message) || ''}`;
+    const errText = `${(err && err.code) || ''} ${(err && (err.raw || err.message)) || ''}`;   // (.raw: the database's own words, see fdb.js)
     if (!msgLive.length && !msgOlder.length && !retriedOnTimeout && /timeout|57014|canceling statement/i.test(errText)) {
       setTimeout(() => { if (tok === msgListenToken && !msgLive.length && !msgOlder.length) listenToMessages(coll, onSnap, true); }, 1500);
       return;
@@ -16611,7 +16625,7 @@ $('poll-question').addEventListener('input', () => {
 
 async function submitPoll() {
   const question = $('poll-question').value.trim();
-  if (!question) { toast('Please enter a poll question.', 'error'); return; }
+  if (!question) { toast('Enter a poll question.', 'error'); return; }
   const answers = [...$('poll-answer-list').querySelectorAll('.poll-answer-row')]
     .map(row => ({ text: row.querySelector('.poll-answer-input').value.trim(), emoji: row.dataset.emoji || null }))
     .filter(a => a.text);
@@ -22528,11 +22542,12 @@ function renderSubscriptionsView(host) {
   }
 }
 
-window.subSyncOnLogin = async function subSyncOnLogin(silent = false) {
+// (got: the answer, when it came together with the bank's summary)
+window.subSyncOnLogin = async function subSyncOnLogin(silent = false, got = null) {
   if (!myUid) return null;
   const uid = myUid;
   try {
-    const r = await orbsCall('bank', { action: 'sub_status' });
+    const r = got || await orbsCall('bank', { action: 'sub_status' });
     if (myUid !== uid) return null;   // (someone else signed in here meanwhile)
     if (myProfile) {
       myProfile.subPlan = r.subPlan || null;
@@ -23515,7 +23530,7 @@ function renderAppIconPane() {
   if (fileIn) fileIn.onchange = async e => {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
-    if (!String(f.type || '').startsWith('image/')) { toast('Please pick an image file.', 'error'); return; }
+    if (!String(f.type || '').startsWith('image/')) { toast('Choose an image file.', 'error'); return; }
     try {
       const dataUrl = await resizeAppIconFileToPngData(f);
       setAppIconCfg({ mode: 'image', imgUrl: dataUrl });
@@ -27202,7 +27217,7 @@ $('gen-code-btn').onclick = async () => {
   if (!Number.isInteger(maxUses) || maxUses < 0) { toast('Enter how many times the code can be redeemed (0 = unlimited).'); return; }
   try {
     const code = await createRedeemCode(type, value, myUid, custom, maxUses);
-    toast(`Generated ${code} (${maxUses === 0 ? 'unlimited uses' : maxUses === 1 ? 'one use' : maxUses + ' uses'})`);
+    toast(`Generated ${code} (${maxUses === 0 ? 'unlimited uses' : maxUses === 1 ? 'one use' : maxUses + ' uses'}).`);
     $('gen-code-value').value = '';
     $('gen-code-custom').value = '';
     $('gen-code-uses').value = '1';
@@ -27215,10 +27230,9 @@ async function renderAdminConversationsList() {
   wrap.innerHTML = '<div class="empty">Loading...</div>';
   const rows = [];
   try {
-    const dmSnap = await db.collection('dms').get();
+    const [dmSnap, gSnap] = await Promise.all([db.collection('dms').get(), db.collection('groupDMs').get()]);
     dmSnap.forEach(d => rows.push({ label: d.id, ref: d.ref, autoDelete: d.data().autoDelete !== false }));
 
-    const gSnap = await db.collection('groupDMs').get();
     gSnap.forEach(d => {
       const data = d.data();
       const label = 'Group: ' + (data.name || (data.participants || []).join(', '));
@@ -27268,7 +27282,7 @@ $('admin-sticker-publish').onclick = async () => {
     await db.collection('stickers').doc(name).set({ name, dataUrl, createdBy: myUid, createdAt: FieldValue.serverTimestamp() });
     $('admin-sticker-file').value = '';
     $('admin-sticker-name').value = '';
-    toast(`Published sticker "${name}"`);
+    toast(`Published sticker "${name}".`);
     renderAdminStickerList();
   } catch (e) { toast(e.message || 'Failed to publish sticker.', 'error'); }
 };
@@ -29514,7 +29528,7 @@ async function initBankCardManager() {
         if (typeof window.bankBrandsSync === 'function') window.bankBrandsSync(bcMgr.brands);
         if (typeof window.bankRefresh === 'function') window.bankRefresh();
         if (st) st.textContent = '';
-        toast(`Saved "${r.brand.name}"!`);
+        toast(`Saved "${r.brand.name}".`);
         bcMgrReset();
         renderAdminBankCardsList();
       } catch (err) {

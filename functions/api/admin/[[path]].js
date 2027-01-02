@@ -1204,7 +1204,7 @@ async function buy(env, { token, cat, id, card, cardId, seen, gubby }) {
   const [owned, , coll] = SHOP[cat];
   for (let i = 0; i < 6; i++) {
     const extra = coll ? `${coll}/${id}` : configDocFor(cat);
-    const [prof, prices, edits, custom = null] = await fsGetMany(env, [`users/${me.name}`, ...PRICE_DOCS, ...(extra ? [extra] : [])]);
+    const [prof, wal, hk, prices, edits, custom = null] = await fsGetMany(env, [`users/${me.name}`, ...purseOf(me), ...PRICE_DOCS, ...(extra ? [extra] : [])]); withPurse(prof, [wal, hk]);
     const u = mine(prof, me);
     const cost = shopCost(cat, id, staffPrices(prices, edits), custom), asked = gubbyAsked(gubby);
     if (!cost) fail(404, 'That item isn\'t for sale right now.');
@@ -1274,8 +1274,7 @@ async function setBanner(env, { token, url, card, cardId }) {
   if (typeof url !== 'string' || !BANNER_URL.test(url) || url.includes('..')) fail(400, 'The picture didn\'t upload correctly. Try again.');
   slowDown('banner:' + me.name, 6);
   for (let i = 0; i < 6; i++) {
-    const [prof] = await fsGetMany(env, [`users/${me.name}`]);
-    const u = mine(prof, me);
+    const { prof, u } = await readProfile(env, me, true);
     const chg = await prepareCardCharge(env, me, prof, u, BANNER_PRICE, { card, cardId, label: 'Profile Banner', applyFee: true });
     const done = await fsCommit(env, [
       {
@@ -1397,7 +1396,7 @@ async function giftBuy(env, { token, to, cat, id, card, cardId, seen, gubby }) {
   const [owned, , coll] = SHOP[cat];
   for (let i = 0; i < 6; i++) {
     const extra = coll ? `${coll}/${id}` : configDocFor(cat);
-    const [prof, them, blocks, prices, edits, custom = null] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, `users/${to}/meta/blocks`, ...PRICE_DOCS, ...(extra ? [extra] : [])]);
+    const [prof, them, blocks, wal, hk, prices, edits, custom = null] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, `users/${to}/meta/blocks`, ...purseOf(me), ...PRICE_DOCS, ...(extra ? [extra] : [])]); withPurse(prof, [wal, hk]);
     const builtin = staffPrices(prices, edits);
     const u = mine(prof, me);
     if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
@@ -1485,7 +1484,7 @@ async function buyBundle(env, { token, bundle: bundleId, price: shown, card, car
   // where a staff-made item's price is: its own document, or the staff songs or pings list (built-in ones need none)
   const docOf = (cat, id) => (SHOP[cat][2] ? `${SHOP[cat][2]}/${id}` : configDocFor(cat));
   for (let i = 0; i < 6; i++) {
-    const [prof, prices, edits, staff] = await fsGetMany(env, [`users/${me.name}`, ...PRICE_DOCS, BUNDLES_DOC]);
+    const [prof, prices, edits, staff, ...purse] = await fsGetMany(env, [`users/${me.name}`, ...PRICE_DOCS, BUNDLES_DOC, ...purseOf(me)]); withPurse(prof, purse);
     const builtin = staffPrices(prices, edits);
     const u = mine(prof, me);
     const b = findBundle(bundleId, staff && staff.data);
@@ -2166,7 +2165,9 @@ async function betBuff(env, name, id, u, stake, payout, blackjack = false) {
   return casinoBonus(casinoOf(u), stake, payout, h.getUint32(0) / 4294967296, h.getUint32(4) / 4294967296, blackjack, Date.now());
 }
 const buffN = b => (b ? b.n : 0), buffShown = b => (b ? { buff: b } : {});
-async function readProfile(env, me) { const [prof] = await fsGetMany(env, [`users/${me.name}`]); return { prof, u: mine(prof, me) }; }
+// (pays: a card is about to be charged, so what prepareCardCharge needs comes along)
+async function readProfile(env, me, pays) { const [prof, ...purse] = await fsGetMany(env, [`users/${me.name}`, ...(pays ? purseOf(me) : [])]); return { prof: withPurse(prof, purse), u: mine(prof, me) }; }
+const purseOf = me => [walletPath(me.name), hackUserPath(me.name)], withPurse = (prof, purse) => { if (prof && purse.length === 2) prof.purse = purse; return prof; };
 const BUSY = 'Frixion is busy. Try again.';
 
 async function casino(env, b) {
@@ -2299,7 +2300,7 @@ const INSTANT = {
 async function instantGame(env, me, game, b) {
   INSTANT[game](b, () => 0);                        // settings checked before anything is read
   for (let i = 0; i < 5; i++) {
-    const { prof, u } = await readProfile(env, me);
+    const { prof, u } = await readProfile(env, me, true);
     const f = fairFor(me.name, u), r = INSTANT[game](b, await fairR(env, f));   // this bet's numbers (Provably Fair)
     const bf = await betBuff(env, me.name, `${f.e}:${f.c}:${f.n}`, u, r.stake, r.payout);
     const chg = await prepareCardCharge(env, me, prof, u, r.stake, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: ' + game, payout: r.payout + buffN(bf) });
@@ -2410,7 +2411,7 @@ async function stepGame(env, me, game, action, b) {
 async function stepStart(env, me, game, b) {
   const bet = betOf(b.bet), p = STEP[game].settings(b);
   for (let i = 0; i < 5; i++) {
-    const { prof, u } = await readProfile(env, me);
+    const { prof, u } = await readProfile(env, me, true);
     const c = casinoOf(u), stale = await staleCrash(env, c.open);
     if (c.open && !stale) fail(409, openNote(c.open));
     const paid = stale ? stale.payout : 0, staleCardId = stale && c.open ? c.open.cardId || null : null;
@@ -2486,7 +2487,7 @@ async function forfeit(env, me, ticket) {
 async function megaTicket(env, me, action, b = {}) {
   if (action === 'pot') return { ok: true, pot: potOf((await fsGetMany(env, [MEGA_POT]))[0]) };
   for (let i = 0; i < 5; i++) {
-    const { prof, u } = await readProfile(env, me);
+    const { prof, u } = await readProfile(env, me, action === 'buy');
     const c = casinoOf(u), mega = c.mega && typeof c.mega === 'object' ? c.mega : null;
     if (action === 'buy') {
       if (mega) fail(409, 'You already have a Mega ticket.');
@@ -2538,7 +2539,7 @@ async function bjShown(env, open, over) {
 }
 async function blackjack(env, me, action, b) {
   for (let i = 0; i < 5; i++) {
-    const { prof, u } = await readProfile(env, me);
+    const { prof, u } = await readProfile(env, me, true);
     const c = casinoOf(u), stale = await staleCrash(env, c.open);
     if (action === 'start') {
       if (c.open && !stale) fail(409, openNote(c.open));
@@ -2617,7 +2618,7 @@ async function crashGame(env, me, action, b) {
     const bet = betOf(b.bet), auto = b.auto ? Math.round(Number(b.auto) * 100) / 100 : 0;
     if (auto && !(auto >= 1.01 && auto <= CRASH_MAX)) fail(400, 'Auto cash out goes from 1.01x to 1,000x.');
     for (let i = 0; i < 5; i++) {
-      const { prof, u } = await readProfile(env, me);
+      const { prof, u } = await readProfile(env, me, true);
       const c = casinoOf(u), stale = await staleCrash(env, c.open);
       if (c.open && !stale) fail(409, openNote(c.open));
       const paid = stale ? stale.payout : 0, staleCardId = stale && c.open ? c.open.cardId || null : null;
@@ -2833,7 +2834,7 @@ async function orbGift(env, me, { to, amount, note, card, cardId }) {
   if (!Number.isInteger(n) || n < 1 || n > GIFT_MAX) fail(400, 'Gift at least 1 Orb.');
   const rawNote = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   for (let i = 0; i < 5; i++) {
-    const [prof, them, blocks] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, `users/${to}/meta/blocks`]);
+    const [prof, them, blocks, ...purse] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, `users/${to}/meta/blocks`, ...purseOf(me)]); withPurse(prof, purse);
     const u = mine(prof, me);
     const text = await censorFor(env, fsGet, u, rawNote);   // same word filter as chat
     if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
@@ -3372,9 +3373,10 @@ function normalizeWalletMethods(wallet) {
   return { wallet: { ...wallet, methodSetup: true }, migrated: true };
 }
 
-async function ensureBankWallet(env, name, u) {
+// (had: the wallet's document when the caller has just read it together with something else, null when there is none yet)
+async function ensureBankWallet(env, name, u, had) {
   for (let i = 0; i < 5; i++) {
-    const [wDoc] = await fsGetMany(env, [walletPath(name)]);
+    const wDoc = i === 0 && had !== undefined ? had : (await fsGetMany(env, [walletPath(name)]))[0];
     if (wDoc) {
       const { wallet: normW, migrated } = normalizeWalletMethods(wDoc.data);
       if (migrated) {
@@ -3664,10 +3666,9 @@ const methodMovedOn = (wallet, c, name) => cardMovedOn(c, name, ((wallet.savedMe
 // trusted { id, at }: a card this server already took a bet from at that time, which needn't be in the wallet (Blackjack's double)
 async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
   const { card: rawCard = null, cardId: reqCardId = null, httpStatus = 402, allowCredit = true, label = 'Purchase', payout = 0, staleCardId = null, stalePayout = 0, skipWalletWrite = false, forbidCardId = null, applyFee = false, skipJailCheck = false, ownFrozenOk = false, trusted = null, creditMsg = 'You cannot pay a credit card bill with another credit card.' } = opts;
-  const [{ walletDoc, wallet }, hkSelfDoc] = await Promise.all([
-    ensureBankWallet(env, me.name, u),
-    skipJailCheck ? Promise.resolve(null) : fsGetMany(env, [hackUserPath(me.name)]).then(a => a[0]),
-  ]);
+  // (purse: both documents, when the caller read them together with the profile, which saves a wait on every purchase)
+  const [walWas, hkSelfDoc] = (prof && prof.purse) || await fsGetMany(env, [walletPath(me.name), hackUserPath(me.name)]);
+  const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u, walWas);
   assertNotBricked(u, wallet);
   const now = Date.now();
   if (!skipJailCheck) assertNotJailed(hkSelfDoc && hkSelfDoc.data, fail, label || 'spend Orbs', now, u, env, me.name, JAIL_DEPS);
@@ -3877,8 +3878,8 @@ async function gubbyCreditWrites(env, name, u, units, title) {
     setDocWrite(env, gubbyUserPath(name), { ...guData, balanceUnits: '0', history: [entry, ...(Array.isArray(guData.history) ? guData.history : [])].slice(0, 30) }, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }),
   ];
 }
-async function loadMainCardAndGubby(env, username, u) {
-  const { walletDoc, wallet } = await ensureBankWallet(env, username, u);
+async function loadMainCardAndGubby(env, username, u, had) {
+  const { walletDoc, wallet } = await ensureBankWallet(env, username, u, had);
   const mainId = mainCardIdOf(wallet);
   const [mcDoc, guDoc] = await fsGetMany(env, [cardPath(mainId), gubbyUserPath(username)]);
   const guData = guDoc ? { ...guDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
@@ -3897,6 +3898,12 @@ async function bankRoute(env, b) {
   const me = await caller(env, b.token);
   const action = String(b.action || 'summary');
   slowDown('bank:' + me.name, 90);
+
+  // opening Frixion needs both: one request instead of two
+  if (action === 'summary' && b.sub === true) {
+    const [r, sub] = await Promise.all([bankRoute(env, { token: b.token, action: 'summary' }), bankRoute(env, { token: b.token, action: 'sub_status' }).catch(() => null)]);
+    return { ...r, sub };
+  }
 
   if (action === 'brands_list') {
     const bs = await loadBankBrands(env);
@@ -4045,9 +4052,9 @@ async function bankRoute(env, b) {
   }
 
   if (action === 'gubby_summary') {
-    const [prof, gDoc, guDoc, bs, hkDoc] = await fsGetMany(env, [`users/${me.name}`, GUBBY_GLOBAL_PATH, gubbyUserPath(me.name), CUSTOM_BRANDS_PATH, hackUserPath(me.name)]);
+    const [prof, gDoc, guDoc, bs, hkDoc, walWas] = await fsGetMany(env, [`users/${me.name}`, GUBBY_GLOBAL_PATH, gubbyUserPath(me.name), CUSTOM_BRANDS_PATH, hackUserPath(me.name), walletPath(me.name)]);
     const u = mine(prof, me);
-    const { wallet } = await ensureBankWallet(env, me.name, u);
+    const { wallet } = await ensureBankWallet(env, me.name, u, walWas);
     const brandsState = mergeBankBrandsDoc(bs);
     const ownedIds = [...new Set((wallet.cardIds || []).filter(Boolean))];
     const cDocs = ownedIds.length ? await fsGetMany(env, ownedIds.map(cardPath)) : [];
@@ -4092,7 +4099,7 @@ async function bankRoute(env, b) {
     for (let i = 0; i < 5; i++) {
       const [prof, gDoc, guDoc, wDoc0] = await fsGetMany(env, [`users/${me.name}`, GUBBY_GLOBAL_PATH, gubbyUserPath(me.name), walletPath(me.name)]);
       const u = mine(prof, me);
-      const { wallet } = wDoc0 ? { wallet: wDoc0.data } : await ensureBankWallet(env, me.name, u);
+      const { wallet } = wDoc0 ? { wallet: wDoc0.data } : await ensureBankWallet(env, me.name, u, wDoc0);
       assertNotBricked(u, wallet);
       const mainId = mainCardIdOf(wallet);
       const [mcDoc] = mainId ? await fsGetMany(env, [cardPath(mainId)]) : [null];
@@ -4157,9 +4164,9 @@ async function bankRoute(env, b) {
     if (dir !== 'to_card' && dir !== 'to_wallet') fail(400, 'Choose to_card or to_wallet.');
     const units = parseGubbyUnits(b.amount);
     for (let i = 0; i < 5; i++) {
-      const [prof, cDoc, guDoc, gDoc] = await fsGetMany(env, [`users/${me.name}`, cardPath(cid), gubbyUserPath(me.name), GUBBY_GLOBAL_PATH]);
+      const [prof, cDoc, guDoc, gDoc, walWas] = await fsGetMany(env, [`users/${me.name}`, cardPath(cid), gubbyUserPath(me.name), GUBBY_GLOBAL_PATH, walletPath(me.name)]);
       const u = mine(prof, me);
-      const { wallet } = await ensureBankWallet(env, me.name, u);
+      const { wallet } = await ensureBankWallet(env, me.name, u, walWas);
       assertNotBricked(u, wallet);
       if (!cDoc || cDoc.data.owner !== me.name) fail(404, 'Card not found on your account.');
       const mainId = mainCardIdOf(wallet);
@@ -4212,15 +4219,15 @@ async function bankRoute(env, b) {
     if (fromCardId && !/^\d{16}$/.test(fromCardId)) fail(404, 'Source card not found.');
 
     for (let i = 0; i < 5; i++) {
-      const [prof, them, sGuDoc, rGuDoc, gDoc, blocks] = await fsGetMany(env, [
-        `users/${me.name}`, `users/${to}`, gubbyUserPath(me.name), gubbyUserPath(to), GUBBY_GLOBAL_PATH, `users/${to}/meta/blocks`,
+      const [prof, them, sGuDoc, rGuDoc, gDoc, blocks, walWas, theirWal] = await fsGetMany(env, [
+        `users/${me.name}`, `users/${to}`, gubbyUserPath(me.name), gubbyUserPath(to), GUBBY_GLOBAL_PATH, `users/${to}/meta/blocks`, walletPath(me.name), walletPath(to),
       ]);
       const u = mine(prof, me);
       if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
       assertNotBlocked(blocks, me, u, them.data, 'You can\'t send them GubbyCoin.');
-      const { wallet: sWal } = await ensureBankWallet(env, me.name, u);
+      const { wallet: sWal } = await ensureBankWallet(env, me.name, u, walWas);
       assertNotBricked(u, sWal);
-      const { wallet: rWal } = await ensureBankWallet(env, to, them.data);
+      const { wallet: rWal } = await ensureBankWallet(env, to, them.data, theirWal);
       const sMainId = mainCardIdOf(sWal);
       const rMainId = mainCardIdOf(rWal);
       const useExplicitSrc = !!fromCardId && fromCardId !== sMainId;
@@ -4372,9 +4379,9 @@ async function bankRoute(env, b) {
 
   if (action === 'sub_status') {
     for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
+      const [prof, hkDoc, walWas] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name), walletPath(me.name)]);
       const u = mine(prof, me);
-      const { mainCardDoc, mainCard, guDoc, guData, legacyUnits, totalUnits } = await loadMainCardAndGubby(env, me.name, u);
+      const { mainCardDoc, mainCard, guDoc, guData, legacyUnits, totalUnits } = await loadMainCardAndGubby(env, me.name, u, walWas);
       const now = Date.now();
       // (#154: a day of /jail doesn't end a subscription that renews by itself)
       const jailed = !!(hkDoc && isJailed(hkDoc.data, now, u, env, me.name, JAIL_DEPS)) && hkDoc.data.jail.self !== true;
@@ -4467,9 +4474,9 @@ async function bankRoute(env, b) {
     if (!planId) fail(400, 'Choose a valid subscription: Frixion Go, Plus, Pro, Ultra, or Max.');
     const plan = SUB_PLANS[planId];
     for (let i = 0; i < 5; i++) {
-      const [prof, gDoc] = await fsGetMany(env, [`users/${me.name}`, GUBBY_GLOBAL_PATH]);
+      const [prof, gDoc, walWas] = await fsGetMany(env, [`users/${me.name}`, GUBBY_GLOBAL_PATH, walletPath(me.name)]);
       const u = mine(prof, me);
-      const { wallet, mainCardDoc, mainCard, guDoc, guData, legacyUnits, totalUnits } = await loadMainCardAndGubby(env, me.name, u);
+      const { wallet, mainCardDoc, mainCard, guDoc, guData, legacyUnits, totalUnits } = await loadMainCardAndGubby(env, me.name, u, walWas);
       assertNotBricked(u, wallet);
       if (!mainCardDoc || !mainCard) fail(409, 'Main card unavailable.');
       const now = Date.now();
@@ -4560,12 +4567,12 @@ async function bankRoute(env, b) {
     const plan = SUB_PLANS[planId], once = /^[a-z0-9]{12,40}$/.test(b.once) ? b.once : null;   // (the page sends the same word again when an answer got lost: it's the same gift, paid once)
     slowDown('subgift:' + me.name, 20);
     for (let i = 0; i < 5; i++) {
-      const [prof, them, blocks, gDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, `users/${to}/meta/blocks`, GUBBY_GLOBAL_PATH]);
+      const [prof, them, blocks, gDoc, walWas] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, `users/${to}/meta/blocks`, GUBBY_GLOBAL_PATH, walletPath(me.name)]);
       const u = mine(prof, me);
       if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
       if (bannedNow(them.data)) fail(403, 'That account is banned.');
       assertNotBlocked(blocks, me, u, them.data, 'You can\'t gift them a subscription.');
-      const { wallet, mainCardDoc, mainCard, guDoc, guData, totalUnits } = await loadMainCardAndGubby(env, me.name, u);
+      const { wallet, mainCardDoc, mainCard, guDoc, guData, totalUnits } = await loadMainCardAndGubby(env, me.name, u, walWas);
       assertNotBricked(u, wallet);
       if (!mainCardDoc || !mainCard) fail(409, 'Main card unavailable.');
       const before = once && (Array.isArray(guData.history) ? guData.history : []).find(x => x && x.once === once && x.to === to && x.plan === plan.id && GIFT_CODE.test(x.code));
@@ -4611,10 +4618,10 @@ async function bankRoute(env, b) {
   }
 
   if (action === 'summary') {
-    const [prof, bs, hkDoc] = await fsGetMany(env, [`users/${me.name}`, CUSTOM_BRANDS_PATH, hackUserPath(me.name)]);
+    const [prof, bs, hkDoc, walWas] = await fsGetMany(env, [`users/${me.name}`, CUSTOM_BRANDS_PATH, hackUserPath(me.name), walletPath(me.name)]);
     const u = mine(prof, me);
     const brandsState = mergeBankBrandsDoc(bs);
-    const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+    const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u, walWas);
     const ownedIds = [...new Set((wallet.cardIds || []).filter(Boolean))];
     const savedList = Array.isArray(wallet.savedMethods) ? wallet.savedMethods.filter(m => m && m.id) : [];
     const allIds = [...new Set([...ownedIds, ...savedList.map(m => m.id), wallet.defaultMethodId].filter(Boolean))];
@@ -4693,9 +4700,9 @@ async function bankRoute(env, b) {
     const totalCharge = (type === 'credit' ? 0 : amount) + createFee;
 
     for (let i = 0; i < 5; i++) {
-      const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+      const [prof, walWas] = await fsGetMany(env, [`users/${me.name}`, walletPath(me.name)]);
       const u = mine(prof, me);
-      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u, walWas);
       assertNotBricked(u, wallet);
       const ownDocs = (wallet.cardIds || []).length ? await fsGetMany(env, wallet.cardIds.map(cardPath)) : [];
       const activeOwn = ownDocs.filter(Boolean).map(d => d.data);
@@ -4738,10 +4745,10 @@ async function bankRoute(env, b) {
     const amount = Math.floor(Number(b.amount));
     if (!/^\d{16}$/.test(targetId) || !Number.isInteger(amount) || amount < 1 || amount > 1e9) fail(400, 'Enter a valid top-up amount.');
     for (let i = 0; i < 5; i++) {
-      const [prof, tDoc, bs] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId), CUSTOM_BRANDS_PATH]);
+      const [prof, tDoc, bs, walWas] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId), CUSTOM_BRANDS_PATH, walletPath(me.name)]);
       const u = mine(prof, me);
       const brandsState = mergeBankBrandsDoc(bs);
-      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u, walWas);
       assertNotBricked(u, wallet);
       if (!tDoc || tDoc.data.owner !== me.name) fail(404, 'Card not found.');
       const t = { ...tDoc.data };
@@ -4768,10 +4775,10 @@ async function bankRoute(env, b) {
     const amount = Math.floor(Number(b.amount));
     if (!/^\d{16}$/.test(targetId) || !Number.isInteger(amount) || amount < 1) fail(400, 'Enter a valid withdrawal amount.');
     for (let i = 0; i < 5; i++) {
-      const [prof, tDoc, bs] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId), CUSTOM_BRANDS_PATH]);
+      const [prof, tDoc, bs, walWas] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId), CUSTOM_BRANDS_PATH, walletPath(me.name)]);
       const u = mine(prof, me);
       const brandsState = mergeBankBrandsDoc(bs);
-      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u, walWas);
       assertNotBricked(u, wallet);
       if (!tDoc || tDoc.data.owner !== me.name) fail(404, 'Card not found.');
       const t = { ...tDoc.data };
@@ -4795,10 +4802,10 @@ async function bankRoute(env, b) {
     const targetId = panDigits(b.targetCardId);
     if (!/^\d{16}$/.test(targetId)) fail(404, 'Credit card not found.');
     for (let i = 0; i < 5; i++) {
-      const [prof, tDoc, bs] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId), CUSTOM_BRANDS_PATH]);
+      const [prof, tDoc, bs, walWas] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId), CUSTOM_BRANDS_PATH, walletPath(me.name)]);
       const u = mine(prof, me);
       const brandsState = mergeBankBrandsDoc(bs);
-      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u, walWas);
       assertNotBricked(u, wallet);
       if (!tDoc || tDoc.data.owner !== me.name || tDoc.data.type !== 'credit') fail(404, 'Credit card not found.');
       const t = { ...tDoc.data }, now = Date.now(), tName = brandNameOf(t.brand, brandsState);
@@ -4829,14 +4836,14 @@ async function bankRoute(env, b) {
     if (!/^\d{16}$/.test(targetId)) fail(404, 'Card not found.');
     if (!USERNAME.test(to) || to === me.name) fail(400, 'Enter a valid recipient username (other than yourself).');
     for (let i = 0; i < 5; i++) {
-      const [prof, them, tDoc, bs, blocks] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, cardPath(targetId), CUSTOM_BRANDS_PATH, `users/${to}/meta/blocks`]);
+      const [prof, them, tDoc, bs, blocks, walWas, theirWal] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, cardPath(targetId), CUSTOM_BRANDS_PATH, `users/${to}/meta/blocks`, walletPath(me.name), walletPath(to)]);
       const u = mine(prof, me);
       const brandsState = mergeBankBrandsDoc(bs);
       if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
       assertNotBlocked(blocks, me, u, them.data, 'You can\'t send them cards.');
-      const { walletDoc: sDoc, wallet: sWal } = await ensureBankWallet(env, me.name, u);
+      const { walletDoc: sDoc, wallet: sWal } = await ensureBankWallet(env, me.name, u, walWas);
       assertNotBricked(u, sWal);
-      const { walletDoc: rDoc, wallet: rWal } = await ensureBankWallet(env, to, them.data);
+      const { walletDoc: rDoc, wallet: rWal } = await ensureBankWallet(env, to, them.data, theirWal);
       if (!tDoc || tDoc.data.owner !== me.name) fail(404, 'Card not found on your account.');
       const t = { ...tDoc.data }, now = Date.now(), tName = brandNameOf(t.brand, brandsState);
       if (t.isMain) fail(403, 'Your main Frixion Bank Debit Card cannot be transferred or deleted.');
@@ -4875,10 +4882,10 @@ async function bankRoute(env, b) {
     const targetId = panDigits(b.targetCardId);
     if (!/^\d{16}$/.test(targetId)) fail(404, 'Card not found.');
     for (let i = 0; i < 5; i++) {
-      const [prof, tDoc, guDoc, bs] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId), gubbyUserPath(me.name), CUSTOM_BRANDS_PATH]);
+      const [prof, tDoc, guDoc, bs, walWas] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId), gubbyUserPath(me.name), CUSTOM_BRANDS_PATH, walletPath(me.name)]);
       const u = mine(prof, me);
       const brandsState = mergeBankBrandsDoc(bs);
-      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u, walWas);
       if (!tDoc || tDoc.data.owner !== me.name) fail(404, 'Card not found.');
       const t = { ...tDoc.data }, now = Date.now(), tName = brandNameOf(t.brand, brandsState);
       if (t.isMain) fail(403, 'Your main Frixion Bank Debit Card cannot be deleted.');
@@ -4931,10 +4938,10 @@ async function bankRoute(env, b) {
   if (action === 'add_method') {
     const reqCardId = panDigits(b.cardId), num = panDigits(b.number), cvv = cvvDigits(b.cvv);
     for (let i = 0; i < 5; i++) {
-      const [prof, bs] = await fsGetMany(env, [`users/${me.name}`, CUSTOM_BRANDS_PATH]);
+      const [prof, bs, walWas] = await fsGetMany(env, [`users/${me.name}`, CUSTOM_BRANDS_PATH, walletPath(me.name)]);
       const u = mine(prof, me);
       const brandsState = mergeBankBrandsDoc(bs);
-      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u, walWas);
       let cDoc = null;
       if (/^\d{16}$/.test(reqCardId) && (wallet.cardIds || []).includes(reqCardId)) {
         [cDoc] = await fsGetMany(env, [cardPath(reqCardId)]);
@@ -5039,9 +5046,9 @@ async function bankRoute(env, b) {
   if (action === 'set_default_method') {
     const cid = b.cardId == null ? null : panDigits(b.cardId);
     for (let i = 0; i < 5; i++) {
-      const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+      const [prof, walWas] = await fsGetMany(env, [`users/${me.name}`, walletPath(me.name)]);
       const u = mine(prof, me);
-      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u, walWas);
       assertNotBricked(u, wallet);
       let nextSaved = Array.isArray(wallet.savedMethods) ? wallet.savedMethods : [];
       if (cid !== null) {
@@ -5059,9 +5066,9 @@ async function bankRoute(env, b) {
   if (action === 'remove_method') {
     const cid = panDigits(b.cardId);
     for (let i = 0; i < 5; i++) {
-      const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+      const [prof, walWas] = await fsGetMany(env, [`users/${me.name}`, walletPath(me.name)]);
       const u = mine(prof, me);
-      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u, walWas);
       assertNotBricked(u, wallet);
       const nextWallet = {
         ...wallet,
