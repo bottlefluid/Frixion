@@ -161,7 +161,7 @@ const spec = {
 // a friend: the host took off
 async function join(d) { const g1 = g; for (let i = 0; i < 40 && (busy || (L.st && !L.over())); i++) { if (L.st && !L.over()) { if (L.st.free) { L.drop(); atBase(); } else if (L.st.id === d.id) return; else L.leave(); } await wait(250); if (gone(g1) || home1 !== d) return; } const S = R.MISSIONS[d.i]; if (!S && d.i !== R.PATROL || !w) return; g.ask('go', { i: d.i, as: 1 }).catch(() => {}); fly(d); }
 const peek = async () => { let v = null; try { v = JSON.parse(g.save1.blob).w; } catch (e) { void e; } const p = v && typeof v.plane === 'string' && AIRCRAFT[v.plane] && me.own.includes(v.plane) ? v.plane : 'f22', c = (v && v.paint && v.paint[p]) || 'own'; return { plane: p, paint: me.own.includes(c) ? c : 'own' }; };
-const sumOf = () => { const v = { ...R.fresh(), ...((g.save1 && g.save1.me) || {}) }; return `${R.done(v)} of ${R.ALL} missions, ${R.goals(v)} stars${v.best ? `, wave ${v.best}` : ''}`; };
+const sumOf = () => { const v = { ...R.fresh(), ...((g.save1 && g.save1.me) || {}) }; return `${R.done(v)} of ${R.ALL} missions, ${R.goals(v)} ${R.goals(v) === 1 ? 'star' : 'stars'}${v.best ? `, wave ${v.best}` : ''}`; };
 void esc;
 export function play(o = {}) { return open(spec, { ...o, base: import.meta.url }); }
 export { close as stop, isOpen };

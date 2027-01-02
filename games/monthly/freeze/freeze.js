@@ -94,7 +94,7 @@ const mine = {
 // A night counts on the server. When the word doesn't get there (the connection, or it's busy) it's said again after 4 and 12 seconds, otherwise the Ember and
 // in the end the badge would be lost. A clear no stays a no
 function survived(n, t = 0) {
-  const g1 = g; g.ask('night', { n }).then(a => { if (!g || g.closed || !a) return; if (a.embers) { feedIn(`+${a.embers} ${a.embers === 1 ? 'Ember' : 'Embers'}`, null, 'ember'); g.sfx.play('ember', { delay: 0.6 }); } paid(a, ` for ${a.me.total} nights`); for (const i of a.items || []) g.ui.say(`You got the ${i.cat === 'titles' ? 'title' : 'badge'} ${i.name}.`, 'good'); })
+  const g1 = g; g.ask('night', { n }).then(a => { if (!g || g.closed || !a) return; if (a.embers) { feedIn(`+${a.embers} ${a.embers === 1 ? 'Ember' : 'Embers'}`, null, 'ember'); g.sfx.play('ember', { delay: 0.6 }); } paid(a, ` for ${a.me.total} ${a.me.total === 1 ? 'night' : 'nights'}`); for (const i of a.items || []) g.ui.say(`You got the ${i.cat === 'titles' ? 'title' : 'badge'} ${i.name}.`, 'good'); })
     .catch(e => { const s = (e && e.status) || 0; if (t < 2 && !(s >= 400 && s < 500 && s !== 429 && !/busy/i.test(e.message))) setTimeout(() => { if (g === g1 && !g.closed) survived(n, t + 1); }, t ? 12000 : 4000); });
 }
 const paid = (a, what = '') => { if (a.orbs) g.ui.say(`You got ${a.orbs.toLocaleString('en-US')} Orbs${what}.`, 'good'); if (a.due) g.ui.say(`${a.due.toLocaleString('en-US')} Orbs are over today's limit. You get them when you play on another day.`); };

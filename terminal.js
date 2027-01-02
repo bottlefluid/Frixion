@@ -220,7 +220,7 @@ async function runTerminalCommand(raw, ctx) {
   const first = input.replace(/^[>\s]+/, '').split(/\s+/)[0].toLowerCase();
   if (ctx.pub && PRIVATE_CMDS.includes(first)) {   // (what was typed isn't put in the card either)
     ctx.pending = null;
-    pushLines(lines, { t: 'err', s: `Everyone in this chat can read this terminal. Use "${first}" in Settings > App > Terminal.` });
+    pushLines(lines, { t: 'err', s: `Everyone in this chat can read this terminal. Use "${first}" in Settings, App, Terminal.` });
     return { done: true };
   }
   pushLines(lines, { t: 'cmd', s: `${prefix}${input}` });
@@ -525,7 +525,7 @@ function terminalResetOnLogout() {
 // ---------- Inline Public Chat Terminal (/terminal plugin) ----------
 async function openChatTerminalCommand() {
   if (typeof isPluginEnabled === 'function' && !isPluginEnabled('terminal')) {
-    if (typeof toast === 'function') toast('Enable the Terminal plugin in Settings > Plugins first.', 'error');
+    if (typeof toast === 'function') toast('Enable the Terminal plugin in Settings, Plugins first.', 'error');
     return;
   }
   if (typeof currentView === 'undefined' || !['channel', 'dm', 'groupdm'].includes(currentView)) {
@@ -569,7 +569,7 @@ function chatTerminalCardHTML(m) {
       <div class="chat-term-lines">${linesHTML(lines)}</div>
       ${active && isOwner ? `<form class="chat-term-form" autocomplete="off">
         <span class="frx-term-prompt">${e(promptPrefixFor(owner))}</span>
-        <input type="text" class="chat-term-input" placeholder="Type command..." spellcheck="false" autocomplete="off">
+        <input type="text" class="chat-term-input" placeholder="Type command" spellcheck="false" autocomplete="off">
       </form>` : ''}
     </div>
   </div>`;

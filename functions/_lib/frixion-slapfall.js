@@ -255,7 +255,7 @@ export async function slapfallRoute(env, body, deps) {
     return go(c => {
       const { u, s } = c, [day, hall] = c.docs, { used, left, cap, resetsAt } = orbsLeft(u, day);
       if (infinite(u)) fail(409, 'You already have infinite Orbs.');
-      if (n > s.slaps) fail(402, `You have ${fmt(s.slaps)} slaps.`);
+      if (n > s.slaps) fail(402, `You have ${fmt(s.slaps)} ${s.slaps === 1 ? 'slap' : 'slaps'}.`);
       if (n > left) fail(409, left ? `You can turn ${fmt(left)} more slaps into Orbs today.` : 'You reached today\'s limit of Orbs from games. It starts over at midnight UTC.');
       s.slaps -= n; c.changed = true;
       const pass = gameXpFields(day && day.data, { got: used, add: n, plan: activeSubPlanOf(u), now: seasonNow(env) }), more = Object.entries(pass.fields), late = lateHalf(env, hall, me, u, n);   // (a loan from the Main Hall's Bank that is late: half goes to the Bank)

@@ -115,7 +115,7 @@ async function pick(root, btn) {
   try {
     const j = await K.F.call('quiz', { i, pick: Number(btn.dataset.pick) }), q = j.quiz;
     Y.busy = false; Y.flash = q; repaint();
-    if (q.right && q.item) { K.markOwned([q.item]); K.showGot([{ t: 'item', ...q.item }], `${j.birthday.done} places done`); }
+    if (q.right && q.item) { K.markOwned([q.item]); K.showGot([{ t: 'item', ...q.item }], `${j.birthday.done} ${j.birthday.done === 1 ? 'place' : 'places'} done`); }
     else if (q.right && j.birthday.stops[k].done) toast(j.birthday.done === j.birthday.stops.length ? 'You walked through the whole first year.' : `${monthOf(j.birthday.stops[k].month)} is done.`);
   } catch (e) { Y.busy = false; btn.classList.remove('is-busy'); toast((e && e.status && e.message) || 'That didn\'t work. Check your connection and try again.', 'error'); K.behind(e); }
 }

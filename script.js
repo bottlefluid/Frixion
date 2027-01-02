@@ -3628,6 +3628,8 @@ const BATCHES = [
      'In the 3D games, you get out again when you are stuck between things.',
     'Settings keeps the password you are typing when your Orbs or your status change.',
     'The Seasonal Pass says when it could not load and has a Try Again button, instead of loading without end.',
+    'Enter presses the button in small windows like Create Server, Join Server, Add Friend and Redeem.',
+    'On phones, the keyboard no longer changes a username or a search into another word, and number fields open the number keys.',
   ] },
   { date: '2027-01-01', notes: [
     'Sapphire runs on new models and answers better. If one is busy, another one answers.',
@@ -4533,6 +4535,11 @@ function sanitizeChannelName(s) {
   return s.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9\-_]/g, '').replace(/-{2,}/g, '-').slice(0, CHANNEL_NAME_MAX) || 'new-channel';
 }
 function dmIdFor(a, b) { return [a, b].sort().join('_'); }
+// With Reduce motion on in the system, nothing glides to its place: every smooth scroll goes there at once.
+['scrollIntoView', 'scrollTo', 'scrollBy'].forEach(k => {
+  const was = Element.prototype[k], calm = matchMedia('(prefers-reduced-motion: reduce)');
+  Element.prototype[k] = function (o) { return o && o.behavior === 'smooth' && calm.matches ? was.call(this, { ...o, behavior: 'auto' }) : was.apply(this, arguments); };
+});
 function toast(msg, type = '') {
   // (what browsers say themselves when a request can't get out)
   if (/^(?:TypeError: )?(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?)$/.test(String(msg))) msg = 'Can\'t reach Frixion. Check your internet connection.';
@@ -4543,7 +4550,7 @@ function toast(msg, type = '') {
   const stack = $('toast-stack'), same = [...stack.children].find(t => t.className === el.className && t.textContent === el.textContent && !t.hasAttribute('role'));
   if (same) same.remove();
   stack.appendChild(el);
-  setTimeout(() => el.remove(), 4000);
+  setTimeout(() => el.remove(), Math.min(10000, Math.max(4000, 1200 + 55 * el.textContent.length)));   // (long ones stay long enough to be read)
 }
 // Shared by avatarHTML() and the profile modal (which builds its own avatar
 // markup directly rather than going through avatarHTML). Decorations render
@@ -6098,7 +6105,7 @@ async function loadExploreServers() {
     const servers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     renderExploreServers(servers);
   } catch (e) {
-    wrap.innerHTML = `<div class="explore-loading">Couldn't load servers.</div>`;
+    wrap.innerHTML = `<div class="explore-loading">Could not load servers.</div>`;
   }
 }
 
@@ -8337,10 +8344,29 @@ if (window.visualViewport) {
 }
 // Browsers put their own list of old entries (names, addresses, passwords) over Frixion's boxes unless a box says no.
 // Only the boxes for signing in want that, and those have it set.
-document.addEventListener('focusin', e => {
+// A name, a search or a code is no sentence: phones may not correct it (a friend's name became another word) or start it with a
+// capital, and the key on their keyboard says Search. Set before the keyboard comes up, so at the touch already.
+const plainBox = e => {
   const el = e.target;
-  if (el.matches && el.matches('input, textarea') && !el.hasAttribute('autocomplete')) el.autocomplete = 'off';
+  if (!el.matches || !el.matches('input, textarea')) return;
+  if (!el.hasAttribute('autocomplete')) el.autocomplete = 'off';
+  if (!/^(text|search)$/.test(el.type)) return;
+  const says = `${el.id} ${el.className} ${el.placeholder} ${el.getAttribute('aria-label') || ''}`, search = /search|\bfind\b|\bfilter\b/i.test(says);
+  if (!search && !/username|user name|\bcode\b|\btoken\b|\blink\b|\burl\b|https?:/i.test(says)) return;
+  for (const [k, v] of [['autocapitalize', 'none'], ['autocorrect', 'off'], ['spellcheck', 'false'], ...(search ? [['enterkeyhint', 'search']] : [])]) if (!el.hasAttribute(k)) el.setAttribute(k, v);
+};
+// Enter in the box of a small window presses the window's button. Not where Orbs or GubbyCoin go out: there it takes a click.
+const ENTER_PRESSES = { 'add-friend-username': 'send-friend-req-btn', 'new-dm-username': 'confirm-new-dm', 'new-group-dm-name': 'confirm-new-group-dm', 'edit-group-name': 'edit-group-save',
+  'edit-display-name': 'save-profile-btn', 'edit-pronouns': 'save-profile-btn', 'redeem-code-input': 'redeem-code-btn', 'friend-nickname-input': 'save-friend-nickname',
+  'new-server-name': 'confirm-create-server', 'new-server-code': 'confirm-create-server', 'join-server-code': 'confirm-join-server', 'confirm-modal-input': 'confirm-modal-confirm-btn',
+  'ev-name': 'ev-save', 'ev-place': 'ev-save', 'ts-name': 'ts-rename', 'wh-name': 'wh-create', 'rank-name': 'rank-add', 'gen-code-value': 'gen-code-btn', 'gen-code-uses': 'gen-code-btn', 'gen-code-custom': 'gen-code-btn' };
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing || e.repeat || e.defaultPrevented) return;
+  const id = e.target && ENTER_PRESSES[e.target.id], b = id && document.getElementById(id);
+  if (b && !b.disabled && b.offsetParent) { e.preventDefault(); b.click(); }
 });
+document.addEventListener('pointerdown', plainBox, { capture: true, passive: true });
+document.addEventListener('focusin', plainBox);
 // Turning the mouse wheel over a number box somebody has just typed in counts it up or down (a bet of 500 became 497
 // while scrolling). The box lets go instead, and the page scrolls.
 document.addEventListener('wheel', e => {
@@ -10666,7 +10692,7 @@ async function renderProfileLoans(username, isSelf, isBot) {
       cls = late ? 'late' : '';
       text = lender ? `<b>${name(other)}</b> owes you <b>${fmtOrbs(owed)}</b> of ${fmtOrbs(l.amount)} Orbs, due ${loanWhen(l.dueAt)}${late ? ' (late)' : ''}.`
         : `You owe <b>${name(other)}</b> <b>${fmtOrbs(owed)}</b> of ${fmtOrbs(l.amount)} Orbs, due ${loanWhen(l.dueAt)}${late ? ' (late)' : ''}.`;
-      if (!lender) act = `<input type="number" class="loan-pay-amt" data-loan-amt min="1" max="${owed}" value="${owed}"><button class="pa-btn primary" data-loan-pay>Pay Back</button>`;
+      if (!lender) act = `<input type="number" inputmode="numeric" class="loan-pay-amt" data-loan-amt min="1" max="${owed}" value="${owed}"><button class="pa-btn primary" data-loan-pay>Pay Back</button>`;
     } else {
       cls = 'done';
       text = l.status === 'gift' ? `${name(l.from)} gifted ${fmtOrbs(l.amount)} Orbs to ${name(l.to)}.`
@@ -13388,7 +13414,7 @@ function openManageMemberModal(uid, server) {
               <input type="checkbox" data-role-id="${esc(r.id)}" ${assignedIds.includes(r.id) ? 'checked' : ''} ${locked ? 'disabled' : ''}>
               ${roleChipHTML(r)}
             </label>`;
-          }).join('') || '<div class="empty">No roles yet. Create one in Server Settings > Roles.</div>'}
+          }).join('') || '<div class="empty">No roles yet. Create one in Server Settings, Roles.</div>'}
         </div>
       </div>` : ''}
     ${canTimeout ? `
@@ -13948,7 +13974,7 @@ function openChannelPermsModal(channel) {
       ${roles.map(r => `<label class="role-perm-row">
         <input type="checkbox" data-role-id="${esc(r.id)}" ${restrictedTo.includes(r.id) ? 'checked' : ''}>
         ${roleChipHTML(r)}
-      </label>`).join('') || '<div class="empty">No roles yet. Create one in Server Settings > Roles.</div>'}
+      </label>`).join('') || '<div class="empty">No roles yet. Create one in Server Settings, Roles.</div>'}
     </div>
     <div class="modal-actions"><button class="btn-accent-inline" id="save-channel-perms-btn">Save</button></div>`;
   $('save-channel-perms-btn').onclick = async () => {
@@ -15790,9 +15816,19 @@ function messageLineOrNote(m, canDelete) {
 let msgRows = new Map(), msgRowsNext = new Map();
 const deadMedia = el => (el.mediaKeys || []).some(k => { const x = msgMediaCache.get(k); return x ? !el.contains(x) : !msgMediaFailed.has(k); });   // (its player was put away meanwhile)
 const LIVE_ROW = m => !!(m.poll || m.wordle || m.terminal);   // (these change on the page by themselves, so they are always drawn again)
+// Only the reactions changed: only they are drawn again, so text selected in the message stays selected.
+function onlyReactions(was, m, html) {
+  const a = reactionsHTML(was.m.reactions), b = reactionsHTML(m.reactions), rest = x => { const { reactions, lastReaction, ...y } = x; return JSON.stringify(Object.entries(y).sort((p, q) => p[0] < q[0] ? -1 : 1)); };
+  if (!was.html.endsWith(a) || !html.endsWith(b) || was.html.slice(0, was.html.length - a.length) !== html.slice(0, html.length - b.length) || rest(was.m) !== rest(m)) return null;
+  const old = was.el.querySelector(':scope > .reaction-row'); if (!!old !== !!a) return null;
+  if (old) old.remove();
+  if (b) { was.el.insertAdjacentHTML('beforeend', b); was.el.querySelectorAll('.reaction-pill').forEach(btn => { btn.onclick = () => toggleReaction(m.id, btn.dataset.e); }); }
+  return was.el;
+}
 function keptRow(key, m, html, build) {
   const was = msgRows.get(key);
   let el = was && !msgRowsNext.has(key) && was.html === html && !(m && LIVE_ROW(m)) && (was.m === m || JSON.stringify(was.m) === JSON.stringify(m)) ? was.el : null;
+  if (!el && was && was.m && m && !m.ephemeral && !searchActive && !msgRowsNext.has(key) && !LIVE_ROW(m)) el = onlyReactions(was, m, html);
   if (el && m && (deadMedia(el) || !!el.querySelector('.msg-edit-box') !== (m.id === editingMessageId))) el = null;
   if (el) (el.mediaKeys || []).forEach(k => msgMediaUsed.add(k)); else el = build(html);
   msgRowsNext.set(key, { el, html, m });
@@ -17325,7 +17361,7 @@ async function sendMessage() {
     clearMyTypingDoc();
     closeMentionPopup();
     if (!isPluginEnabled('venion')) {
-      toast('Enable the Venion plugin in Settings > Plugins first.', 'error');
+      toast('Enable the Venion plugin in Settings, Plugins first.', 'error');
       return;
     }
     const purged = await venionPurgeAll();
@@ -17341,7 +17377,7 @@ async function sendMessage() {
     updateComposerCharCount();
     clearMyTypingDoc();
     closeMentionPopup();
-    if (!isPluginEnabled('overviews')) { toast('Turn on Yearly Overviews under Settings > App > Plugins first.', 'error'); return; }
+    if (!isPluginEnabled('overviews')) { toast('Turn on Yearly Overviews under Settings, App, Plugins first.', 'error'); return; }
     if (window.FxSeason) FxSeason.openRecap(overview[1]);
     return;
   }
@@ -19229,7 +19265,7 @@ function ckTapQuickText(btn) {
   pop.id = 'ck-quicktext-popover';
   pop.innerHTML = items.length
     ? items.map((t, i) => `<button type="button" class="ck-qt-item" data-i="${i}">${esc(t)}</button>`).join('')
-    : `<div class="ck-qt-empty">No quick text yet. Add some in Settings > Keyboard.</div>`;
+    : `<div class="ck-qt-empty">No quick text yet. Add some in Settings, Keyboard.</div>`;
   document.body.appendChild(pop);
   const kbRect = $('custom-keyboard').getBoundingClientRect();
   pop.style.left = '8px';
@@ -20324,7 +20360,7 @@ function helldiveReset() {
   hdSyncSend(); renderHelldiveMsgs();
 }
 function openHelldiveWindow(initialCmd) {
-  if (!isPluginEnabled('clankerplus')) { toast('Turn on Clanker + under Settings > App > Plugins first.', 'error'); return; }
+  if (!isPluginEnabled('clankerplus')) { toast('Turn on Clanker + under Settings, App, Plugins first.', 'error'); return; }
   const win = $('helldive-win');
   if (!win) return;
   loadClankerModels();
@@ -21452,7 +21488,7 @@ function renderClankerSettingsPane() {
 }
 async function runClankerCommand(rawArgs) {
   if (!isPluginEnabled('clankerplus')) {
-    postEphemeral('Turn on **Clanker +** under **Settings > App > Plugins** to use `/clanker`.');
+    postEphemeral('Turn on **Clanker +** under **Settings, App, Plugins** to use `/clanker`.');
     return;
   }
   const trimmed = String(rawArgs || '').trim();
@@ -22202,7 +22238,7 @@ function drawApplicationsPane() {
       </div>
       <div class="apps-repo-wrap${ghAppsScopeDraft === 'selected' ? '' : ' hidden'}" id="apps-repo-wrap">
         <div class="apps-repo-tools">
-          <input type="text" id="apps-repo-search" class="fld-input" value="${esc(ghAppsFilter)}" placeholder="Search repositories...">
+          <input type="text" id="apps-repo-search" class="fld-input" value="${esc(ghAppsFilter)}" placeholder="Search repositories">
           <button type="button" class="btn-secondary slim" id="apps-repo-all-btn">Select All</button>
           <button type="button" class="btn-secondary slim" id="apps-repo-none-btn">Clear</button>
         </div>
@@ -22680,7 +22716,7 @@ async function redeemWith(code) {
   const r = await orbsCall('code', { code });
   if (r.type === 'orbs') { toast(`+${r.value} Orbs redeemed.`); return; }
   if (r.subPlan) Object.assign(myProfile, { subPlan: r.subPlan, subUntil: r.subUntil, premiumUntil: r.premiumUntil, subAutoRenew: r.subAutoRenew, subMigrated: true });
-  toast(r.gift && r.gift !== r.plan ? `${r.gift} redeemed. Your ${r.plan} got ${fmtSubRemaining(r.addedMs)} longer.` : r.subUntil ? `${r.plan} is active until ${premiumUntilText(r.subUntil, { month: 'short', day: 'numeric', year: 'numeric' })}.` : `Frixion Plus extended by ${r.value} days.`);
+  toast(r.gift && r.gift !== r.plan ? `${r.gift} redeemed. Your ${r.plan} got ${fmtSubRemaining(r.addedMs)} longer.` : r.subUntil ? `${r.plan} is active until ${premiumUntilText(r.subUntil, { month: 'short', day: 'numeric', year: 'numeric' })}.` : `Frixion Plus extended by ${r.value} ${Number(r.value) === 1 ? 'day' : 'days'}.`);
   renderSelfPanel(); updateEarnLeft(); renderSubscriptionsIfOpen();
   if (window.FxSeason) FxSeason.load();   // (Seasonal Pass+ and more XP come with it)
 }
@@ -23655,7 +23691,7 @@ function resetScreenShake() {
 // ============================================================
 const MUSIC_TRACKS = [
   { id: 'equinox', name: '『 EQUILIBRIUM INCARNATE, EQUINOX 』', price: 1000000, featured: true, hero: true, fx: 'equinox', rpcImage: 'Banners/equinox-icon.png',
-    desc: 'Plays on a loop and shakes your screen to the beat. Buying it plays two cutscenes. Turn off the shaking in Settings > Accessibility.',
+    desc: 'Plays on a loop and shakes your screen to the beat. Buying it plays two cutscenes. Turn off the shaking in Settings, Accessibility.',
     src: 'Music/equinox-music.mp3', shake: true,
     // Videos shown in order the first time it is bought. Each one can be replayed on its own from the Shop.
     // The ?v= on a file name is only there so browsers fetch the newer video instead of an old cached one.
@@ -24956,7 +24992,7 @@ function renderBuffs() {
   const extra = {
     giving: ['<ol class="bf-steps"><li>Open someone\'s profile and go to their Wishlist.</li><li>Buy them something. All three buffs start at I.</li><li>Buy something for at least as much before they run out. They go up a tier, with its full time.</li></ol><div class="bf-how">Something cheaper gives part of the time back. At the highest tier nothing changes until it runs out. Canceling a gift ends all three.</div>', ''],
     gambling: ['', '<div class="bf-how">These pay on top of a result and never change it. In Blackjack they work at a fifth.</div>'],
-    permanent: ['', plain('Factory Discount', donated >= FACTORY_FULL_ORBS ? 'Maxed out' : `${Math.floor(donated).toLocaleString()} / ${FACTORY_FULL_ORBS.toLocaleString()} Orbs donated`, 'Donate Orbs to the factory in Shop > Delivery.', Math.min(100, Math.floor(donated / FACTORY_FULL_ORBS * 100)),
+    permanent: ['', plain('Factory Discount', donated >= FACTORY_FULL_ORBS ? 'Maxed out' : `${Math.floor(donated).toLocaleString()} / ${FACTORY_FULL_ORBS.toLocaleString()} Orbs donated`, 'Donate Orbs to the factory in Shop, Delivery.', Math.min(100, Math.floor(donated / FACTORY_FULL_ORBS * 100)),
       [[donated > 0, '1% off every Shop item for every 10,000 Orbs, up to 10%', `${FACTORY_FULL_ORBS.toLocaleString()} Orbs`]])],
     mischief: ['', plain('Less FBI Heat', '', 'These stack with each other and with Respected Status.', null, [
       [heat('wantedRemoval'), '<b>Wanted Removal</b>: 5% less heat for 60 seconds each time, up to 25%', '50,000 Orbs'],
@@ -25573,7 +25609,7 @@ function renderShopCategoryPane(key) {
           <div class="mt-speed-row">
             <span class="mt-lbl">Speed <b id="music-speed-val">${curSpd.toFixed(2)}x</b>${maxSpd === 2 ? ' <small>(Plus+: 4x)</small>' : ''}</span>
             <input type="range" id="music-speed-range" class="mt-speed-slider" min="0.25" max="${maxSpd}" step="0.01" value="${curSpd.toFixed(2)}" aria-label="Playback speed">
-            <input type="number" id="music-speed-input" class="mt-speed-input" min="0.25" max="${maxSpd}" step="0.01" value="${curSpd.toFixed(2)}" aria-label="Exact playback speed">
+            <input type="number" inputmode="decimal" id="music-speed-input" class="mt-speed-input" min="0.25" max="${maxSpd}" step="0.01" value="${curSpd.toFixed(2)}" aria-label="Exact playback speed">
             <div class="mt-speed-chips">${speedPresets.map(s => `<button type="button" class="mt-speed-chip${Math.abs(s - curSpd) < 0.005 ? ' on' : ''}" data-mspeed="${s}">${s}x</button>`).join('')}</div>
           </div>
           <label class="mt-vol"><span>Volume</span><input type="range" id="music-volume" min="0" max="100" value="${Math.round(musicVolume() * 100)}" aria-label="Music volume"></label>
@@ -26639,12 +26675,12 @@ async function renderDatabaseTab() {
     </div>`;
   const run = link(DB_RAW + 'supabase/sql/' + NEWEST_SQL.file, 'Open the File') + link(DB_SQL_EDITOR, 'Open the SQL Editor');
   const wrong = (sql && sql.wrong) || [];
-  box.innerHTML = (!sql ? part('SQL (Supabase)', null, "Couldn't check the database.")
+  box.innerHTML = (!sql ? part('SQL (Supabase)', null, "Could not check the database.")
       : (sql.sql || 0) < NEWEST_SQL.n ? part('SQL (Supabase)', false, `${NEWEST_SQL.file} hasn't been run yet.`, run)
       : wrong.length ? part('SQL (Supabase)', false, `${wrong.length === 1 ? '1 part is' : wrong.length + ' parts are'} different from what was tested. Run ${NEWEST_SQL.file} again. If the list stays, copy it to Claude.`,
           run + '<button type="button" class="btn-secondary slim" id="dbs-copy">Copy the List</button>', `<pre class="dbs-wrong">${esc(wrong.join('\n'))}</pre>`)
       : part('SQL (Supabase)', true, `Everything is in place. ${Number(sql.parts || 0).toLocaleString()} parts checked.`))
-    + (rules === null ? part('Realtime Database rules (Firebase)', null, "Couldn't check the rules.")
+    + (rules === null ? part('Realtime Database rules (Firebase)', null, "Could not check the rules.")
       : rules ? part('Realtime Database rules (Firebase)', true, auto && auto.self && auto.at ? `The newest rules were published automatically on ${new Date(auto.at).toLocaleString('en-US', clockOpts({ month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.` : 'The newest rules are published.' + (/Google key/.test(stuck) ? " Automatic publishing doesn't work: Frixion's Google key isn't allowed to change the rules." : ''))
       : part('Realtime Database rules (Firebase)', false, "The newest rules aren't published yet." + (stuck || (auto && auto.why) ? ' ' + (stuck || auto.why) : ''), (root ? '<button type="button" class="btn-primary slim" id="dbs-publish">Publish Rules</button>' : '')
           + link(DB_RAW + 'database.rules.json', 'Open the File') + link(DB_RULES_PAGE, 'Open the Rules Page')))
@@ -26656,7 +26692,7 @@ async function renderDatabaseTab() {
     const b = e.currentTarget, says = b.closest('.admin-block').querySelector('.dbs-line span');
     b.disabled = true; b.textContent = 'Publishing...';
     try { await orbsCall('rules', { action: 'publish' }); toast('Rules published.'); if (box.contains(b)) renderDatabaseTab(); }
-    catch (err) { says.textContent = err.message || "Couldn't publish the rules."; b.disabled = false; b.textContent = 'Publish Rules'; }
+    catch (err) { says.textContent = err.message || "Could not publish the rules."; b.disabled = false; b.textContent = 'Publish Rules'; }
   };
   // (which AI answers on this site: the server asks every key a tiny question, up to 20 seconds)
   // What is left of the month's credit, and the day it is new again, which only the Owner knows
@@ -26667,16 +26703,16 @@ async function renderDatabaseTab() {
       + `<div class="ab-row dbs-renew"><label for="dbs-renew">The credit renews on day</label><input type="text" id="dbs-renew" class="fld-input" inputmode="numeric" maxlength="2" autocomplete="off" value="${m.renewDay}"><span>of the month</span><button type="button" class="btn-secondary slim" id="dbs-renew-save">Save</button></div>`;
     $('dbs-renew-save').onclick = async e => {
       const b = e.currentTarget, day = Number($('dbs-renew').value);
-      if (!Number.isInteger(day) || day < 1 || day > 31) return toast('Type a day from 1 to 31.', 'err');
+      if (!Number.isInteger(day) || day < 1 || day > 31) return toast('Type a day from 1 to 31.', 'error');
       b.disabled = true;
       try { const r = await orbsCall('ai', { action: 'renew_day', day }); toast('Saved.'); if (box.contains(b)) showMoney(r.money); }
-      catch (err) { toast(err.message || "Couldn't save it.", 'err'); b.disabled = false; }
+      catch (err) { toast(err.message || "Could not save it.", 'error'); b.disabled = false; }
     };
   };
   orbsCall('ai', { action: 'sources' }).then(r => { if (r.money && box.contains(ai)) showMoney(r.money); return r; }).then(r => (r.sources || []).map(x => line(x.keys > 0 && x.ok === x.keys,
     !x.keys ? `${x.name}: no key on this site. A new key counts after the next deployment.`
       : `${x.name}: ${x.ok} of ${x.keys} ${x.keys === 1 ? 'key answers' : 'keys answer'}${x.ok ? `, the fastest in ${(x.ms / 1000).toFixed(1)} seconds` : ''}.${x.why ? `${x.ok ? ' The others:' : ''} ${x.why}` : ''}`)).join(''),
-  e => line(null, (e && e.message) || "Couldn't check SapphireAI.")).then(html => { ai.innerHTML = html; });
+  e => line(null, (e && e.message) || "Could not check SapphireAI.")).then(html => { ai.innerHTML = html; });
   if ($('dbs-copy')) $('dbs-copy').onclick = () => copyText(wrong.join('\n'), 'Copied.');
 }
 // ---------- Events (2026-12-28, the user: "I need a way to test these events and battlepasses") ----------
@@ -26705,7 +26741,7 @@ async function renderEventsTab(said) {
   const row = x => `<div class="evt-row${on && now() >= x.from && now() < x.until ? ' on' : ''}"><button type="button" class="evt-what" aria-expanded="false"><b>${esc(x.name)}</b><span>${day(x.from)} to ${day(x.until - 1)}</span></button><div class="evt-acts">${btn('go', 'First Day', ` data-at="${x.from + MIN}"`)}${btn('go', 'Last Day', ` data-at="${x.until - 12 * HOUR}"`)}</div></div>`;
   const block = (title, html) => `<div class="admin-block"><div class="ab-title">${title}</div>${html}</div>`;
   box.innerHTML = block(on ? 'Test Date' : 'Test a Date', `<div class="ab-row evt-wrap"><input type="datetime-local" class="fld-input evt-date" aria-label="Date and time" value="${local(now())}">${btn('date', on ? 'Go to This Date' : 'Start Test')}</div>${on ? `<div class="ab-row evt-wrap">${btn('move', 'Back 1 Day', ` data-by="${-DAY}"`)}${btn('move', 'Forward 1 Hour', ` data-by="${HOUR}"`)}${btn('move', 'Forward 1 Day', ` data-by="${DAY}"`)}${btn('fresh', 'Start Over')}<button type="button" class="btn-danger slim" data-ev="stop">End Test</button></div>` : ''}`)
-    + (pass ? block(esc(pass.name), `<div class="evt-line">Level ${s.xp.level} of ${pass.levels.length - 1}, ${Number(s.xp.total).toLocaleString()} XP</div><div class="ab-row evt-wrap">${btn('levels', '1 Level', ' data-n="1"')}${btn('levels', '10 Levels', ' data-n="10"')}${btn('levels', 'Finish the Pass', ' data-n="1000"')}<input class="fld-input evt-xp" inputmode="numeric" placeholder="XP" aria-label="XP" maxlength="12">${btn('xp', 'Give XP')}</div><label class="evt-switch"><span>Seasonal Pass+</span><span class="toggle-switch"><input type="checkbox" data-ev="plus"${s.test && s.test.plus ? ' checked' : ''}><span class="toggle-slider"></span></span></label>${s.goal && s.goal.of === 'all' ? `<div class="evt-line">Everyone together: ${s.goal.total.toLocaleString()} levels</div><div class="ab-row evt-wrap">${btn('all', '50 Levels by Others', ' data-n="50"')}${btn('all', '250 Levels by Others', ' data-n="250"')}</div>` : ''}<div class="ab-row evt-wrap">${btn('open-pass', 'Open the Seasonal Pass')}${s.golden && !s.golden.on ? btn('go', 'Go to the Golden Hour', ` data-at="${s.golden.from - 10000}"`) : ''}</div>`) : '')
+    + (pass ? block(esc(pass.name), `<div class="evt-line">Level ${s.xp.level} of ${pass.levels.length - 1}, ${Number(s.xp.total).toLocaleString()} XP</div><div class="ab-row evt-wrap">${btn('levels', '1 Level', ' data-n="1"')}${btn('levels', '10 Levels', ' data-n="10"')}${btn('levels', 'Finish the Pass', ' data-n="1000"')}<input class="fld-input evt-xp" inputmode="numeric" placeholder="XP" aria-label="XP" maxlength="12">${btn('xp', 'Give XP')}</div><label class="evt-switch"><span>Seasonal Pass+</span><span class="toggle-switch"><input type="checkbox" data-ev="plus"${s.test && s.test.plus ? ' checked' : ''}><span class="toggle-slider"></span></span></label>${s.goal && s.goal.of === 'all' ? `<div class="evt-line">Everyone together: ${s.goal.total.toLocaleString()} ${s.goal.total === 1 ? 'level' : 'levels'}</div><div class="ab-row evt-wrap">${btn('all', '50 Levels by Others', ' data-n="50"')}${btn('all', '250 Levels by Others', ' data-n="250"')}</div>` : ''}<div class="ab-row evt-wrap">${btn('open-pass', 'Open the Seasonal Pass')}${s.golden && !s.golden.on ? btn('go', 'Go to the Golden Hour', ` data-at="${s.golden.from - 10000}"`) : ''}</div>`) : '')
     + (on ? block(esc(s.event ? s.event.name : 'Events'), `<div class="ab-row evt-wrap">${btn('quests', 'Finish Every Quest')}${gifts ? btn('gifts', `10 ${esc(F.boxName(gifts.kind, 10).replace(/\b[a-z]/g, c => c.toUpperCase()))}`) : ''}${btn('open-event', 'Open the Event')}</div>`) : '')
     + block('Seasonal Passes', r.passes.map(row).join('')) + block('Events', r.events.map(row).join(''));
   const send = async (action, more, done) => {
@@ -26819,7 +26855,7 @@ function gagAddAbilityRow(fn, val) {
   const row = document.createElement('div');
   row.className = 'gag-ability-row';
   row.innerHTML = `<select class="fld-input gag-ab-fn">${Object.entries(GAG_PET_FNS).map(([k, v]) => `<option value="${k}"${k === fn ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`
-    + `<input class="fld-input gag-ab-val" type="number" min="0" step="any" placeholder="e.g. 25 (%) or 10 (×)" value="${val != null ? esc(String(val)) : ''}">`
+    + `<input class="fld-input gag-ab-val" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 25 (%) or 10 (×)" value="${val != null ? esc(String(val)) : ''}">`
     + `<button type="button" class="btn-secondary slim gag-ab-rm" title="Remove this ability">&times;</button>`;
   row.querySelector('.gag-ab-rm').onclick = () => { if (wrap.children.length > 1) row.remove(); gagSyncAbilityAdd(); };
   wrap.append(row);
@@ -26948,10 +26984,10 @@ function gagRenderStock() {
   const rows = (kind, list) => `<div class="gag-stock-head">${kind === 'seeds' ? 'Seeds' : 'Sprinklers'}</div>` + list.map(it => {
     const def = Math.round((GG_STOCK_BY_RARITY[ggRar(it.rarity)] || [1, 3, 0.5])[2] * 100), set = ggStockChances[kind][it.id];
     const now = ggStockOf(it, kind);
-    const tools = `<span class="gag-stock-tools"><input class="fld-input gag-stock-add" type="number" min="1" max="9999" step="1" placeholder="5" data-kind="${kind}" data-id="${esc(it.id)}" aria-label="How many to add for ${esc(it.name)}">`
+    const tools = `<span class="gag-stock-tools"><input class="fld-input gag-stock-add" type="number" inputmode="numeric" min="1" max="9999" step="1" placeholder="5" data-kind="${kind}" data-id="${esc(it.id)}" aria-label="How many to add for ${esc(it.name)}">`
       + `<button type="button" class="btn-secondary slim" data-stock-add="${kind}:${esc(it.id)}">Add Stock</button><button type="button" class="btn-secondary slim" data-stock-zero="${kind}:${esc(it.id)}">Reset to 0</button></span>`;
     return `<div class="gag-stock-row"><span class="gag-stock-name">${esc(it.name)}</span><span class="gag-stock-rar">${esc((GG_RARITY[ggRar(it.rarity)] || {}).n || it.rarity)}: ${def}%</span>${tools}`
-      + `<span class="gag-stock-in"><input class="fld-input gag-stock-pct" type="number" min="0" max="100" step="any" data-kind="${kind}" data-id="${esc(it.id)}" placeholder="${def}" value="${Number.isFinite(set) ? set : ''}" aria-label="Chance in stock for ${esc(it.name)}">%</span>`
+      + `<span class="gag-stock-in"><input class="fld-input gag-stock-pct" type="number" inputmode="decimal" min="0" max="100" step="any" data-kind="${kind}" data-id="${esc(it.id)}" placeholder="${def}" value="${Number.isFinite(set) ? set : ''}" aria-label="Chance in stock for ${esc(it.name)}">%</span>`
       + `<span class="gag-stock-now">${now ? now + ' in this restock' : 'not in this restock'}</span></div>`;
   }).join('');
   $('gag-stock-seeds').innerHTML = rows('seeds', GG_SEEDS);
@@ -28517,7 +28553,7 @@ if ($('ping-audio-input')) {
     updatePingCardPreview();
     $('ping-featured-input').checked = false;
     status.textContent = '';
-    toast(`Published "${name}" to Shop > Pings.`);
+    toast(`Published "${name}" to Shop, Pings.`);
   } catch (e) {
     status.textContent = '';
     toast(e.message || 'Failed to publish the ping sound.', 'error');
@@ -29002,7 +29038,7 @@ $('shop-edit-delete-btn').onclick = () => {
     // Songs added by staff are stored in one config document. Only the Owner and Co-Owners can delete one; other staff can only disable it.
     if (!isOwner) { toast('Only the Owner and Co-Owners can delete a song. You can disable it instead.', 'error'); return; }
     confirmAction({
-      title: 'Delete song', body: `Permanently delete "${item ? item.name : 'this song'}"? It is removed from the Shop and from everyone who bought it. This cannot be undone. To only hide it from the Shop, disable it instead.`, confirmLabel: 'Delete song',
+      title: 'Delete Song', body: `Permanently delete "${item ? item.name : 'this song'}"? It is removed from the Shop and from everyone who bought it. This cannot be undone. To only hide it from the Shop, disable it instead.`, confirmLabel: 'Delete song',
       onConfirm: async () => {
         try {
           await db.collection('config').doc('customMusic').set({ [id]: FieldValue.delete() }, { merge: true });
@@ -29016,7 +29052,7 @@ $('shop-edit-delete-btn').onclick = () => {
   if (type === 'pings') {
     if (!isOwner) { toast('Only the Owner and Co-Owners can delete custom pings.', 'error'); return; }
     confirmAction({
-      title: 'Delete ping sound', body: `Permanently delete "${item ? item.name : 'this ping sound'}"? It is removed from the Shop and from everyone who bought it. This cannot be undone.`, confirmLabel: 'Delete ping',
+      title: 'Delete Ping Sound', body: `Permanently delete "${item ? item.name : 'this ping sound'}"? It is removed from the Shop and from everyone who bought it. This cannot be undone.`, confirmLabel: 'Delete ping',
       onConfirm: async () => {
         try {
           await db.collection('config').doc('customPings').set({ [id]: FieldValue.delete() }, { merge: true });
@@ -29744,7 +29780,7 @@ async function renderAdminActions() {
       ${flip('admin-gubby-count', 'Count toward the 9,000,000 limit', '<span id="admin-gubby-cap">Loading…</span>', true)}`, ' id="admin-gubby-block"') : '')],
     ['account', 'Account', block(`${activeSubPlan(u) ? esc(activeSubPlan(u).name) : 'Subscription'} · ${isPremium(u) ? (premiumUntilText(u.premiumUntil) ? 'Active until ' + premiumUntilText(u.premiumUntil) : 'Active forever') : 'Not active'}`, `
       <div class="ab-row">
-        <input id="admin-premium-days" type="number" min="1" placeholder="Days" class="fld-input">
+        <input id="admin-premium-days" type="number" inputmode="numeric" min="1" placeholder="Days" class="fld-input">
         <button class="btn-accent-inline slim" id="admin-premium-grant">Grant</button>
         <button class="btn-secondary slim" id="admin-premium-remove">Remove</button>
       </div>`)
@@ -29924,7 +29960,7 @@ async function adminAdjustPremium(username, sign) {
       const newUntil = Math.max(Date.now() - 1, base - days * 86400000);
       await db.collection('users').doc(username).update({ premiumUntil: newUntil });
     }
-    toast(`${sign > 0 ? 'Granted' : 'Removed'} ${days} days of subscription time ${sign > 0 ? 'to' : 'from'} ${username}.`);
+    toast(`${sign > 0 ? 'Granted' : 'Removed'} ${days} ${Number(days) === 1 ? 'day' : 'days'} of subscription time ${sign > 0 ? 'to' : 'from'} ${username}.`);
     renderAdminActions();
   } catch (e) { toast('Could not update the subscription.', 'error'); }
 }
@@ -30182,7 +30218,7 @@ function adminItemsBlockHTML(u) {
   const rows = ownedShopRows(u);
   return `<div class="admin-block">
       <div class="ab-title">Shop items (${rows.length})</div>
-      ${rows.length ? '<input type="text" class="admin-items-search" data-items-search placeholder="Search items..." autocomplete="off" maxlength="60">' : ''}
+      ${rows.length ? '<input type="text" class="admin-items-search" data-items-search placeholder="Search items" autocomplete="off" maxlength="60">' : ''}
       ${rows.length ? `<div class="admin-items-list">${rows.map(r => `<div class="admin-item-row"><span class="ai-name" title="${esc(r.name)}">${esc(r.name)}</span><span class="ai-cat">${esc(r.label)}</span>${r.equipped ? '<span class="ban-tag mute-tag">Equipped</span>' : ''}<button type="button" class="btn-secondary slim" data-rm-item data-field="${esc(r.field)}" data-id="${esc(r.id)}">Remove</button></div>`).join('')}</div>` : '<span class="ab-note">No Shop items.</span>'}
       <div class="ab-note admin-items-none" hidden>No items match.</div>
     </div>`;
@@ -36193,12 +36229,12 @@ const EGGS = [
   { id: 'pi', t: 'h', name: 'Slice of Pi', how: 'Type 314159 anywhere.', hint: 'The first six digits of a famous number.' },
   { id: 'logo10', t: 'e', name: 'Home Sweet Home', how: 'Click the Home button (top left) 10 times within 5 seconds.', hint: 'Go home, again and again.' },
   { id: 'avatar7', t: 'm', name: 'Dizzy', how: 'Open your own profile and click your picture 7 times within 5 seconds.', hint: 'Your own picture, seven clicks.' },
-  { id: 'version5', t: 'e', name: 'Up to Date', how: 'Settings > Update Log: click "Latest" 5 times within 5 seconds.', hint: 'Look closer at "Latest".' },
+  { id: 'version5', t: 'e', name: 'Up to Date', how: 'Settings, Update Log: click "Latest" 5 times within 5 seconds.', hint: 'Look closer at "Latest".' },
   { id: 'orbchip', t: 'm', name: 'Counting Orbs', how: 'In the Shop, click your Orbs balance 15 times within 6 seconds.', hint: 'Count your Orbs, one click at a time.' },
   { id: 'settings10', t: 'm', name: 'Indecisive', how: 'Open Settings 10 times in one minute.', hint: 'Open, close, open, close...' },
   { id: 'typingclick', t: 'h', name: 'Shh', how: 'Click the "is typing..." line while someone is typing.', hint: 'Interrupt someone who\'s typing.' },
-  { id: 'hiddendot', t: 'h', name: 'The Dot', how: 'Settings > My Account: click the faint dot in the bottom right corner.', hint: 'My Account has a speck on it.' },
-  { id: 'credits', t: 'h', name: 'Roll Credits', how: 'Settings > Frixion App: click the version at the bottom 3 times.', hint: 'Try clicking a version number.' },
+  { id: 'hiddendot', t: 'h', name: 'The Dot', how: 'Settings, My Account: click the faint dot in the bottom right corner.', hint: 'My Account has a speck on it.' },
+  { id: 'credits', t: 'h', name: 'Roll Credits', how: 'Settings, Frixion App: click the version at the bottom 3 times.', hint: 'Try clicking a version number.' },
   { id: 'emptypins', t: 'e', name: 'Nothing Pinned', how: 'Open Pinned Messages in a chat with nothing pinned, 3 times.', hint: 'Check the pins where there aren\'t any.' },
   { id: 'xyzzy', t: 'm', name: 'A Magic Word', how: 'Send /xyzzy in any chat. It isn\'t posted.', code: '/xyzzy', hint: 'An old magic word, sent like a command.', ans: '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9' },
   { id: 'eggmsg', t: 'e', name: 'Egg', how: 'Send a message that only says "egg".', hint: 'Just say it.' },
@@ -36215,7 +36251,7 @@ const EGGS = [
   { id: 'hashegg', t: 'm', name: 'Address Unknown', how: 'Open frixionbeta.pages.dev/#egg (#egg at the end of the address).', hint: 'The address bar can hold an egg.' },
   { id: 'console', t: 'h', name: 'Hacker Voice', how: 'Press F12, open the Console and run frixion.egg()', hint: 'Look where developers look. F12.' },
   { id: 'idle10', t: 'm', name: 'Screensaver', how: 'Leave Frixion open without touching it for 10 minutes.', hint: 'Do nothing for a while.' },
-  { id: 'dnd5', t: 'm', name: 'Disturbed', how: 'Settings > Notifications: turn Do Not Disturb on and off 5 times within 30 seconds.', hint: 'Keep disturbing Do Not Disturb.' },
+  { id: 'dnd5', t: 'm', name: 'Disturbed', how: 'Settings, Notifications: turn Do Not Disturb on and off 5 times within 30 seconds.', hint: 'Keep disturbing Do Not Disturb.' },
   { id: 'themehop', t: 'm', name: 'Can\'t Decide', how: 'Switch between the free themes in the Shop 5 times within a minute.', hint: 'Keep switching themes.' },
   { id: 'lightmode', t: 'e', name: 'My Eyes', how: 'Use the free Light theme in the Shop.', hint: 'Try the brightest theme.' },
   { id: 'quickopen', t: 'e', name: 'Speedrunner', how: 'Make a Quick Open shortcut in Settings and use it.', hint: 'Make a shortcut, then use it.' },
@@ -36238,7 +36274,7 @@ const EGGS = [
   { id: 'tricked', t: 'e', name: 'Tricked', how: 'In Mouse Maze, touch a fake finish or a fake checkpoint (level 10 on).', hint: 'Not every finish line is real.' },
   { id: 'mazehalf', t: 'h', name: 'Halfway There', how: 'Clear level 50 of Mouse Maze.', hint: 'Fifty mazes in.' },
   { id: 'ontime', t: 'm', name: 'Good Credit', how: 'Pay a loan back in full before it\'s due.', hint: 'Borrow, then be on time.' },
-  { id: 'hideorbs', t: 'e', name: 'Nobody\'s Business', how: 'Turn off "Show my Orbs on my profile" in Settings > Privacy.', hint: 'Some numbers are private.' },
+  { id: 'hideorbs', t: 'e', name: 'Nobody\'s Business', how: 'Turn off "Show my Orbs on my profile" in Settings, Privacy.', hint: 'Some numbers are private.' },
   // v4.65
   { id: 'badgefan', t: 'm', name: 'Badge Reader', how: 'Open the card of 8 different badges on profiles (hover or tap them), without reloading.', hint: 'Read the small print on people\'s badges.' },
   { id: 'allbadges', t: 'h', name: 'Badge Hoarder', how: 'Own every badge in the Shop\'s Badges tab.', hint: 'Collect a whole tab of the Shop.' },
@@ -36302,26 +36338,26 @@ const EGGS = [
   // v4.79 (Instant Loading, Scroll-Up History & Custom Pings)
   { id: 'lightspeed', t: 'e', name: 'Lightspeed', how: 'Type "lightspeed" anywhere.', hint: 'How fast Frixion loads. One word.' },
   { id: 'timetravel', t: 'e', name: 'Time Traveler', how: 'Scroll to the top of a chat to load older messages.', hint: 'Scroll up in a busy chat to see the past.' },
-  { id: 'customping', t: 'e', name: 'My Own Ringtone', how: 'Preview or equip a ping sound in Shop > Pings.', hint: 'Try out a ping sound in the Shop.' },
+  { id: 'customping', t: 'e', name: 'My Own Ringtone', how: 'Preview or equip a ping sound in Shop, Pings.', hint: 'Try out a ping sound in the Shop.' },
   // v4.80 (Frixion Bank, Gift Cards & Credit/Debit Cards)
   { id: 'plastic', t: 'e', name: 'Fresh Plastic', how: 'Flip any card in Frixion Bank to inspect its back & CVV security code.', hint: 'Turn over one of your cards in the Bank.' },
   { id: 'giftcard', t: 'e', name: 'Thought That Counts', how: 'Issue a Frixion Gift Card in Frixion Bank.', hint: 'Generate a gift card in the Bank.' },
   { id: 'bankrupt', t: 'm', name: 'Insufficient Funds', how: 'Get any card declined at checkout.', hint: 'Try paying with a card that cannot cover the bill.' },
   // v4.81 (SapphireAI / FrixionAI)
-  { id: 'sapphirehi', t: 'e', name: 'Hello, Sapphire', how: 'Send your first message in SapphireAI.', hint: 'Say hello to Sapphire under Settings > App.' },
+  { id: 'sapphirehi', t: 'e', name: 'Hello, Sapphire', how: 'Send your first message in SapphireAI.', hint: 'Say hello to Sapphire under Settings, App.' },
   { id: 'sapphirelore', t: 'm', name: 'Silicon Soul', how: 'Ask SapphireAI about the meaning of Frixion or who made it.', hint: 'Ask Sapphire what Frixion means or who created it.' },
   { id: 'sapphirechats', t: 'm', name: 'Deep Thinker', how: 'Have 3 or more saved conversations in SapphireAI.', hint: 'Keep a few different chats saved with Sapphire.' },
   // v4.82 (Plugins, Card Taxes & GubbyCoin)
-  { id: 'venioneye', t: 'e', name: 'Venion Eye', how: 'Enable the Venion plugin in Settings > App > Plugins.', hint: 'Enable your first plugin under Settings > App.' },
+  { id: 'venioneye', t: 'e', name: 'Venion Eye', how: 'Enable the Venion plugin in Settings, App, Plugins.', hint: 'Enable your first plugin under Settings, App.' },
   { id: 'gubbyminer', t: 'e', name: 'Pixel Miner', how: 'Hold MINE in Frixion Bank > GubbyCoin to mine your first Gubbys.', hint: 'Hold MINE inside Frixion Bank > GubbyCoin.' },
   { id: 'taxseason', t: 'm', name: 'Tax Season', how: 'Buy a Shop item or banner with a card that charges purchase tax.', hint: 'Cards charge tax on Shop purchases now.' },
   // v4.83 (Hacker Consoles, FBI Court & Jail, Bank Security)
-  { id: 'blackmarket', t: 'e', name: 'Under the Counter', how: 'Find the hidden ? button in Settings > Privacy to open the Black Market.', hint: 'Check the quiet corner of Settings > Privacy.' },
+  { id: 'blackmarket', t: 'e', name: 'Under the Counter', how: 'Find the hidden ? button in Settings, Privacy to open the Black Market.', hint: 'Check the quiet corner of Settings, Privacy.' },
   { id: 'jailbreak', t: 'h', name: 'Shawshank Redemption', how: 'Break the barred cell window in Solitary Confinement (1,000,000 hits, then one more) to escape.', hint: 'If the FBI puts you in solitary, inspect the barred window in any DM.' },
   { id: 'peekaboo', t: 'v', name: 'Peekaboo!', how: 'Hit the 1% bypass chance when opening a profile that blacklisted you.', hint: 'A blacklisted profile isn\'t completely closed.' },
   { id: 'vpntrace', t: 'm', name: 'Digital Breadcrumbs', how: 'Activate a VPN Masking Ping in Bank > Security after being hacked.', hint: 'Trace an attacker trail in Frixion Bank > Security.' },
   // v4.84 (Terminal, Gubby Gifting, Scrub Player)
-  { id: 'rootaccess', t: 'e', name: 'Root Access', how: 'Run your first command in Terminal or /terminal.', hint: 'Open Terminal under Settings > App and run any command.' },
+  { id: 'rootaccess', t: 'e', name: 'Root Access', how: 'Run your first command in Terminal or /terminal.', hint: 'Open Terminal under Settings, App and run any command.' },
   { id: 'gubbygift', t: 'm', name: 'Generous Whale', how: 'Gift GubbyCoin from someone\'s profile.', hint: 'Click Gift GubbyCoin on any profile.' },
   { id: 'speeddemon', t: 'm', name: 'Speed Demon', how: 'Play a Shop music track above 1x speed.', hint: 'Turn up the speed slider on a Shop music track.' },
   { id: 'toprow', t: 'e', name: 'Top of the List', how: 'Pin 3 DMs or group chats.', hint: 'Some chats deserve the top spot.' },
@@ -36335,8 +36371,8 @@ const EGGS = [
   { id: 'grandmaster', t: 'h', name: 'Grandmaster', how: 'Beat Sapphire at 2500 without taking a move back.', hint: 'Turn Sapphire all the way up, then win.' },
   { id: 'allin', t: 'm', name: 'All In', how: 'Win a chess bet of 10,000 Orbs or more.', hint: 'Put your Orbs on the board.' },
   // #128 (Shop deliveries and the jail Commissary; the server hands these out)
-  { id: 'tipdriver', t: 'e', name: 'Good Tipper', how: 'Tip your driver in Shop > Delivery.', hint: 'Drivers like tips.' },
-  { id: 'factorydonor', t: 'm', name: 'Factory Friend', how: 'Donate Orbs to the Factory in Shop > Delivery.', hint: 'The Factory takes donations.' },
+  { id: 'tipdriver', t: 'e', name: 'Good Tipper', how: 'Tip your driver in Shop, Delivery.', hint: 'Drivers like tips.' },
+  { id: 'factorydonor', t: 'm', name: 'Factory Friend', how: 'Donate Orbs to the Factory in Shop, Delivery.', hint: 'The Factory takes donations.' },
   { id: 'scammed', t: 'h', name: 'Scammed', how: 'Tip a driver after you bought AI Drivers.', hint: 'An AI won\'t take a tip. Try anyway.' },
   { id: 'jailshop', t: 'm', name: 'Commissary', how: 'Type /shop while you\'re in jail.', hint: 'Even jail has a shop.' },
   { id: 'jailbuy', t: 'm', name: 'Contraband', how: 'Buy something from the jail Commissary.', hint: 'Spend some Orbs behind bars.' },
@@ -36645,7 +36681,7 @@ function eggScreensaver() {
   if (fxStill()) logo.style.transform = `translate(${(innerWidth - logo.offsetWidth) / 2}px, ${(innerHeight - logo.offsetHeight) / 2}px)`;
   else raf = requestAnimationFrame(step);
 }
-const RIDDLE_ONE = ['One more thing, a riddle for you:', 'I have keys but no locks, and space but no room. You can enter, but you can\'t go inside. What am I?', 'Put your answer in Codes (Settings > Frixion App).'];
+const RIDDLE_ONE = ['One more thing, a riddle for you:', 'I have keys but no locks, and space but no room. You can enter, but you can\'t go inside. What am I?', 'Put your answer in Codes (Settings, Frixion App).'];
 const RIDDLE_TWO = ['Riddle two:', 'In Grow a Garden, the rarest weather leaves a word on your crops. What is it?', 'Answer in Codes again.'];
 const RIDDLE_THREE = ['Last one:', 'Go to Frixion\'s very first update in the Update Log and take the first letter of each of its first five words.', 'That\'s your answer. Codes, like before.'];
 function eggEffect(id, first) {
@@ -36947,7 +36983,7 @@ const EGG_GROUPS = [
   ['Keys (in a text box or not)', ['oldcode', 'frixion', 'hello', 'esrever', 'gravity', 'letitsnow', 'party', 'greencode', 'pi', 'shift10', 'spin', 'ctrlalto']],
   ['Clicking', ['logo10', 'avatar7', 'version5', 'orbchip', 'settings10', 'typingclick', 'hiddendot', 'credits', 'emptypins']],
   ['Chat', ['xyzzy', 'eggmsg']],
-  ['Codes (in Settings > Frixion App, then Redeem)', ['codeb1', 'codeb2', 'codecracker', 'freeorbs', 'riddle1', 'riddle2', 'riddle3']],
+  ['Codes (in Settings, Frixion App, then Redeem)', ['codeb1', 'codeb2', 'codecracker', 'freeorbs', 'riddle1', 'riddle2', 'riddle3']],
   ['The clock (your own time)', ['threeam', 'eleveneleven', 'midnight']],
   ['Everywhere else', ['hashegg', 'console', 'idle10', 'dnd5', 'themehop', 'lightmode', 'quickopen', 'selfadd', 'displayegg']],
   ['Games', ['snake67', 'merge2048', 'typingegg', 'simon67', 'luckyrush', 'voidcrop', 'samegarden']],
@@ -37250,7 +37286,7 @@ function qoGo(x) {
   if (x.t !== 'game' && gameWin && !gameWin.hidden) closeGame();
   if (x.t !== 'game') close3dGames();
   if (x.t !== 'settings') closeModal('settings-modal');
-  const gone = () => toast('That no longer exists. Change the shortcut in Settings > Quick Open.', 'error');
+  const gone = () => toast('That no longer exists. Change the shortcut in Settings, Quick Open.', 'error');
   if (x.t === 'settings') { openSettings(); return; }
   if (x.t === 'applications') {
     openSettings();
@@ -38469,7 +38505,7 @@ async function ssWatchSharer(uid) {
   ssWatchState = 'connecting';
   ssWatchError = '';
   ssWatchTimeoutTimer = setTimeout(() => {
-    if (ssWatchState === 'connecting') ssWatchFailed(run, "Couldn't connect to this screen share. Make sure they're still sharing, or try again.");
+    if (ssWatchState === 'connecting') ssWatchFailed(run, "Could not connect to this screen share. Make sure they're still sharing, or try again.");
   }, 16000);
   ssRenderUI();
   let line = null;
@@ -38529,7 +38565,7 @@ async function ssOnOffer(d) {
       ssCheckWatched();
     } else if (st === 'failed') {
       ssCheckWatched();
-      ssWatchFailed(run, "Couldn't connect directly. A strict Wi-Fi or firewall may be blocking peer-to-peer video.");
+      ssWatchFailed(run, "Could not connect directly. A strict Wi-Fi or firewall may be blocking peer-to-peer video.");
     }
   };
   try {

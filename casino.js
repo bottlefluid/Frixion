@@ -511,7 +511,7 @@ function dice() {
 function limbo() {
   const t0 = store.get('limbo', 2);
   frame('limbo', `${betHTML('limbo')}
-    <label class="cz-lbl" for="cz-limbo-t">Target</label><input type="number" class="cz-num" id="cz-limbo-t" min="1.01" max="1000" step="0.01" value="${t0}">
+    <label class="cz-lbl" for="cz-limbo-t">Target</label><input type="number" inputmode="decimal" class="cz-num" id="cz-limbo-t" min="1.01" max="1000" step="0.01" value="${t0}">
     <div class="cz-stats"><span>Win chance<b id="cz-limbo-ch"></b></span><span>Win<b id="cz-limbo-win"></b></span></div>
     <button type="button" class="cz-go" id="cz-go">Play</button>`,
   `<div class="cz-limbo"><div class="cz-limbo-num" id="cz-limbo-num">1.00x</div><div class="cz-limbo-target" id="cz-limbo-tg"></div></div>`);
@@ -623,7 +623,7 @@ function rps() {
 function upgrader() {
   const t0 = store.get('upgrader', 2);
   frame('upgrader', `${betHTML('upgrader')}
-    <label class="cz-lbl" for="cz-up-t">Upgrade to</label><input type="number" class="cz-num" id="cz-up-t" min="1.1" max="100" step="0.01" value="${t0}">
+    <label class="cz-lbl" for="cz-up-t">Upgrade to</label><input type="number" inputmode="decimal" class="cz-num" id="cz-up-t" min="1.1" max="100" step="0.01" value="${t0}">
     <div class="cz-stats"><span>Chance<b id="cz-up-ch"></b></span><span>Win<b id="cz-up-win"></b></span></div>
     <button type="button" class="cz-go" id="cz-go">Upgrade</button>`,
   `<div class="cz-up"><svg viewBox="0 0 200 200" class="cz-up-dial"><circle cx="100" cy="100" r="80" class="cz-up-track"/><path id="cz-up-arc" class="cz-up-arc"/><g id="cz-up-needle" class="cz-up-needle"><path d="M100 100 L100 26"/><circle cx="100" cy="100" r="6"/></g></svg><div class="cz-up-mid" id="cz-up-mid"></div></div>`);
@@ -1523,7 +1523,7 @@ let crashRound = null;   // { id, startAt (server ms), rate, offset (server - he
 function crash() {
   const a0 = store.get('crash_auto', '');
   frame('crash', `${betHTML('crash')}
-    <label class="cz-lbl" for="cz-cr-auto">Auto cash out at</label><input type="number" class="cz-num" id="cz-cr-auto" min="1.01" max="1000" step="0.01" placeholder="Off" value="${a0}">
+    <label class="cz-lbl" for="cz-cr-auto">Auto cash out at</label><input type="number" inputmode="decimal" class="cz-num" id="cz-cr-auto" min="1.01" max="1000" step="0.01" placeholder="Off" value="${a0}">
     <button type="button" class="cz-go" id="cz-go">Bet</button><button type="button" class="cz-go cash hidden" id="cz-cash">Cash out</button>
     <div class="cz-hint">It can crash at any time, including at 1.00x (about 1 round in 25). The maximum is 1000x.</div>`,
   `<div class="cz-crash"><canvas id="cz-cr-canvas"></canvas><div class="cz-cr-num" id="cz-cr-num">1.00x</div><div class="cz-cr-sub" id="cz-cr-sub">Place a bet to start a round</div></div>`);

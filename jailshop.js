@@ -595,8 +595,8 @@ async function loadStatus() {
     S.err = '';
     take(res, false);
   } catch (err) {
-    if (!S.js) S.err = (err && err.message) || "Couldn't open the Commissary.";
-    else say((err && err.message) || "Couldn't load the Commissary.", 'error');
+    if (!S.js) S.err = (err && err.message) || "Could not open the Commissary.";
+    else say((err && err.message) || "Could not load the Commissary.", 'error');
   } finally {
     S.loading = false;
     render();

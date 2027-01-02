@@ -1444,7 +1444,7 @@ function glitchTo(where, msg) {
 // Rewards: { coins, f, void, potions: { id: n }, items: [id] } -> "+2 Lucky Potion, +500 coins"
 function giveReward(r, label = true) {
   const out = [], b = buffs();
-  if (r.coins) { const c = Math.round(r.coins * b.coin); G.save.coins += c; out.push(`+${short(c)} coins`); }
+  if (r.coins) { const c = Math.round(r.coins * b.coin); G.save.coins += c; out.push(`+${short(c)} ${c === 1 ? 'coin' : 'coins'}`); }
   if (r.f) { G.save.f += r.f; out.push(`+${short(r.f)} F`); }
   if (r.void) { G.save.void += r.void; out.push(`+${short(r.void)} Void Coin${r.void > 1 ? 's' : ''}`); }
   for (const [id, n] of Object.entries(r.potions || {})) if (POTION[id]) { G.save.potions[id] = potionCount(id) + n; out.push(`+${short(n)} ${POTION[id].name}`); }
@@ -1556,7 +1556,7 @@ function updatePickups(dt, t) {
   }
 }
 function collect(def) {
-  if (def.kind === 'coins') { const c = Math.round((def.min + Math.random() * (def.max - def.min)) * buffs().coin); G.save.coins += c; toast(`+${short(c)} coins`, 'gold'); sound('coin'); }
+  if (def.kind === 'coins') { const c = Math.round((def.min + Math.random() * (def.max - def.min)) * buffs().coin); G.save.coins += c; toast(`+${short(c)} ${c === 1 ? 'coin' : 'coins'}`, 'gold'); sound('coin'); }
   else if (def.kind === 'potion') { G.save.potions[def.id] = potionCount(def.id) + 1; toast(`You picked up a ${POTION[def.id].name}.`, 'gold'); sound('potion'); }
   else if (def.kind === 'star') { const side = G.save.quests.side; if (side.stella === 'active') { side.stella = 'star'; toast('You found a Stella\'s Star. Bring it to Stella in the mountain cave.', 'gold'); sound('secret'); } }
   else if (def.kind === 'token') { const n = 1 + Math.floor(Math.random() * 3); G.save.tokens += n; toast(`+${n} Pumpkin Token${n > 1 ? 's' : ''}. Jack at the graveyard trades them.`, 'gold'); sound('coin'); }
@@ -2120,7 +2120,7 @@ function showBatch(done, got, finished) {
   const el = $q('.oc-batch'), total = Math.max(done, G.batchTotal || done);
   el.classList.remove('hidden');
   const top = [...got.values()].sort((a, b) => b.res.rarity - a.res.rarity).slice(0, 6);
-  el.innerHTML = `<div class="oc-batch-head"><b>${esc(G.batchLabel || 'Instant Rolls')}</b><span>${finished ? `${short(done)} rolls` : `Rolling ${short(done)} / ${short(total)}`}</span></div>
+  el.innerHTML = `<div class="oc-batch-head"><b>${esc(G.batchLabel || 'Instant Rolls')}</b><span>${finished ? `${short(done)} ${done === 1 ? 'roll' : 'rolls'}` : `Rolling ${short(done)} / ${short(total)}`}</span></div>
     <div class="oc-batch-bar"><i style="width:${total ? Math.round(done / total * 100) : 0}%"></i></div>
     ${top.map(x => `<div class="oc-batch-row"><span class="nm"></span><span class="oc-tier t-${tierOf(x.res.rarity).id}">${tierOf(x.res.rarity).label}</span><b>x${short(x.n)}</b></div>`).join('')}`;
   el.querySelectorAll('.oc-batch-row .nm').forEach((n, i) => paintName(n, top[i].res.name, top[i].res, 'nm'));
@@ -2260,7 +2260,7 @@ function refreshToggles() {
 }
 
 // ---------------- small pieces of UI ----------------
-const amountHtml = max => `<div class="oc-amt"><button type="button" data-amt="-1">-</button><input type="number" min="1" max="${max}" value="1"><button type="button" data-amt="1">+</button><button type="button" data-amt="max">Max</button></div>`;
+const amountHtml = max => `<div class="oc-amt"><button type="button" data-amt="-1">-</button><input type="number" inputmode="numeric" min="1" max="${max}" value="1"><button type="button" data-amt="1">+</button><button type="button" data-amt="max">Max</button></div>`;
 const amountOf = (el, max) => { const i = el.querySelector('.oc-amt input'); return Math.max(1, Math.min(max, Math.floor(+(i && i.value) || 1))); };
 function wireAmount(el, max) {
   const i = el.querySelector('.oc-amt input'); if (!i) return;
@@ -2321,7 +2321,7 @@ function updateHud() {
   G.queued.forEach(id => queued.set(id, (queued.get(id) || 0) + 1));
   G.rollBuffs.forEach(r => perRoll.set(r.id, (perRoll.get(r.id) || 0) + r.left));
   queued.forEach((c, id) => chip('q:' + id, POTION[id], c > 1 ? 'x' + short(c) : 'next', { name: POTION[id].name, color: POTION[id].color, text: POTION[id].desc, left: c > 1 ? `${short(c)} waiting, one per roll` : 'Works on your next roll' }, true));
-  perRoll.forEach((left, id) => { const p = POTION[id] || { name: 'Gemstone Gauntlet', color: '#ff6ec7', shape: 'gem', desc: 'A gem lit up: extra luck or roll speed.' }; chip('r:' + id, p, short(left), { name: p.name, color: p.color, text: p.desc, left: `${short(left)} rolls left` }, true); });
+  perRoll.forEach((left, id) => { const p = POTION[id] || { name: 'Gemstone Gauntlet', color: '#ff6ec7', shape: 'gem', desc: 'A gem lit up: extra luck or roll speed.' }; chip('r:' + id, p, short(left), { name: p.name, color: p.color, text: p.desc, left: `${short(left)} ${left === 1 ? 'roll' : 'rolls'} left` }, true); });
   G.buffTips = Object.fromEntries(chips.map(c => [c.k, c.tip]));
   const shown = G.buffsOpen ? chips : chips.slice(0, BUFF_ROW);
   let html = shown.map(c => c.html).join('');
@@ -3669,7 +3669,7 @@ function storageLayout(body, { tabs, tab, tiles, info, onTab, after, order, sear
   if (G.sorter) { G.sorter.stop(); G.sorter = null; }
   const at = order && `frixion_order_ocrng_${G.me.uid}_${order}`, plain = tiles; if (at) tiles = sorted(at, plain, t => t.id);
   body.innerHTML = `<div class="oc-store"><div class="oc-info"><div class="oc-info-title">[ Information ]</div><div class="oc-info-body"></div></div>
-    <div class="oc-store-main"><div class="oc-store-top">${search ? '<label class="oc-search">' + IC.search + '<input type="search" placeholder="Search..."></label>' : ''}${tabs ? tabsHtml(tabs, tab) : ''}${at ? `<button type="button" class="oc-btn oc-unsort"${own(at) ? '' : ' hidden'}>Reset order</button>` : ''}</div><div class="oc-grid"></div></div></div>`;
+    <div class="oc-store-main"><div class="oc-store-top">${search ? '<label class="oc-search">' + IC.search + '<input type="search" placeholder="Search"></label>' : ''}${tabs ? tabsHtml(tabs, tab) : ''}${at ? `<button type="button" class="oc-btn oc-unsort"${own(at) ? '' : ' hidden'}>Reset order</button>` : ''}</div><div class="oc-grid"></div></div></div>`;
   const grid = body.querySelector('.oc-grid'), infoEl = body.querySelector('.oc-info-body');
   const scrollKey = (G.panel || '') + ':' + (tab || ''), keepScroll = G.gridScroll && G.gridScroll.k === scrollKey ? G.gridScroll.y : 0;
   grid.onscroll = () => { G.gridScroll = { k: scrollKey, y: grid.scrollTop }; };
@@ -4177,7 +4177,7 @@ function renderSettings(body, tab = G.setTab || 'rolling') {
     <div class="oc-set-row"><b>Graphics</b>${LEVELS.map(q => `<button type="button" class="oc-btn sm ${q === G.quality ? 'ok' : ''}" data-q="${q}">${LEVEL_NAMES[q]}</button>`).join('')}</div>
     <p class="oc-empty">Graphics changes apply the next time you open the game.</p>
     <div class="oc-set-row"><b>Redeem Code</b><button type="button" class="oc-btn sm" data-code>Open</button></div>
-    <div class="oc-code hidden"><input type="text" maxlength="32" placeholder="Enter Code..." spellcheck="false" autocomplete="off"><button type="button" class="oc-btn ok sm" data-redeem>Redeem</button></div><div class="oc-code-got hidden"></div>`;
+    <div class="oc-code hidden"><input type="text" maxlength="32" placeholder="Enter Code" spellcheck="false" autocomplete="off"><button type="button" class="oc-btn ok sm" data-redeem>Redeem</button></div><div class="oc-code-got hidden"></div>`;
   if (tab === 'titles') html = `<p class="oc-empty">Your title shows next to your name on the leaderboard, with its picture. Achievements give titles.</p>
     <div class="oc-titles">${[''].concat(G.save.titles).map(x => `<button type="button" class="oc-title-card${(G.save.title || '') === x ? ' on' : ''}" data-ttl="${esc(x)}">${x ? titleArt(x, 'oc-ttl big') : '<i class="oc-ttl big none"></i>'}<b style="color:${x ? titleInfo(x).color : '#bdbdbd'}">${x ? esc(x) : 'No title'}</b>${(G.save.title || '') === x ? '<small>Equipped</small>' : ''}</button>`).join('')}</div>`;
   body.innerHTML = tabsHtml([['rolling', 'Rolling'], ['sound', 'Sound'], ['controls', 'Controls'], ['titles', 'Leaderboard Titles'], ['misc', 'Miscellaneous']], tab) + `<div class="oc-set">${html}</div>`;
@@ -4282,7 +4282,7 @@ function renderAdmin(body, tab = G.adminTab || 'biomes') {
       if (!G || G.panel !== 'admin') return;
       if (!found) { card.innerHTML = `<p class="oc-empty">No player named ${esc(q)} has Overcontrol RNG data.</p>`; return; }
       const d = found.data, best = auraKey(d.best || 'common');
-      card.innerHTML = `<b>${esc(d.name || found.id)}</b><span>${fmt(d.rolls || 0)} rolls  |  rarest: ${esc(best.name)}  |  ${Object.keys(d.auras || {}).length} kinds of aura</span><div class="oc-adm-find"><input type="number" min="0" data-rolls value="${d.rolls || 0}"><button type="button" class="oc-adm-btn ok" data-setrolls>Set rolls</button></div><div class="oc-adm-give"><small>Give an aura</small>${auraPicker()}<button type="button" class="oc-adm-btn ok" data-give>Give</button></div><button type="button" class="oc-adm-btn bad" data-wipe>Wipe ALL data</button>`;
+      card.innerHTML = `<b>${esc(d.name || found.id)}</b><span>${fmt(d.rolls || 0)} ${d.rolls === 1 ? 'roll' : 'rolls'}  |  rarest: ${esc(best.name)}  |  ${Object.keys(d.auras || {}).length} kinds of aura</span><div class="oc-adm-find"><input type="number" inputmode="numeric" min="0" data-rolls value="${d.rolls || 0}"><button type="button" class="oc-adm-btn ok" data-setrolls>Set rolls</button></div><div class="oc-adm-give"><small>Give an aura</small>${auraPicker()}<button type="button" class="oc-adm-btn ok" data-give>Give</button></div><button type="button" class="oc-adm-btn bad" data-wipe>Wipe ALL data</button>`;
       const ri = card.querySelector('[data-rolls]'); ri.onkeydown = e => e.stopPropagation();
       card.querySelector('[data-setrolls]').onclick = () => setRolls(found.id, d.name || found.id, Math.max(0, Math.floor(+ri.value || 0)));
       card.querySelectorAll('.oc-apick').forEach(wirePicker);
@@ -4316,7 +4316,7 @@ async function setRolls(id, name, n) {
   if (id === G.me.uid) { Object.assign(G.save, { rolls: n, nums: null, late: 0 }); markDirty(); saveNow(); renderPlayers(); toast(`Your rolls are ${fmt(n)} now.`, 'gold'); return; }
   try {
     if (G.net && G.net.roster[id]) await G.net.gift(id, { rolls: n, by: G.me.name }); else await API().db.collection('rngSaves').doc(id).update({ rolls: n, nums: null, late: 0 });
-    toast(`${name} has ${fmt(n)} rolls now.`, 'gold');
+    toast(`${name} has ${fmt(n)} ${n === 1 ? 'roll' : 'rolls'} now.`, 'gold');
   } catch (e) { toast('Could not change their rolls.', 'warn'); }
 }
 // 『EQUINOX』 (and its mutations) as 『LEGACY EQUINOX』
@@ -4358,7 +4358,7 @@ function auraPicker(o = {}) {
   return `<div class="oc-apick" data-aura="${cur.aura.id}" data-mut="${cur.mut ? cur.mut.id : ''}">
     <button type="button" class="oc-apick-sel" data-ap-open><span class="oc-apick-name"></span><span class="oc-apick-meta"></span><i class="oc-apick-caret"></i></button>
     <div class="oc-apick-muts"><button type="button" data-ap-mut="" class="${cur.mut ? '' : 'on'}">No mutation</button>${Object.values(MUTATIONS).map(m => `<button type="button" data-ap-mut="${m.id}" class="${cur.mut && cur.mut.id === m.id ? 'on' : ''}${m.rainbow ? ' rb' : ''}" style="--m:${m.color}">${m.name}<small>x${m.mult}</small></button>`).join('')}</div>
-    ${o.amount === false ? '' : '<div class="oc-amt oc-apick-amt"><button type="button" data-amt="-1">-</button><input type="number" data-gn min="1" max="1000000" value="1" title="How many"><button type="button" data-amt="1">+</button><button type="button" data-amt="10">+10</button><button type="button" data-amt="100">+100</button></div>'}
+    ${o.amount === false ? '' : '<div class="oc-amt oc-apick-amt"><button type="button" data-amt="-1">-</button><input type="number" inputmode="numeric" data-gn min="1" max="1000000" value="1" title="How many"><button type="button" data-amt="1">+</button><button type="button" data-amt="10">+10</button><button type="button" data-amt="100">+100</button></div>'}
     <div class="oc-apick-pop hidden"><label class="oc-search">${IC.search}<input type="search" data-ap-q placeholder="Search ${AURAS.length} auras" spellcheck="false" autocomplete="off"></label><div class="oc-apick-tiers"></div><div class="oc-apick-list"></div></div>
   </div>`;
 }
@@ -4515,7 +4515,7 @@ function rewardChip(e, i) {
   const info = rewardInfo(e), edit = i !== undefined, t = info.aura ? info.aura.aura.title || {} : {};
   const fx = t.bw ? ' bw' : t.rainbow ? ' rainbow' : t.gold ? ' gold' : t.violet ? ' violet' : '';
   const name = `<b class="nm${fx}"${info.aura && !fx ? ` style="color:${info.c}"` : ''}>${esc(info.name)}</b>`;
-  if (edit) return `<span class="oc-rw" style="--c:${info.c}">${name}${info.once ? '' : `<input type="number" min="1" max="1000000000" value="${e.n}" data-rw-n="${i}" title="How many">`}<button type="button" data-rw-x="${i}" title="Remove">${IC.close}</button></span>`;
+  if (edit) return `<span class="oc-rw" style="--c:${info.c}">${name}${info.once ? '' : `<input type="number" inputmode="numeric" min="1" max="1000000000" value="${e.n}" data-rw-n="${i}" title="How many">`}<button type="button" data-rw-x="${i}" title="Remove">${IC.close}</button></span>`;
   return `<span class="oc-rw" style="--c:${info.c}">${info.once || (e.n === 1 && !CODE_CAT_OF[e.kind]) ? '' : `<small>${fmt(e.n)}</small>`}${name}</span>`;
 }
 const codeState = c => (c.expires && c.expires < srvNow() ? 'expired' : c.maxUses && (c.uses || 0) >= c.maxUses ? 'used up' : 'live');
@@ -4526,8 +4526,8 @@ function codesHtml() {
       <div class="oc-cb-editing hidden"></div>
       <div class="oc-cb-top">
         <label class="oc-cb-name"><small>Code</small><span><input type="text" data-c="code" maxlength="24" placeholder="SUMMER-2026" spellcheck="false" autocomplete="off"><button type="button" class="oc-adm-btn" data-c-rand>Random</button></span></label>
-        <label><small>Max uses</small><input type="number" data-c="uses" min="0" value="0"></label>
-        <label><small>Lasts (hours)</small><input type="number" data-c="hours" min="0" value="0"></label>
+        <label><small>Max uses</small><input type="number" inputmode="numeric" data-c="uses" min="0" value="0"></label>
+        <label><small>Lasts (hours)</small><input type="number" inputmode="numeric" data-c="hours" min="0" value="0"></label>
       </div>
       <div class="oc-cb-sec"><b>Rewards</b><small data-c-count></small></div>
       <div class="oc-cb-rewards"></div>

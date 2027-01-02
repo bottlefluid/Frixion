@@ -292,7 +292,7 @@ function freezerHTML(az, cards, now) {
   let body;
   if (!cs.dlv) {
     body = cs.dlvErr && !cs.dlvLoading
-      ? `<div class="bank-empty csec-empty">Couldn't load your orders.<button type="button" class="btn-secondary slim" data-csec-retry data-csec-key="retry">Try Again</button></div>`
+      ? `<div class="bank-empty csec-empty">Could not load your orders.<button type="button" class="btn-secondary slim" data-csec-retry data-csec-key="retry">Try Again</button></div>`
       : '<div class="bank-empty csec-empty">Checking your orders…</div>';
   } else {
     const { groups, arriving, ownRows, otherRows } = groupOrders(cards, now);
@@ -357,7 +357,7 @@ function freezeCardsHTML(cards, now) {
       <div class="bsec-c-desc">Frozen cards can't pay, be hacked or be robbed. Pick how long, then flip a card's switch. You can unfreeze it anytime.</div>
       <div class="csec-dur">
         <span class="csec-dur-lbl">Freeze for</span>
-        <input type="number" class="fld-input csec-dur-n" data-csec-key="dur-n" min="1" max="${unit.max || 1}" step="1" value="${forever ? '' : e(cs.dur.n)}"${forever ? ' disabled' : ''} aria-label="How long to freeze">
+        <input type="number" inputmode="numeric" class="fld-input csec-dur-n" data-csec-key="dur-n" min="1" max="${unit.max || 1}" step="1" value="${forever ? '' : e(cs.dur.n)}"${forever ? ' disabled' : ''} aria-label="How long to freeze">
         <select class="fld-input csec-dur-unit" data-csec-key="dur-unit" aria-label="Hours, days, months, years or forever">${UNITS.map(u => `<option value="${u.id}"${u.id === unit.id ? ' selected' : ''}>${u.label}</option>`).join('')}</select>
         <span class="csec-dur-end" data-csec-dur-end>${e(durEndText())}</span>
       </div>
@@ -557,7 +557,7 @@ async function cancelOrders(cards) {
     }
   } catch (err) {
     failed = true;
-    say((err && err.message) || "Couldn't cancel those.", 'error');
+    say((err && err.message) || "Could not cancel those.", 'error');
   } finally {
     cs.busy = '';
     paint();
@@ -592,7 +592,7 @@ async function buyItem(item, btn) {
     say(m.done, 'success');
     if (typeof window.bankRefresh === 'function') window.bankRefresh();
   } catch (err) {
-    if (!(err && err.cancelled)) say((err && err.message) || "Couldn't buy that.", 'error');
+    if (!(err && err.cancelled)) say((err && err.message) || "Could not buy that.", 'error');
   } finally {
     cs.busy = '';
     paint();
@@ -636,7 +636,7 @@ async function setFreeze(cards, until) {
     if (!told && typeof window.bankRefresh === 'function') window.bankRefresh();
     say(freezeToast(cards === 'all', list.length, real), 'success');
   } catch (err) {
-    say((err && err.message) || "Couldn't do that.", 'error');
+    say((err && err.message) || "Could not do that.", 'error');
   } finally {
     cs.busy = '';
     paint();

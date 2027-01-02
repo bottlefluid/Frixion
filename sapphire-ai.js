@@ -325,7 +325,7 @@
     }
     if (state.mode === 'code' && state.env === 'cloud' && state.ghStatus && !state.ghStatus.connected) {
       b.className = 'sai-banner';
-      b.innerHTML = '<span>Connect GitHub in <strong>Settings &gt; Applications</strong> to run Sapphire Code in the Cloud, or switch to Local PC Folder.</span><button type="button" class="btn-primary" id="sai-banner-apps-btn">Connect GitHub</button>';
+      b.innerHTML = '<span>Connect GitHub in <strong>Settings, Applications</strong> to run Sapphire Code in the Cloud, or switch to Local PC Folder.</span><button type="button" class="btn-primary" id="sai-banner-apps-btn">Connect GitHub</button>';
       const btn = el('sai-banner-apps-btn');
       if (btn) btn.onclick = openGithubSettings;
       return;
@@ -555,7 +555,7 @@
         : (state.ghStatus.repos || []);
       if (ghLine) ghLine.textContent = allowed.length
         ? `Connected as @${state.ghStatus.login} (${allowed.length} repo${allowed.length === 1 ? '' : 's'})`
-        : `Connected as @${state.ghStatus.login}, but 0 repos are enabled in Settings > Applications.`;
+        : `Connected as @${state.ghStatus.login}, but 0 repos are enabled in Settings, Applications.`;
       if (repoWrap) repoWrap.classList.toggle('hidden', !allowed.length);
       if (brWrap) brWrap.classList.toggle('hidden', !allowed.length);
       if (repoSel && allowed.length) {
@@ -571,7 +571,7 @@
         brSel.innerHTML = brs.map(b => `<option value="${escHtml(b)}"${b === state.ghBranch ? ' selected' : ''}>${escHtml(b)}</option>`).join('');
       }
     } else {
-      if (ghLine) ghLine.textContent = 'GitHub not connected yet. Link your account in Settings > Applications.';
+      if (ghLine) ghLine.textContent = 'GitHub not connected yet. Link your account in Settings, Applications.';
       if (repoWrap) repoWrap.classList.add('hidden');
       if (brWrap) brWrap.classList.add('hidden');
     }
@@ -594,7 +594,7 @@
     const cid = ch.id, p = { ...state.picks[cid], ...patch };
     state.picks[cid] = p;
     orbsCall('ai', { action: 'update_chat', chatId: cid, ...patch })
-      .catch(err => toast(err.message || 'Could not update conversation.', 'err'))
+      .catch(err => toast(err.message || 'Could not update conversation.', 'error'))
       .finally(() => { if (state.picks[cid] === p) delete state.picks[cid]; });
   }
 
@@ -799,7 +799,7 @@
         } else if (isLast && !state.sending && (!ch.run || ch.run.status === 'waiting_question')) {
           const optsHtml = (m.question.options || []).map(o => `<button type="button" class="sai-q-opt" data-ans="${escHtml(o.label)}"><strong>${escHtml(o.label)}</strong>${o.desc ? `<span>${escHtml(o.desc)}</span>` : ''}</button>`).join('');
           const custHtml = m.question.allowCustom !== false
-            ? `<div class="sai-q-custom-row"><input type="text" id="sai-q-custom-inp" placeholder="Or type your own answer..."><button type="button" class="btn-primary slim" id="sai-q-custom-btn">Answer</button></div>`
+            ? `<div class="sai-q-custom-row"><input type="text" id="sai-q-custom-inp" placeholder="Or type your own answer"><button type="button" class="btn-primary slim" id="sai-q-custom-btn">Answer</button></div>`
             : '';
           qHtml = `<div class="sai-question-card" id="sai-question-card"><div class="sai-q-prompt">${escHtml(m.question.prompt)}</div><div class="sai-q-opts">${optsHtml}</div>${custHtml}</div>`;
         }
@@ -1066,7 +1066,7 @@
       url.searchParams.set('sapphire', chat.id);
       const w = window.open(url.toString(), '_blank');   // (with 'noopener' it always gives null)
       if (w) w.opener = null;
-      else toast('Allow popups to open this chat in a new window.', 'err');
+      else toast('Allow popups to open this chat in a new window.', 'error');
       return;
     }
     if (act === 'unread') { commitChatPatch(cid, { unread: !chat.unread }); return; }
@@ -1098,7 +1098,7 @@
       if (at !== -1) for (const k of Object.keys(patch)) state.chats[at] = { ...state.chats[at], [k]: prev[k] };
       renderSidebar();
       renderMessages();
-      toast(err.message || 'Could not update conversation.', 'err');
+      toast(err.message || 'Could not update conversation.', 'error');
     }
   }
 
@@ -1183,7 +1183,7 @@
       toast('Local folder access requires Chrome/Edge or the Frixion Desktop App. Cloud (GitHub) works anywhere.', 'info');
     } catch (err) {
       if (err && err.name === 'AbortError') return;
-      toast((err && err.message) || 'Could not open PC folder.', 'err');
+      toast((err && err.message) || 'Could not open PC folder.', 'error');
     }
   }
 
@@ -1361,7 +1361,7 @@
         state.selectedModel = modelById(null).id;
       }
     } catch (err) {
-      if (myUid === uid) toast(err.message || 'Could not load SapphireAI.', 'err');
+      if (myUid === uid) toast(err.message || 'Could not load SapphireAI.', 'error');
     } finally {
       if (myUid === uid) { state.loading = false; renderAll(); }   // (logging out resets it for the next account)
     }
@@ -1388,7 +1388,7 @@
         if (state.activeChatId === cid) state.activeChatId = null;
         renderAll();
       } catch (err) {
-        toast(err.message || 'Could not delete chat.', 'err');
+        toast(err.message || 'Could not delete chat.', 'error');
       }
     };
     if (typeof confirmAction === 'function') {
@@ -1410,7 +1410,7 @@
             state.activeChatId = null;
             renderAll();
           } catch (err) {
-            toast(err.message || 'Could not clear chats.', 'err');
+            toast(err.message || 'Could not clear chats.', 'error');
           }
         },
       });
@@ -1598,12 +1598,12 @@
 
     const lim = currentLimits();
     if (lim.maxPromptChars != null && prompt.length > lim.maxPromptChars) {
-      toast(`Messages can be up to ${lim.maxPromptChars.toLocaleString('en-US')} characters.`, 'err');
+      toast(`Messages can be up to ${lim.maxPromptChars.toLocaleString('en-US')} characters.`, 'error');
       return;
     }
     const mCfg = modelById(state.selectedModel);
     if ((mCfg.premiumOnly || mCfg.legacy) && !hasPremiumAccess()) {
-      toast(`${mCfg.name} requires Frixion Plus.`, 'err');
+      toast(`${mCfg.name} requires Frixion Plus.`, 'error');
       openPremiumUpgrade();
       return;
     }
@@ -1611,12 +1611,12 @@
     if (state.mode === 'code') {
       if (state.env === 'cloud') {
         if (!state.ghStatus || !state.ghStatus.connected) {
-          toast('Connect GitHub in Settings > Applications first (or switch to Local PC Folder).', 'err');
+          toast('Connect GitHub in Settings, Applications first (or switch to Local PC Folder).', 'error');
           openGithubSettings();
           return;
         }
         if (!state.ghRepo) {
-          toast('Select a GitHub repository in the Environment menu first.', 'err');
+          toast('Select a GitHub repository in the Environment menu first.', 'error');
           return;
         }
       } else if (!state.localFolder) {
@@ -1728,7 +1728,7 @@
         if (err && err.quota) state.quota = err.quota;
         if (err && err.limits) state.limits = err.limits;
         if (err && err.configured === false) state.configured = false;
-        toast((err && err.message) || 'Sapphire could not answer right now.', 'err');
+        toast((err && err.message) || 'Sapphire could not answer right now.', 'error');
         if (err && (err.code === 'AI_MODEL_PREMIUM' || err.code === 'AI_CHAT_LIMIT' || err.code === 'AI_PROMPT_LIMIT')) {
           if (!hasPremiumAccess()) openPremiumUpgrade();
         }
@@ -1778,7 +1778,7 @@
         if (Array.isArray(done.chats)) setChats(done.chats);
       }
     } catch (err) {
-      if (!err || err.name !== 'AbortError') toast((err && err.message) || 'Could not submit answer.', 'err');
+      if (!err || err.name !== 'AbortError') toast((err && err.message) || 'Could not submit answer.', 'error');
       if (state.activeRunId) setTimeout(() => { if (!state.sending) loadStatus(); }, 250);   // (it did arrive: the server knows how far it got)
       else if (ch) {   // the question is open again
         const at = ch.messages.indexOf(sent);
@@ -1822,7 +1822,7 @@
         if (Array.isArray(done.chats)) setChats(done.chats);
       }
     } catch (err) {
-      if (!err || err.name !== 'AbortError') toast((err && err.message) || 'Could not apply changes.', 'err');
+      if (!err || err.name !== 'AbortError') toast((err && err.message) || 'Could not apply changes.', 'error');
       if (state.activeRunId) setTimeout(() => { if (!state.sending) loadStatus(); }, 250);
     } finally {
       if (state.activeAbort === ac) state.activeAbort = null;
@@ -1888,7 +1888,7 @@
       navigator.clipboard.writeText(pre.textContent || '').then(() => {
         btn.textContent = 'Copied';
         setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
-      }).catch(() => toast('Could not copy code.', 'err'));
+      }).catch(() => toast('Could not copy code.', 'error'));
     });
     if (send) send.onclick = () => ((state.sending || isChatActivelyRunning(activeChat())) ? stopGeneration() : sendPrompt());
 
@@ -2074,7 +2074,7 @@
   window.openSapphireAI = async function openSapphireAI(initialChatId, opts = null) {
     if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('open SapphireAI')) return;
     if (typeof myUid !== 'string' || !myUid) {
-      toast('Sign in to use SapphireAI.', 'err');
+      toast('Sign in to use SapphireAI.', 'error');
       return;
     }
     if (typeof aiAgeOk === 'function' && !aiAgeOk(() => window.openSapphireAI(initialChatId, opts))) return;

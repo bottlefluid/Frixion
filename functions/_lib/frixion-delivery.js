@@ -684,7 +684,7 @@ async function freezeOnce(env, b, deps, me, now, ctx) {
   if (!sel) deps.fail(400, 'Pick which cards to freeze.');
   const absoluteZero = hasAbsoluteZero(hkDoc);
   const readyAt = absoluteZero || !d.freezerAt ? 0 : d.freezerAt + DELIVERY_FREEZER_MS;
-  if (readyAt > now) deps.fail(429, `Your freezer is cooling down. Try again in ${Math.ceil((readyAt - now) / 1000)} seconds.`, { readyAt });
+  if (readyAt > now) deps.fail(429, `Your freezer is cooling down. Try again in ${Math.ceil((readyAt - now) / 1000)} ${readyAt - now <= 1000 ? 'second' : 'seconds'}.`, { readyAt });
   const mainId = wDoc && wDoc.data ? String(wDoc.data.mainCardId || (Array.isArray(wDoc.data.cardIds) && wDoc.data.cardIds[0]) || '') : '';
   const pickOrbs = sel === 'all' || sel.has('orbs') || (!!mainId && sel.has(mainId));
   // The card that paid portion n of entry e on `doc`'s list: the number kept in that list owner's pay map (theirs:

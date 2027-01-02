@@ -516,7 +516,7 @@ function renderCardDrawerHTML(c) {
     return `<div class="bc-drawer" data-drawer="${e(c.id)}">
       <div class="bc-drawer-title">Load Funds onto ${e(c.brandName)} •••• ${e(c.number.slice(-4))}</div>
       <div class="bc-drawer-row">
-        <input type="number" id="bcd-amount" class="fld-input" min="1" placeholder="Amount in Orbs (e.g. 1000)">
+        <input type="number" inputmode="numeric" id="bcd-amount" class="fld-input" min="1" placeholder="Amount in Orbs (e.g. 1000)">
         <button type="button" class="btn-accent-inline" id="bcd-submit">Load</button>
         <button type="button" class="btn-secondary slim" id="bcd-close">Cancel</button>
       </div>
@@ -526,7 +526,7 @@ function renderCardDrawerHTML(c) {
     return `<div class="bc-drawer" data-drawer="${e(c.id)}">
       <div class="bc-drawer-title">Move Orbs back to Main Frixion Bank Debit Card</div>
       <div class="bc-drawer-row">
-        <input type="number" id="bcd-amount" class="fld-input" min="1" max="${Math.floor(Number(c.balance) || 0)}" value="${Math.floor(Number(c.balance) || 0)}" placeholder="Amount">
+        <input type="number" inputmode="numeric" id="bcd-amount" class="fld-input" min="1" max="${Math.floor(Number(c.balance) || 0)}" value="${Math.floor(Number(c.balance) || 0)}" placeholder="Amount">
         <button type="button" class="btn-accent-inline" id="bcd-submit">Move to Main</button>
         <button type="button" class="btn-secondary slim" id="bcd-close">Cancel</button>
       </div>
@@ -536,7 +536,7 @@ function renderCardDrawerHTML(c) {
     return `<div class="bc-drawer" data-drawer="${e(c.id)}">
       <div class="bc-drawer-title">Pay Credit Balance (Owed: ${fmtExact(c.owed)})</div>
       <div class="bc-drawer-row">
-        <input type="number" id="bcd-amount" class="fld-input" min="1" max="${Math.ceil(Number(c.owed) || 0)}" value="${Math.ceil(Number(c.owed) || 0)}" placeholder="Amount">
+        <input type="number" inputmode="numeric" id="bcd-amount" class="fld-input" min="1" max="${Math.ceil(Number(c.owed) || 0)}" value="${Math.ceil(Number(c.owed) || 0)}" placeholder="Amount">
         <button type="button" class="btn-accent-inline" id="bcd-submit">Pay</button>
         <button type="button" class="btn-secondary slim" id="bcd-payfull">Pay Full</button>
         <button type="button" class="btn-secondary slim" id="bcd-close">Cancel</button>
@@ -813,8 +813,8 @@ function renderBankCreateTab(wrap) {
       <div class="bank-sec-title">Brand</div>
       <div class="bank-brand-grid">${brandBtns}</div>
       ${t === 'credit'
-        ? `<div class="field"><label for="bc-create-limit">Spending Limit (optional)</label><input type="number" id="bc-create-limit" min="1" value="${e(state.draft.limit || '')}" placeholder="No limit (leave blank)"></div>`
-        : `<div class="field"><label for="bc-create-amount">${t === 'gift' ? 'Gift Amount (min 10 Orbs)' : 'Opening Deposit (0+ Orbs)'}</label><input type="number" id="bc-create-amount" min="${t === 'gift' ? 10 : 0}" value="${e(state.draft.amount != null ? state.draft.amount : t === 'gift' ? 500 : 1000)}"></div>`}
+        ? `<div class="field"><label for="bc-create-limit">Spending Limit (optional)</label><input type="number" inputmode="numeric" id="bc-create-limit" min="1" value="${e(state.draft.limit || '')}" placeholder="No limit (leave blank)"></div>`
+        : `<div class="field"><label for="bc-create-amount">${t === 'gift' ? 'Gift Amount (min 10 Orbs)' : 'Opening Deposit (0+ Orbs)'}</label><input type="number" inputmode="numeric" id="bc-create-amount" min="${t === 'gift' ? 10 : 0}" value="${e(state.draft.amount != null ? state.draft.amount : t === 'gift' ? 500 : 1000)}"></div>`}
       <div class="field"><label for="bc-create-note">Label / Memo (optional)</label><input type="text" id="bc-create-note" maxlength="60" value="${e(state.draft.note || '')}" placeholder="${t === 'gift' ? 'e.g. Birthday Gift' : 'e.g. Shopping Card'}"></div>
       <button type="button" class="btn-accent-inline" id="bc-issue-btn">Issue ${e(b.name)} ${t === 'gift' ? 'Gift Card' : t === 'credit' ? 'Credit Card' : 'Debit Card'}</button>
     </div>

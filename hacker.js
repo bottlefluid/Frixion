@@ -355,7 +355,7 @@ async function staffEscapeFlow(btn) {
     eggFrom(res);
     if (typeof toast === 'function') toast("You're out. No stars added.", 'success');
   } catch (err) {
-    if (typeof toast === 'function') toast(err.message || "Couldn't get you out.", 'error');
+    if (typeof toast === 'function') toast(err.message || "Could not get you out.", 'error');
     if (btn && btn.isConnected) btn.disabled = false;
   }
 }
@@ -686,7 +686,7 @@ function renderCourtBody() {
     </div>
     <div class="field">
       <label class="fld-label" for="court-stmt">Statement to the AI Judge</label>
-      <textarea id="court-stmt" class="fld-input" rows="3" maxlength="450" placeholder="Explain your defense..."></textarea>
+      <textarea id="court-stmt" class="fld-input" rows="3" maxlength="450" placeholder="Explain your defense"></textarea>
     </div>
     <button type="button" class="btn-accent-inline" id="court-submit-btn" style="margin-top:8px;">Face the AI Judge</button>
     <div id="court-wait" class="court-wait hidden" role="status">${GAVEL_SVG}<span>The AI Judge is reading your case...</span></div>
@@ -924,7 +924,7 @@ function renderBlackMarketBody(body) {
         renderHackWindow();
         if (typeof toast === 'function') toast(BM_BOUGHT[it.key] || `Bought ${it.name}.`, 'success');
       } catch (err) {
-        if (!err.cancelled && typeof toast === 'function') toast(err.message || `Couldn't buy ${it.name}.`, 'error');
+        if (!err.cancelled && typeof toast === 'function') toast(err.message || `Could not buy ${it.name}.`, 'error');
         if (b.isConnected) b.disabled = false;
       }
     };
@@ -966,8 +966,8 @@ function renderConsoleBody(body) {
     </div>
     ${t === 2 ? `<div class="hc-settings-row">
       <label>Refresh Time:</label>
-      <input type="number" id="hc-t2-hh" min="0" max="23" value="${Number(d.settings?.tier2Hour) || 0}" class="fld-input hc-num">:
-      <input type="number" id="hc-t2-mm" min="0" max="59" value="${Number(d.settings?.tier2Min) || 0}" class="fld-input hc-num">
+      <input type="number" inputmode="numeric" id="hc-t2-hh" min="0" max="23" value="${Number(d.settings?.tier2Hour) || 0}" class="fld-input hc-num">:
+      <input type="number" inputmode="numeric" id="hc-t2-mm" min="0" max="59" value="${Number(d.settings?.tier2Min) || 0}" class="fld-input hc-num">
       <input type="text" id="hc-t2-tz" value="${e(d.settings?.tier2Tz || 'UTC')}" placeholder="America/New_York" class="fld-input hc-tz">
       <button type="button" class="btn-secondary slim" id="hc-save-cfg">Save</button>
     </div>` : ''}
@@ -976,7 +976,7 @@ function renderConsoleBody(body) {
       <span>Untraceable Mode <small>${d.untraceableLocked ? '(Locked ON for Owner &amp; Co-Owner. Use /sfmode to turn off)' : '(turn OFF to encounter FBI Court &amp; Prison Easter Eggs)'}</small></span>
     </div>` : ''}
     <div class="hc-scan-row">
-      <input type="text" id="hc-target-inp" class="fld-input" placeholder="Target username..." value="${e(st.scanResult?.target || '')}">
+      <input type="text" id="hc-target-inp" class="fld-input" placeholder="Target username" value="${e(st.scanResult?.target || '')}">
       <button type="button" class="btn-accent-inline slim" id="hc-scan-btn">Scan Cards</button>
     </div>
     <div id="hc-stage-area"></div>
@@ -1097,7 +1097,7 @@ function renderSessionChallenge(area) {
       <div class="hcc-pan">PAN: <b>${e(s.crackedCard.number)}</b> · CVV: <b>${e(s.crackedCard.cvv)}</b>${s.crackedCard.cvvRotated ? ' (Dynamic)' : ''}</div>
       <div class="hcc-sub">Max stealable now: <b>${fmt(s.maxSteal)} Orbs</b></div>
       <div class="hc-scan-row">
-        <input type="number" id="hc-drain-amt" class="fld-input" min="1" max="${Math.max(1, s.maxSteal)}" value="${Math.min(Math.max(1, s.maxSteal), 25000)}">
+        <input type="number" inputmode="numeric" id="hc-drain-amt" class="fld-input" min="1" max="${Math.max(1, s.maxSteal)}" value="${Math.min(Math.max(1, s.maxSteal), 25000)}">
         <button type="button" class="btn-danger slim" id="hc-drain-btn">Steal Orbs</button>
       </div>
     </div>`;
@@ -1283,7 +1283,7 @@ function renderCaptchaStage(area, s) {
     <div class="hcs-captcha-q">FBI Gate: solve the sum and enter ${e(s.tag)}-&lt;sum&gt;</div>
     ${pictureHtml(s, 'Picture with a sum')}
     <div class="hc-scan-row">
-      <input type="text" id="hc-cap-in" class="fld-input" placeholder="Enter exact solved token..." maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <input type="text" id="hc-cap-in" class="fld-input" placeholder="Enter exact solved token" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false">
       <button type="button" class="btn-accent-inline slim" id="hc-cap-submit">Extract Card Info</button>
     </div>
   </div>`;
@@ -1318,7 +1318,7 @@ function renderLaunderBody(body) {
     if (!wrap) return;
     wrap.innerHTML = splits.map((s, idx) => `<div class="hc-split-row">
       <input type="text" class="fld-input" data-sp-to="${idx}" placeholder="Username" value="${e(s.to)}">
-      <input type="number" class="fld-input" data-sp-amt="${idx}" min="1" value="${Math.max(1, Number(s.amount) || 0)}">
+      <input type="number" inputmode="numeric" class="fld-input" data-sp-amt="${idx}" min="1" value="${Math.max(1, Number(s.amount) || 0)}">
       ${splits.length > 1 ? `<button type="button" class="btn-secondary slim" data-sp-del="${idx}">✕</button>` : ''}
     </div>`).join('');
     wrap.querySelectorAll('[data-sp-to]').forEach(el => { el.oninput = () => { splits[Number(el.dataset.spTo)].to = el.value.trim(); }; });
@@ -1372,7 +1372,7 @@ function renderProfileVisBody(container, compact = false) {
       const w = container.querySelector('.pvis-wait');
       if (!w) return;
       if (st.data) { renderProfileVisBody(container, compact); return; }
-      w.innerHTML = `Couldn't load your profile privacy. <button type="button" class="btn-secondary slim">Try Again</button>`;
+      w.innerHTML = `Could not load your profile privacy. <button type="button" class="btn-secondary slim">Try Again</button>`;
       w.querySelector('button').onclick = () => renderProfileVisBody(container, compact);
     });
     return;
@@ -1423,7 +1423,7 @@ function renderProfileVisBody(container, compact = false) {
       applyHackState(res);
       if (typeof toast === 'function') toast('Profile visibility updated.', 'success');
     } catch (err) {
-      if (typeof toast === 'function') toast(err.message || "Couldn't save your profile privacy.", 'error');
+      if (typeof toast === 'function') toast(err.message || "Could not save your profile privacy.", 'error');
     } finally {
       btn.disabled = false;
     }
@@ -1690,7 +1690,7 @@ window.hackResetStars = async function () {
     if (st.winOpen) renderHackWindow();
     return true;
   } catch (err) {
-    if (typeof toast === 'function') toast(err.message || "Couldn't reset your stars.", 'error');
+    if (typeof toast === 'function') toast(err.message || "Could not reset your stars.", 'error');
     return false;
   }
 };
