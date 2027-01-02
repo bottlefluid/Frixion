@@ -173,7 +173,8 @@ function lying(dt, t) {
 }
 function tick(g1, dt, t) {
   if (!w) return; const p = g.run.pos; tick2 = tick2 <= 0 ? 0.1 : tick2 - dt; w.c += dt * (g.own.time ? 0 : 1); if (dead || g.t - hurtAt > 7 && w.hp < maxHp() / 2) { if (!dead) w.hp = min(maxHp() / 2, w.hp + dt * 2.4); } hot -= dt; g.face1 = null; g.moves = M;
-  if (T) T.tick(dt, t); else { runTick(dt, t); lying(dt, t); camp.tick(dt, t, p); map.gate; }
+  if (T) { T.tick(dt, t); if (T && !going && !dead && g.mode === 'play' && p.z > 1.2 && p.z < 30 && abs(p.x) < 12 && p.y > -30) leave(); }   // (whoever walks out of the front door is outside)
+  else { runTick(dt, t); lying(dt, t); camp.tick(dt, t, p); map.gate; }
   folk.tick(dt); rubble.tick(dt); lockTick(dt); mirror(dt); send(dt); g.ui.bar('hp', w.hp, maxHp()); g.ui.bar('breath', M.breath, maxBreath());
   if (tick2 <= 0) { marks(); const q = goal(), l = []; if (q) l.push({ k: 'goal', t: q.t }); else if (w.end) { for (const [n, k1, of] of [['Golden Frogs', 'frog', R.FROGS], ['Treasures', 'relic', 20], ['Diary pages', 'page', 12], ['Sun Flowers', 'flower', 8], ['Runs in silver', 'trial', 8]]) if (w[k1].length < of) l.push({ k: k1, t: n, n: w[k1].length, of }); } g.ui.goals(l); g.ui.edge(w.hp < 30 ? (1 - w.hp / 30) * 0.7 : 0); }
   if (!T) { const a = areaAt(p.x, p.z); if (a !== area) { areaT += dt; if (areaT > 0.8) { area = a; areaT = 0; if (!w.seen.includes(a)) { w.seen.push(a); g.ui.big(a); } else g.ui.name(a); } } else areaT = 0; }

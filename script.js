@@ -3617,6 +3617,7 @@ const BATCHES = [
     'Reduce screen shake in Settings, Accessibility counts in the 3D games too, and Epilepsy mode turns off the flashes in Overcontrol RNG.',
     'You can no longer fall out of the Main Hall or through the ground at the end of the corn field in Unusual Events.',
     'Notifications for new messages go out faster.',
+    'Sapphire answers questions about the Main Hall again, and two people who send each other a friend request in the same moment become friends.',
   ] },
   { date: '2027-01-01', notes: [
     'Sapphire runs on new models and answers better. If one is busy, another one answers.',
@@ -4147,6 +4148,9 @@ document.addEventListener('keydown', e => {
   if (!top || !(t.contains(top) || top.contains(t))) return;
   e.preventDefault(); t.click();
 });
+
+// Something that is only sometimes a button: the keyboard reaches it just then.
+function asButton(el, on) { if (on) { el.setAttribute('role', 'button'); el.tabIndex = 0; } else { el.removeAttribute('role'); el.removeAttribute('tabindex'); } }
 
 // A message's text as it shows: formatted, or exactly as typed when it was sent with /raw (v4.60).
 function msgTextHTML(m) { return m && m.raw ? esc(String(m.text || '')) : renderMessageText(m.text); }
@@ -8652,7 +8656,7 @@ function showHomeView() {
   $('rail-home').classList.add('active');
   document.querySelectorAll('#server-rail-list .rail-item').forEach(e => e.classList.remove('active'));
   $('side-header-title').textContent = 'Direct Messages';
-  $('side-header-chevron').classList.add('hidden');
+  $('side-header-chevron').classList.add('hidden'); asButton($('side-header'), false);
   closeServerMenu();
   $('dm-list').classList.remove('hidden');
   $('channel-list').classList.add('hidden');
@@ -10850,7 +10854,7 @@ function paintProfileText(p, isSelf) {
   $('profile-pronouns').textContent = p.pronouns || '';
   $('profile-pronouns').classList.toggle('hidden', !p.pronouns);
   $('profile-bio-view').textContent = p.bio || 'Tell people about yourself';
-  $('profile-bio-view').classList.toggle('empty', !p.bio);
+  $('profile-bio-view').classList.toggle('empty', !p.bio); asButton($('profile-bio-view'), isSelf); asButton($('profile-name-block'), isSelf);
   $('profile-bio-part').classList.toggle('hidden', !p.bio && !isSelf);
 }
 // The buttons under the name. One that opens a window of its own closes the profile first (v4.66, request 38), instead of
@@ -12226,8 +12230,11 @@ function friendBatch(mine, theirs, username) {
   batch.update(db.collection('users').doc(username), theirs);
   return batch.commit();
 }
-function sendFriendRequest(username) {
-  return friendBatch({ outgoingRequests: FieldValue.arrayUnion(username) }, { incomingRequests: FieldValue.arrayUnion(myUid) }, username);
+async function sendFriendRequest(username) {
+  await friendBatch({ outgoingRequests: FieldValue.arrayUnion(username) }, { incomingRequests: FieldValue.arrayUnion(myUid) }, username);
+  // Both asked each other in the same moment: that is a yes from both. (One of the two writes it.)
+  const both = () => (myProfile.incomingRequests || []).includes(username) && (myProfile.outgoingRequests || []).includes(username);
+  setTimeout(() => { if (myUid < username && both()) respondFriendRequest(username, true); }, 900); setTimeout(() => { if (both()) respondFriendRequest(username, true); }, 2500);
 }
 async function respondFriendRequest(username, accept) {
   try {
@@ -12361,7 +12368,7 @@ async function selectServer(server) {
   railGamesOn(false);
   [...$('server-rail-list').children].forEach(el => { if (el.dataset.id === server.id) el.classList.add('active'); });
   $('side-header-title').textContent = server.name;
-  $('side-header-chevron').classList.remove('hidden');
+  $('side-header-chevron').classList.remove('hidden'); asButton($('side-header'), true);
   closeServerMenu();
   updateChannelManageButtons();
   maybeMigrateEveryonePerms(server);
@@ -13755,7 +13762,7 @@ function refreshChannelComposerState() {
   $('chat-header-topic').textContent = topic;
   $('chat-header-topic').title = thread ? `Back to #${channel.name}` : topic;
   $('chat-header-topic').classList.toggle('hidden', !topic);
-  $('chat-header-topic').classList.toggle('is-parent-link', !!thread);
+  $('chat-header-topic').classList.toggle('is-parent-link', !!thread); asButton($('chat-header-topic'), !!thread);
   const dcPill = $('chat-header-discord'), linked = !thread && bridgeLinked(channel);
   dcPill.classList.toggle('hidden', !linked);
   if (linked) dcPill.title = `Linked with #${channel.discord.name || 'channel'} on Discord: messages here also appear there`;

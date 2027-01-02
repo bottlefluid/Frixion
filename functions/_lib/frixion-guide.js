@@ -7,7 +7,9 @@ import { AURAS, WEATHERS, POTIONS, GEARS, SIDE_QUESTS, isSpecial } from '../../g
 import { GLOVES } from '../../games/slapfall/rules.js';
 import { FLOORS, EVENTS, ITEMS as UE_ITEMS } from '../../games/unusual/rules.js';
 import { COMPANIES, COURSES, JOBS, PLANS, BUSINESSES } from '../../jobs/rules.js';
-import { SHOPS, GOODS } from '../../games/hall/rules.js';
+import { SHOPS } from '../../games/hall/rules.js';
+import { HALL_GOODS } from '../../games/hall/goods.js';
+import { HALL_ITEMS } from '../../games/avatar/hall-items.js';
 import { BOOK } from './frixion-book.js';
 import { RECIPES, BUILDS, ROLES, BOSS, BEASTS, GOALS } from '../../games/monthly/freeze/rules.js';
 
@@ -124,6 +126,7 @@ const MANUAL = [
 // [what a question has to say, the facts]. Nothing hidden: no easter eggs, no secret auras, biomes or potions.
 const num = n => Number(n).toLocaleString('en-US'), names = (o, of) => Object.entries(o || {}).map(([k, n]) => `${n} ${of[k] || k}`).join(', ');
 const AURA_NAME = Object.fromEntries(AURAS.map(a => [a.id, a.name])), COURSE = Object.fromEntries(COURSES.map(c => [c.id, c.name])), CO = Object.fromEntries(COMPANIES.map(c => [c.id, c.name]));
+const HALL = [...HALL_GOODS, ...HALL_ITEMS];
 const TOPICS = [
   [/\b(?:ocrng|overcontrol|ob+y|obbies|parkour|obstacle|quests?|plaza|mountain|bell|fish\w*|dock|stella|jester|mari|jake|nova|finn|marlin|ghost|graveyard|tower|lagoon|waterfall|workshop|daily shop|map|island)\b/i, () => 'OVERCONTROL RNG, THE MAP. The Sky Parkour is the obby of the game: 20 floating islands south-west of the plaza, up to a platform at the top, which gives +30% luck for 1 minute each time. '
     + 'In the middle is the plaza with the Quest Board (3 daily quests) and the stats board. Around it: Mari sells items, Jake\'s Workshop crafts gear, Nova has the Daily Shop. At the dock Old Finn gives a quest and Marlin buys fish. Fishing spots: the dock, Tower Creek, Sunset Lagoon and the Waterfall Pool. '
@@ -139,10 +142,10 @@ const TOPICS = [
   [/\b(?:jobs?|work|shifts?|courses?|diploma|school|education|career|hir(?:e|ed|ing)|interviews?|salary|cook|chef|cashier|dispatcher|clerk|bookkeeper|accountant|proofreader|editor|guard|tester|developer|engineer|stocks?|invest\w*|shares?|frixion 500|business(?:es)?|long-?term|bonds?|funds?)\b/i, () => 'JOBS. Pay for a good shift in Orbs, and what the job needs: '
     + JOBS.map(j => `${j.title} at ${CO[j.co]} ${num(j.pay)}${j.needs.course || j.needs.here || j.needs.shifts ? ` (${[j.needs.course && COURSE[j.needs.course], j.needs.shifts && `${j.needs.shifts} good shifts anywhere`, j.needs.here && `${j.needs.here} good shifts in the same field`].filter(Boolean).join(', ')})` : ''}`).join('; ')
     + '. Courses: ' + COURSES.map(c => `${c.name} (${c.price ? num(c.price) + ' Orbs' : 'free'}, ${c.lessons.length} lessons${c.needs ? `, after the ${COURSE[c.needs]}` : ''})`).join('; ') + '. There are 4 hours between two lessons.'
-    + ' Plans: ' + PLANS.map(x => `${x.name}, ${x.days} days, ${x.fixed ? `${x.fixed}% for sure` : x.range ? `${x.range[0]}% to ${x.range[1]}%` : 'from half of it lost to 250%'}`).join('; ')
+    + ' Plans: ' + PLANS.map(x => `${x.name}, ${x.days} days, ${x.fixed ? `${x.fixed}% guaranteed` : x.range ? `${x.range[0]}% to ${x.range[1]}%` : 'from half of it lost to 250%'}`).join('; ')
     + '. Businesses: ' + BUSINESSES.map(x => `${x.name} ${num(x.price)} Orbs, brings ${num(x.day)} a day at level 1`).join('; ') + '. Nobody can know which stock goes up.'],
   [/\b(?:garden|gag|seeds?|plants?|sheckles?|sprinklers?|pets?)\b/i, () => 'GROW A GARDEN. Seeds (price, time, what one sells for in Sheckles): Carrot 10, 8 s, 18; Strawberry 30, 14 s, 55; Blueberry 75, 22 s, 140; Tomato 200, 34 s, 380; Corn 500, 48 s, 980; Watermelon 1,500, 75 s, 3,000; Pumpkin 5,000, 110 s, 11,000; Apple 12,000, 150 s, 28,000; Pineapple 35,000, 200 s, 86,000; Grape 90,000, 270 s, 240,000; Mango 250,000, 360 s, 720,000; Dragon Fruit 700,000, 480 s, 2,200,000. Sprinklers make a plant grow faster and heavier: Basic 1,500, Advanced 8,000, Godly 40,000, Master 150,000. Pets raise what everything sells for: Snail 3%, Bunny 6%, Cat 10%, Dog 15%, Fox 25%. Staff can add more or change prices.'],
-  [/\b(?:main hall|hall|mall|atms?|cash)\b/i, () => 'MAIN HALL. Shops: ' + SHOPS.map(x => `${x.name} (${x.up ? 'upper' : 'ground'} floor)`).join(', ') + '. Cash Orbs come from the ATMs. Its phone has Frixion Cash, Frixion Music and Frixion itself. What is sold: ' + GOODS.map(x => `${x.name} ${num(x.price)}`).join(', ') + '.'],
+  [/\b(?:main hall|hall|mall|atms?|cash)\b/i, () => 'MAIN HALL. Shops: ' + SHOPS.map(x => `${x.name} (${x.up ? 'upper' : 'ground'} floor)`).join(', ') + '. Cash Orbs come from the ATMs. Its phone has Frixion Cash, Frixion Music and Frixion itself. What is sold: ' + HALL.map(x => `${x.name} ${num(x.price)}`).join(', ') + '.'],
   [/\b(?:freeze|99n?|99 nights|nights|camp(?:fire)?|sleds?|wolves|rime|workbench|embers?|sacks?|axe)\b/i, () => { const g = GAMES.find(x => x.id === 'freeze'); if (!(Date.now() >= g.open && Date.now() < g.close)) return ''; const W = { wood: 'Wood', scrap: 'Scrap', cloth: 'Cloth', pelt: 'Pelts', coal: 'Coal', oil: 'Oil', shard: 'Frost Shards', bearpelt: 'Bear Pelts', battery: 'Batteries' };
     return 'THE LONG FREEZE. Keep the campfire burning, feed yourself, and survive 99 nights. F puts what you point at into the sack, the mouse drags things, and fuel burns when it touches the fire. Workbench: ' + RECIPES.map(r => `${r.name} (level ${r.bench}: ${names(r.cost, W)})`).join('; ') + '. Hammer: ' + BUILDS.map(x => `${x.name} (${names(x.cost, W)})`).join('; ')
       + '. Bosses: ' + Object.entries(BOSS).map(([n, id]) => `night ${n} ${BEASTS[id].name}`).join(', ') + '. Embers (1 a night, 5 more every 10th) buy roles: ' + ROLES.filter(r => r.cost).map(r => `${r.name} ${r.cost}`).join(', ') + '. Orbs for all nights together: ' + GOALS.map(x => `${x.at} nights ${num(x.orbs)}`).join(', ') + '.'; }],

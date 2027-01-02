@@ -157,7 +157,7 @@ export async function createBase(g, world, step = async () => {}) {
 
   // ---- what one stands on: flat, as far as the fence and a good way along the runway ----
   const s1 = 14, X0 = O.x - 760, Z0 = -2000, NX = 64, NZ = 286, H = new Float32Array(NX * NZ); for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const x = (X0 + (i + .5) * s1) / U, z = (Z0 + (j + .5) * s1) / U; H[j * NX + i] = x > HOME.x0 - 12 && x < HOME.x1 && abs(z) < HOME.z1 ? y0 : map.ground(x, z) * U; }
-  const land = { S: s1, X0, Z0, NX, NZ, H, ground(x, z) { const i = floor((x - X0) / s1), j = floor((z - Z0) / s1); return i < 0 || j < 0 || i >= NX || j >= NZ ? y0 - 999 : H[j * NX + i]; } }; for (const [x, z, w, d] of [[O.x - 690, 0, 4, 3900], [O.x - 300, 1880, 1200, 4], [O.x - 300, -1880, 1200, 4]]) S.add({ x, z, hx: w / 2, hz: d / 2, ry: 1e-6, y0: y0 - 20, y1: y0 + 80, cam: false });
+  const land = { S: s1, X0, Z0, NX, NZ, H, ground(x, z) { const i = floor((x - X0) / s1), j = floor((z - Z0) / s1); return i < 0 || j < 0 || i >= NX || j >= NZ ? y0 - 999 : H[j * NX + i]; } }; for (const [x, z, w, d] of [[O.x - 690, 0, 4, 3900], [O.x + 132, 0, 4, 3900], [O.x - 280, 1880, 1240, 4], [O.x - 280, -1880, 1240, 4]]) S.add({ x, z, hx: w / 2, hz: d / 2, ry: 1e-6, y0: y0 - 20, y1: y0 + 80, cam: false });
   const B = { root, kit: k, solids: S, land, walk: createWalk(land, S), table, pins, way, dots, beacon,
     // what somebody has done so far
     show(v) { const t = floor(R.next(v) / R.PER), all = R.done(v) >= R.ALL; pins.forEach(({ m, p }, i) => { const done = i < t || all; m.color.set(done ? '#5fa85a' : i === t ? '#f0b030' : '#7d868c'); p.userData.now = i === t && !all; }); wall.draw((c, w, h) => board(c, w, h, v)); },

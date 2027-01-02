@@ -1586,7 +1586,7 @@ body.is-mobile .modal-actions { flex-wrap: wrap; }   /* (Manage Member has up to
 .evt-busy { opacity: .6; pointer-events: none; }
 .fx-test { position: fixed; top: calc(8px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 99990; display: flex; align-items: center; gap: 10px; padding: 5px 5px 5px 14px; border-radius: 8px;
   background: linear-gradient(var(--bg-secondary), var(--bg-secondary)), var(--bg-floating); border: 1px solid var(--divider); box-shadow: 0 6px 20px rgba(0,0,0,.35); font-size: 13px; white-space: nowrap; }
-.fx-test-when { padding: 0; border: 0; background: none; color: var(--text-normal); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.fx-test-when { padding: 0; position: relative; border: 0; background: none; color: var(--text-normal); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
 .dbs-wrong { max-height: 180px; overflow: auto; margin: 10px 0 0; padding: 10px; border-radius: 4px; background: var(--bg-tertiary); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .admin-right { flex: 1; overflow-y: auto; border-left: 1px solid var(--divider); padding-left: 20px; }
 .empty { color: var(--text-faint); font-size: 14px; padding: 10px 0; }
@@ -9278,7 +9278,8 @@ body.is-mobile #buffs-foot button { width: 100%; }
 body.is-mobile :is(.sic-more, .shop-sec-more-link, .privacy-secret-btn, .egg-chip, .eg-obtain-btn, .appicon-chip, .pbadge, .dm-close-btn, .shop-sec-btn, .gg-trade-fill, .price-kind button):not(.hidden) { position: relative; }
 body.is-mobile .dm-close-btn { overflow: visible; }
 body.is-mobile :is(.sic-fav, .sic-more, .shop-sec-more-link, .privacy-secret-btn, .eg-obtain-btn, .dm-close-btn)::after { content: ""; position: absolute; inset: -9px; }
-body.is-mobile :is(.egg-chip, .appicon-chip, .pbadge, .shop-sec-btn, .gg-trade-fill, .price-kind button)::after { content: ""; position: absolute; inset: -8px -2px; }
+body.is-mobile .back-link { position: relative; }
+body.is-mobile :is(.fx-test-when, .back-link, .egg-chip, .appicon-chip, .pbadge, .shop-sec-btn, .gg-trade-fill, .price-kind button)::after { content: ""; position: absolute; inset: -8px -2px; }
 .sic-more:hover { text-decoration: underline; }
 .shop-desc-box { max-width: 480px; width: 100%; }
 .shop-desc-text { max-height: calc(60vh / var(--ui-zoom, 1)); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; font-size: 14px; color: var(--text-normal); }
