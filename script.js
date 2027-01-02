@@ -8733,7 +8733,7 @@ function showCustomizeHalf(half, want) {
 function openAvatarHalf(want) {
   const el = $('cz-avatar'), at = want && (want.item || want.tab || want.group) ? want : null;
   if (!customizeLive) el.innerHTML = czNote('Loading your avatar...');
-  if (!customizeMod) customizeMod = import('./customize.js?v=5').then(m => (customizeLive = m));
+  if (!customizeMod) customizeMod = import('./customize.js?v=6').then(m => (customizeLive = m));
   customizeMod.then(m => (czHalf === 'avatar' ? m.open(el, at) : null)).catch(e => {
     if (!customizeLive) customizeMod = null;
     console.error(e);
@@ -8742,7 +8742,7 @@ function openAvatarHalf(want) {
 }
 function openInventory(el = $('inventory-view')) {   // (or User Settings > Inventory: everything you own)
   if (!inventoryLive) el.innerHTML = czNote('Loading your items...');
-  if (!inventoryMod) inventoryMod = import('./inventory.js?v=6').then(m => (inventoryLive = m));
+  if (!inventoryMod) inventoryMod = import('./inventory.js?v=7').then(m => (inventoryLive = m));
   inventoryMod.then(m => m.open(el)).catch(e => {
     if (!inventoryLive) inventoryMod = null;
     console.error(e);
