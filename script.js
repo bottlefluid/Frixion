@@ -17821,7 +17821,7 @@ function noteComposerTyping() {
 // the sign-in it names can write its own entry (database.rules.json, which also checks n against the sign-in's username
 // claim). An entry only shows if the conversation it names is one of yours with that person in it.
 var typingToMe = {};   // their sign-in -> { c, n, at, seen } (var: the DM list can be drawn before this line has run)
-let typingToRef = null, typingToSent = new Set(), typingToTimer = null, typingDotsSig = '';
+let typingToRef = null, typingToSent = new Set(), typingToTimer = null, typingDotsSig = '', typingToAgain = 0;
 function typingConvKey() {
   if (currentView === 'dm' && currentDMId) return 'dm:' + currentDMId;
   if (currentView === 'groupdm' && currentGroupDMId) return 'gdm:' + currentGroupDMId;
@@ -17868,16 +17868,17 @@ function startTypingToMe() {
       if (typingDraw) typingDraw();
     };
     const drop = snap => { delete typingToMe[snap.key]; typingDotsChanged(); if (typingDraw) typingDraw(); };
-    typingToRef.on('child_added', put, () => {});
-    typingToRef.on('child_changed', put, () => {});
-    typingToRef.on('child_removed', drop, () => {});
+    const mine = typingToRef, lost = () => { if (typingToRef !== mine || typingToAgain) return; typingToAgain = setTimeout(() => { typingToAgain = 0; if (typingToRef === mine) startTypingToMe(); }, 30000); };   // (refused, e.g. while the sign-in is renewed: once more)
+    typingToRef.on('child_added', put, lost);
+    typingToRef.on('child_changed', put, lost);
+    typingToRef.on('child_removed', drop, lost);
   } catch (e) {}
 }
 function stopTypingToMe() {
   if (typingToRef) { try { typingToRef.off(); } catch (e) {} typingToRef = null; }
   Object.keys(typingToMe).forEach(k => delete typingToMe[k]);
   if (typingToTimer) { clearInterval(typingToTimer); typingToTimer = null; }
-  typingDotsSig = '';
+  clearTimeout(typingToAgain); typingToAgain = 0; typingDotsSig = '';
 }
 // The usernames typing to you in one of your DMs (kind 'dm') or groups ('gdm') right now.
 function typersIn(kind, conv) {
@@ -34776,7 +34777,8 @@ function openGame(id) {
 function closeGame() {
   gameBotSet(false);
   GAME_CLEANUPS().forEach(fn => { try { fn(); } catch (e) {} });
-  currentGameId = null; rpcGameStartedAt = 0;
+  currentGameId = null; rpcGameStartedAt = 0; ggVisitEnd();
+  if (!$('confirm-modal').classList.contains('hidden') && $('confirm-modal-title').textContent === 'Visit a Garden') closeModal('confirm-modal');
   if (pendingOrbs()) flushEarn();
   activityRefresh();
   if (gameWin) { gameWin.hidden = true; gameWin.querySelector('#game-stage').innerHTML = ''; }
