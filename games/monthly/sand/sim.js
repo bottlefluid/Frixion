@@ -92,7 +92,7 @@ export function createSim({ b, up = () => 0, on = {}, held = () => 0, rnd = rand
     if (q.heal && f.t <= 0) { f.t = 0.5; let n = 0; for (const o of S.foes) if (o !== f && o.hp < o.max && hypot(o.x - f.x, o.z - f.z) < 15) { o.hp = min(o.max, o.hp + q.heal * 0.5 * S.hard); n++; } if (n) hook('heal', f); }
     if (q.boss) boss(f, q, dt);
     if (f.air) {
-      if (f.aim && (f.aim.dead || (f.aim !== S.keep && S.P.get(f.aim.c) !== f.aim))) f.aim = null; if (!f.aim) f.aim = pieceNear(f.x, f.z, 400, p => p.m || isArm(p.k)) || S.keep; if (f.aim === S.keep || rnd() < 0) f.aim = f.aim; tx = f.aim.x; tz = f.aim.z; const d = hypot(tx - f.x, tz - f.z), near = f.aim === S.keep ? 7 : 2.5;
+      if (f.aim && (f.aim.dead || (f.aim !== S.keep && S.P.get(f.aim.c) !== f.aim))) f.aim = null; if (!f.aim) f.aim = pieceNear(f.x, f.z, 400, p => p.m || isArm(p.k)) || S.keep; tx = f.aim.x; tz = f.aim.z; const d = hypot(tx - f.x, tz - f.z), near = f.aim === S.keep ? 7 : 2.5;
       if (d < near + 1) { v = 0; f.low = min(1, (f.low || 0) + dt * 2); if (f.t <= 0 && f.low > 0.7) { f.t = q.stun ? 2.6 : 1; f.bite = 1; const m = f.aim.m || f.aim.self; if (m) m.stun = max(m.stun, q.stun || 1.2); harm(f.aim, q.dmg * S.hard ** 0.6 * (f.aim === S.keep ? 1.2 : 1), f); hook('bite', f, f.aim); } } else f.low = max(0, (f.low || 0) - dt * 2);
     } else {
       if (c < 0) { tx = KX; tz = KZ; } else {

@@ -23,7 +23,7 @@ export function handrail(k, a, b, y, c = BRASS) { k.tube([[a, y, 0.75], [b, y, 0
 // the elevator's door as a floor sees it: a brass frame with a button beside it. (on the wall with the door, w = 11 wide)
 export function portal(k, { c = BRASS, d = 5.5, tall = 9.5, button = true } = {}) {
   const q = { of: 'metal', solid: false, j: 0 }; for (const s of [-1, 1]) { k.box(s * (d + 0.55), 0, 0.2, 1.1, tall + 0.4, 0.5, c, { ...q, cut: 0.12 }); k.box(s * (d + 0.55), 0.9, 0.46, 0.5, tall - 1.2, 0.16, c, q); k.box(s * (d + 0.55), 0, 0.3, 1.3, 0.9, 0.7, c, q); k.box(s * (d + 0.55), tall - 0.3, 0.32, 1.34, 0.4, 0.74, c, q); }
-  k.box(0, tall, 0.2, d * 2 + 2.2, 1.1, 0.5, c, { ...q, cut: 0.12 }); k.box(0, tall + 1.1, 0.34, d * 2 + 2.9, 0.34, 0.78, c, q); k.box(0, tall + 0.32, 0.46, d * 2 - 1, 0.46, 0.16, c, q); k.box(0, 0, 0.05, d * 2, 0.06, 0.7, '#8d95a3', { of: 'ribs', size: 0.3, solid: false });
+  k.box(0, tall, 0.2, d * 2 + 2.2, 1.1, 0.5, c, { ...q, cut: 0.12 }); k.box(0, tall + 1.1, 0.34, d * 2 + 2.9, 0.34, 0.78, c, q); k.box(0, tall + 0.32, 0.46, d * 2 - 1, 0.46, 0.16, c, q); k.box(0, 0.02, 0.05, d * 2, 0.06, 0.7, '#8d95a3', { of: 'ribs', size: 0.3, solid: false });
   if (button) k.at(-d - 2.7, 3.1, 0, 0, b => { b.box(0, 0, 0.1, 1.05, 2, 0.2, c, q); for (const y of [0.42, 1.12]) { b.cyl(0, y - 0.04, 0.24, 0.32, 0.12, INK, { rx: PI / 2, solid: false }); b.cyl(0, y - 0.04, 0.3, 0.23, 0.14, y > 1 ? '#ffd27a' : '#f3ead6', { rx: PI / 2, solid: false, glow: y > 1 }); } });
 }
 // a picture in a frame. art: what's on it (ART below), or your own draw(g, w, h)

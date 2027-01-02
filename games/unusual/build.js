@@ -7,7 +7,7 @@ import { plain, sloped, OLD_V, OLD_F } from '../ocrng/card.js';
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { Solids } from '../ocrng/solids.js';
 import { createWalk } from '../ocrng/walk.js';
-import { fastShadow } from '../ocrng/kit.js';
+import { fastShadow, settle } from '../ocrng/kit.js';
 import { createLand } from '../slapfall/land.js';
 
 const { sin, cos, min, max, abs, floor, ceil, hypot, PI } = Math, TAU = PI * 2, clamp = (v, a, b) => max(a, min(b, v));
@@ -182,12 +182,16 @@ class Bag {
   *bake(cell, lamps, low, lim, grid) {
     if (!this.nv) return; const { a, x0, y0, z0, nx, ny, nz } = grid || (yield* this.cells(cell, lim)), hit = (x, y, z) => { const i = floor((x - x0) / cell), j = floor((y - y0) / cell), k = floor((z - z0) / cell); return i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz && a[(k * nx + i) * ny + j]; };
     const D = [[1, 0, 0], [0.7, 0.7, 0], [0.7, -0.7, 0], [0.7, 0, 0.7], [0.7, 0, -0.7], ...(low ? [] : [[0.35, 0.66, 0.66], [0.35, -0.66, 0.66], [0.35, 0.66, -0.66], [0.35, -0.66, -0.66]])], F = [0.55, 1.6, 3.4, 6.2], W = [1, 0.75, 0.5, 0.26], c = cell * 0.75, { p, n, f, l } = this;
-    for (let v = 0; v < this.nv; v++) {
-      if (v % 400 === 399) yield; const b = v * 4; if (f[b + 1] > 200) continue; const ax = n[b] / 127, ay = n[b + 1] / 127, az = n[b + 2] / 127, px = p[v * 3], py = p[v * 3 + 1], pz = p[v * 3 + 2], x = px + ax * c, y = py + ay * c, z = pz + az * c; let tx, tz, bx, by, bz, o = 0;
+    // which lamps reach a part of the place (8 wide), and what was already worked out: corners that lie together and look the same way get the same light
+    const near = new Map(), known = new Map(), fineness = 4 / cell, lampsAt = (x, y, z) => { const i = floor(x / 8), j = floor(y / 8), k = floor(z / 8), id = (i + 512) * 1048576 + (j + 512) * 1024 + k + 512; let s = near.get(id); if (!s) near.set(id, s = lamps.filter(q => { const dx = max(0, abs(q.x - i * 8 - 4) - 4), dy = max(0, abs(q.y - j * 8 - 4) - 4), dz = max(0, abs(q.z - k * 8 - 4) - 4); return dx * dx + dy * dy + dz * dz < q.r * q.r; })); return s; };
+    for (let v = 0, steps = 0; v < this.nv; v++) {
+      const b = v * 4; if (f[b + 1] > 200) continue;
+      const id = ((((((floor(p[v * 3] * fineness) + 4096) * 2048 + floor(p[v * 3 + 1] * fineness) + 1024) * 8192 + floor(p[v * 3 + 2] * fineness) + 4096) * 17 + ((n[b] + 135) >> 4)) * 17 + ((n[b + 1] + 135) >> 4)) * 17) + ((n[b + 2] + 135) >> 4), was = known.get(id);
+      if (was !== undefined) { const e = was * 4; f[b] = f[e]; l[b] = l[e]; l[b + 1] = l[e + 1]; l[b + 2] = l[e + 2]; continue; } known.set(id, v); if (++steps % 400 === 399) yield; const ax = n[b] / 127, ay = n[b + 1] / 127, az = n[b + 2] / 127, px = p[v * 3], py = p[v * 3 + 1], pz = p[v * 3 + 2], x = px + ax * c, y = py + ay * c, z = pz + az * c; let tx, tz, bx, by, bz, o = 0;
       if (abs(ay) > 0.95) { tx = 1; tz = 0; bx = 0; by = 0; bz = 1; } else { const h = hypot(ax, az) || 1; tx = az / h; tz = -ax / h; bx = ay * tz; by = az * tx - ax * tz; bz = -ay * tx; }
       for (const q of D) { const dx = ax * q[0] + tx * q[1] + bx * q[2], dy = ay * q[0] + by * q[2], dz = az * q[0] + tz * q[1] + bz * q[2]; for (let s = 0; s < 4; s++) { const r = F[s] * cell; if (hit(x + dx * r, y + dy * r, z + dz * r)) { o += W[s]; break; } } }
       f[b] = 255 * max(0.2, 1 - o / D.length * 0.82); if (!lamps || !lamps.length) continue; let R = 0, G = 0, B = 0;
-      for (const L of lamps) { const dx = L.x - px, dy = L.y - py, dz = L.z - pz, d = hypot(dx, dy, dz); if (d >= L.r) continue; const k = 1 - d / L.r; let q = L.p * k * k * max(0.1, d < 1.5 ? 1 : (dx * ax + dy * ay + dz * az) / d * 0.88 + 0.12); if (q < 0.01) continue; if (d > 3) { let dark = 0; for (let s = 1; s < 5; s++) if (hit(x + dx * s / 5.6, y + dy * s / 5.6, z + dz * s / 5.6)) dark++; q *= dark > 1 ? 0.2 : dark ? 0.6 : 1; } R += L.c[0] * q; G += L.c[1] * q; B += L.c[2] * q; }
+      for (const L of lampsAt(px, py, pz)) { const dx = L.x - px, dy = L.y - py, dz = L.z - pz, d = hypot(dx, dy, dz); if (d >= L.r) continue; const k = 1 - d / L.r; let q = L.p * k * k * max(0.1, d < 1.5 ? 1 : (dx * ax + dy * ay + dz * az) / d * 0.88 + 0.12); if (q < 0.01) continue; if (d > 3) { let dark = 0; for (let s = 1; s < 5; s++) if (hit(x + dx * s / 5.6, y + dy * s / 5.6, z + dz * s / 5.6)) dark++; q *= dark > 1 ? 0.2 : dark ? 0.6 : 1; } R += L.c[0] * q; G += L.c[1] * q; B += L.c[2] * q; }
       l[b] = min(255, R); l[b + 1] = min(255, G); l[b + 2] = min(255, B);
     }
   }
@@ -212,12 +216,12 @@ let halo = null;
 function haloTex() { if (halo) return halo; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,.8)'); r.addColorStop(0.3, 'rgba(255,255,255,.25)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return (halo = new THREE.CanvasTexture(c)); }
 
 // solids: several kits of one place share what one bumps into. work: build it bit by bit (createWork)
-export function createKit({ still = false, low = false, solids = new Solids(), work = null, coarse = 0 } = {}) {   // coarse: for whole cities. How big the pieces of a face are, and soft blocks are simply cut
+export function createKit({ still = false, low = false, solids = new Solids(), work = null, coarse = 0, bright = 0 } = {}) { let lean = false;   // (lean: small furniture with few pieces, K.lean) coarse: for whole cities. How big the pieces of a face are, and soft blocks are simply cut
   const root = new THREE.Group(), land = createLand(4), flat = new Bag(), shell = new Bag(), junk = [], movers = [], lamps = [], stack = []; let into = flat, top = null, ry0 = 0, s0 = 1, seed = 7, dead = false;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }, bare = () => (into === flat ? shell : into);   // (walls, ceilings and floors throw no shadow)
   // ---- what the next shape looks like and where it goes ----
   let c1 = null, c2 = null, kind = 0, emit = 0, os = 0, ot = 0, size = 1, bag = flat, m = null, n = null;
-  function begin(color, o, b = into) { bag = b; if (work && (b === flat || b === shell) && b.nv - (b.cuts ||= [[0, 0]]).at(-1)[0] > PART) b.cuts.push([b.nv, b.ni]); c1 = rgb(color); kind = OF[o.of] || 0; c2 = rgb(o.two || color); emit = o.glow ? (o.glow === true ? 1 : o.glow) : bag.glow || 0; size = SIZE[o.of] ? o.size || SIZE[o.of] : 1; const loose = !SIZE[o.of]; os = loose ? rnd() * 60 : 0; ot = loose ? rnd() * 60 : 0; if (o.j !== 0 && !o.glow) c1 = shade(c1, 1 + (rnd() - 0.5) * 2 * (o.j ?? 0.03)); }
+  function begin(color, o, b = into) { bag = b; if (!b.marks) b.marks = [b.nv]; else if (b.marks.at(-1) !== b.nv) b.marks.push(b.nv); if (work && (b === flat || b === shell) && b.nv - (b.cuts ||= [[0, 0]]).at(-1)[0] > PART) b.cuts.push([b.nv, b.ni]); c1 = rgb(color); kind = OF[o.of] || 0; c2 = rgb(o.two || color); emit = o.glow ? (o.glow === true ? 1 : o.glow) : bag.glow || 0; size = SIZE[o.of] ? o.size || SIZE[o.of] : 1; const loose = !SIZE[o.of]; os = loose ? rnd() * 60 : 0; ot = loose ? rnd() * 60 : 0; if (o.j !== 0 && !o.glow) c1 = shade(c1, 1 + (rnd() - 0.5) * 2 * (o.j ?? 0.03)); }
   function place(x, y, z, o) { M.compose(P.set(x, y, z), Q.setFromEuler(E.set(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ')), ONE); if (top) M.premultiply(top); N.getNormalMatrix(M); m = M.elements; n = N.elements; }
   function v(x, y, z, nx, ny, nz, s, t, c = c1) {
     const a = n[0] * nx + n[3] * ny + n[6] * nz, b = n[1] * nx + n[4] * ny + n[7] * nz, d = n[2] * nx + n[5] * ny + n[8] * nz, l = hypot(a, b, d) || 1;
@@ -225,7 +229,7 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
   }
   function note(kind, hx, hy, hz, e = m) { const s = hypot(e[0], e[1], e[2]) || 1, a = [0, 1, 2, 4, 5, 6, 8, 9, 10].map(i => e[i] / s), H = [hx * s, hy * s, hz * s], x = i => abs(a[i]) * H[0] + abs(a[3 + i]) * H[1] + abs(a[6 + i]) * H[2]; bag.shapes.push({ kind, x: e[12], y: e[13], z: e[14], hx: H[0], hy: H[1], hz: H[2], m: a, ex: x(0), ey: x(1), ez: x(2) }); }
   const quadI = (a, b, c, d, turn) => { if (turn) { bag.tri(a, c, b); bag.tri(a, d, c); } else { bag.tri(a, b, c); bag.tri(a, c, d); } };
-  function block(w, h, d, r, up, skip = '', seg = coarse || (low ? 6 : SEG)) {
+  function block(w, h, d, r, up, skip = '', seg = coarse || (low || lean ? 6 : SEG)) {
     const H = [w / 2, h / 2, d / 2], I = H.map(q => q - r), long = w >= h && w >= d ? 0 : h >= d ? 1 : 2, cuts = I.map(q => max(1, ceil(q * 2 / seg))), p = [0, 0, 0], grain = kind === 1 || kind === 5 || kind === 22, hair = kind === 14, one = up ? rgb(up) : null;
     const st = axis => { const [a, b] = AXES[axis]; let s = p[a], t = p[b]; if ((grain && b === long) || (hair && axis !== 1)) [s, t] = [t, s]; return [s, t]; }, at = (axis, sg, c) => { const [s, t] = st(axis); return v(p[0], p[1], p[2], axis === 0 ? sg : 0, axis === 1 ? sg : 0, axis === 2 ? sg : 0, s, t, c); };
     for (let ax = 0; ax < 3; ax++) for (const sg of [1, -1]) {
@@ -249,7 +253,7 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
     L.forEach((q, j) => { if (!q[5]) return; for (let i = 0; i < sides; i++) { const a = first + j * (sides + 1) + i, b = a + sides + 1; if (q[0] > 1e-5) bag.tri(a, a + 1, b + 1); if (L[j + 1][0] > 1e-5) bag.tri(a, b + 1, b); } });
     return [wide, high];
   }
-  const sidesOf = (r, o) => o.n || (coarse ? (low ? clamp(round(7 + r * 2.4), 7, 22) : clamp(round(9 + r * 3.4), 9, 26)) : low ? 10 : clamp(round(10 + r * 7), 10, 34)), round = Math.round;
+  const sidesOf = (r, o) => o.n || (coarse || lean ? (low ? clamp(round(7 + r * 2.4), 7, 22) : clamp(round(9 + r * 3.4), 9, 26)) : low ? 10 : clamp(round(10 + r * 7), 10, 34)), round = Math.round;
   const K = {
     root, solids, movers, still, low, work, walk: createWalk(land, solids), rnd,
     // everything fn builds is around (x, y, z), turned and s times as big
@@ -265,11 +269,12 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
       const b = even ? { min: new THREE.Vector3(x - a / 2, y, z - c / 2), max: new THREE.Vector3(x + a / 2, y + h, z + c / 2) } : { x, z, hx: w / 2, hz: d / 2, ry, y0: y, y1: y + h }; if (o.cam === false) b.cam = false; return solids.add(b);
     },
     // cut: how much of the edges is rounded off (0: none). top: another color for its top. seg: how big the pieces of a face are (far away things need no light of their own in between)
+    lean(on = true) { lean = on; return K; },
     box(x, y, z, w, h, d, color, o = {}) { begin(color, o); place(x, y + h / 2, z, o); block(w, h, d, min(o.cut ?? 0.1, min(w, h, d) * 0.3), o.top, o.skip, o.seg); if (o.solid !== false) K.solid(x, y, z, w, h, d, o); return K; },
     // a block with really round edges (r), and puffed up like a cushion (puff)
     soft(x, y, z, w, h, d, r, color, o = {}) {
-      if (coarse && !o.puff && !o.colorAt) return K.box(x, y, z, w, h, d, color, { ...o, cut: r * 1.15, solid: !!o.solid });
-      begin(color, o); place(x, y + h / 2, z, o); const H = [w / 2, h / 2, d / 2]; r = min(r, H[0], H[1], H[2]); const q = low ? 2 : r > 0.5 ? 4 : 3, puff = o.puff || 0, list = i => { const f = H[i] - r, k = max(1, ceil(f * 2 / (puff ? max(0.5, f / 3) : SEG))), l = []; for (let j = q; j > 0; j--) l.push(-f - r * Math.tan(j / q * PI / 4)); for (let j = 0; j <= k; j++) l.push(f ? (j / k * 2 - 1) * f : 0); for (let j = 1; j <= q; j++) l.push(f + r * Math.tan(j / q * PI / 4)); return l; }, L = [0, 1, 2].map(list), p = [0, 0, 0], u = [0, 0, 0], tall = kind === 14;
+      if ((coarse || lean) && !o.puff && !o.colorAt) return K.box(x, y, z, w, h, d, color, { ...o, cut: r * 1.15, solid: !!o.solid });
+      begin(color, o); place(x, y + h / 2, z, o); const H = [w / 2, h / 2, d / 2]; r = min(r, H[0], H[1], H[2]); const q = low || lean ? 2 : r > 0.5 ? 4 : 3, puff = o.puff || 0, list = i => { const f = H[i] - r, k = max(1, ceil(f * 2 / (puff ? max(0.5, f / 3) : SEG))), l = []; for (let j = q; j > 0; j--) l.push(-f - r * Math.tan(j / q * PI / 4)); for (let j = 0; j <= k; j++) l.push(f ? (j / k * 2 - 1) * f : 0); for (let j = 1; j <= q; j++) l.push(f + r * Math.tan(j / q * PI / 4)); return l; }, L = [0, 1, 2].map(list), p = [0, 0, 0], u = [0, 0, 0], tall = kind === 14;
       for (let ax = 0; ax < 3; ax++) for (const sg of [1, -1]) {
         const [a, b] = AXES[ax], A = L[a], B = L[b], first = bag.nv, turn = (ax === 2) === (sg < 0);
         for (const t of B) for (const s of A) {
@@ -289,20 +294,20 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
     // turned on a lathe: vases, table legs, pots, lamps. prof: [[radius, height], ...] from its foot at y
     lathe(x, y, z, prof, color, o = {}) { begin(color, o); place(x, y, z, o); const [r, h] = turned(prof, sidesOf(max(...prof.map(q => q[0])), o), o.squash, o.arc); if (o.shade !== false) for (let i = 0; i < prof.length - 1; i++) { const a = prof[i], b = prof[i + 1], d = abs(b[1] - a[1]) / 2; if (d < 0.05) continue; const q = (a[0] + b[0]) / 2 * 0.92; V.set(0, (a[1] + b[1]) / 2, 0).applyMatrix4(M); const e = [...m]; e[12] = V.x; e[13] = V.y; e[14] = V.z; note(2, q, d, q * (o.squash || 1), e); } if (o.solid) K.solid(x, y, z, r * 1.7, h, r * 1.7, o); return K; },
     ball(x, y, z, w, h, d, color, o = {}) {
-      begin(color, o); place(x, y + (o.dome ? 0 : h / 2), z, o); const a = w / 2, b = o.dome ? h : h / 2, c = d / 2, R = max(a, b, c), U = o.n || (low ? 10 : clamp(round(9 + R * 5), 10, 32)), W = max(4, round(U / (o.dome ? 3.4 : 1.8))), first = bag.nv, lump = o.lump || 0, k = rnd() * 9;
+      begin(color, o); place(x, y + (o.dome ? 0 : h / 2), z, o); const a = w / 2, b = o.dome ? h : h / 2, c = d / 2, R = max(a, b, c), U = o.n || (low ? 10 : lean ? clamp(round(8 + R * 4), 8, 24) : clamp(round(9 + R * 5), 10, 32)), W = max(4, round(U / (o.dome ? 3.4 : 1.8))), first = bag.nv, lump = o.lump || 0, k = rnd() * 9;
       for (let j = 0; j <= W; j++) for (let i = 0; i <= U; i++) { const f = o.dome ? j / W * PI / 2 : j / W * PI, g = i / U * TAU, x = sin(f) * sin(g), y = cos(f), z = sin(f) * cos(g), l = lump ? 1 + lump * (sin(g * 3 + k + y * 4) * 0.5 + sin(y * 7 + k * 2 + g * 2) * 0.5) * sin(f) : 1; v(x * a * l, y * b * l, z * c * l, x / a, y / b, z / c, kind === 14 ? -y * b : g * R, kind === 14 ? g * R : f * R); }
       for (let j = 0; j < W; j++) for (let i = 0; i < U; i++) { const q = first + j * (U + 1) + i, r = q + U + 1; if (j) bag.tri(q, r, q + 1); if (o.dome || j < W - 1) bag.tri(q + 1, r, r + 1); }
       note(1, a, b, c); if (o.solid) K.solid(x, y, z, w * 0.8, h * 0.9, d * 0.8, o); return K;
     },
     // a ring, standing up. t: how thick
     ring(x, y, z, r, color, o = {}) {
-      begin(color, o); place(x, y, z, o); const t = o.t || r * 0.16, R = r - t, U = low ? min(o.n || 14, coarse ? clamp(round(10 + r * 2), 12, 30) : 14) : o.n || (coarse ? clamp(round(14 + r * 4), 16, 36) : clamp(round(14 + r * 8), 16, 40)), W = coarse ? 6 : 8, first = bag.nv, arc = o.arc || TAU; for (let i = 0; i <= U; i++) for (let j = 0; j <= W; j++) { const a = i / U * arc, b = j / W * TAU, q = R + cos(b) * t; v(cos(a) * q, sin(a) * q, sin(b) * t, cos(a) * cos(b), sin(a) * cos(b), sin(b), a * R, b * t); }
+      begin(color, o); place(x, y, z, o); const t = o.t || r * 0.16, R = r - t, U = low ? min(o.n || 14, coarse ? clamp(round(10 + r * 2), 12, 30) : 14) : o.n || (coarse || lean ? clamp(round((lean ? 10 : 14) + r * 4), 16, 36) : clamp(round(14 + r * 8), 16, 40)), W = lean ? 5 : coarse ? 6 : 8, first = bag.nv, arc = o.arc || TAU; for (let i = 0; i <= U; i++) for (let j = 0; j <= W; j++) { const a = i / U * arc, b = j / W * TAU, q = R + cos(b) * t; v(cos(a) * q, sin(a) * q, sin(b) * t, cos(a) * cos(b), sin(a) * cos(b), sin(b), a * R, b * t); }
       for (let i = 0; i < U; i++) for (let j = 0; j < W; j++) { const q = first + i * (W + 1) + j, r = q + W + 1; bag.tri(q, r, r + 1); bag.tri(q, r + 1, q + 1); } return K;
     },
     // a pipe through the points L, as thick as r (or as r[i] at each). bend: rounds its corners off
     tube(L, r, color, o = {}) {
       begin(color, o); place(0, 0, 0, {}); let pts = L.map(p => new THREE.Vector3(...p)), R = i => (Array.isArray(r) ? r[min(r.length - 1, i)] : r); if (o.bend) { const c = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.5), k = (pts.length - 1) * (low ? 3 : o.bend), was = R, len = pts.length - 1; pts = c.getPoints(k); R = i => { const f = i / k * len, a = floor(f); return was(a) + (was(min(len, a + 1)) - was(a)) * (f - a); }; }
-      const W = o.n || (low ? 6 : clamp(round(7 + max(...pts.map((_, i) => R(i))) * 8), 7, 18)), first = bag.nv, T = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), e = pts.length - 1; let l = 0;
+      const W = (lean && o.n > 5 ? max(5, round(o.n * 0.8)) : o.n) || (low || lean ? 6 : clamp(round(7 + max(...pts.map((_, i) => R(i))) * 8), 7, 18)), first = bag.nv, T = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), e = pts.length - 1; let l = 0;
       pts.forEach((p, i) => { T.subVectors(pts[min(e, i + 1)], pts[max(0, i - 1)]).normalize(); if (!i) A.set(abs(T.y) > 0.9 ? 1 : 0, abs(T.y) > 0.9 ? 0 : 1, 0); A.addScaledVector(T, -A.dot(T)).normalize(); B.crossVectors(T, A); if (i) l += p.distanceTo(pts[i - 1]); for (let j = 0; j <= W; j++) { const a = j / W * TAU, c = cos(a), s = sin(a), x = A.x * c + B.x * s, y = A.y * c + B.y * s, z = A.z * c + B.z * s; v(p.x + x * R(i), p.y + y * R(i), p.z + z * R(i), x, y, z, l, a * R(i)); } });
       for (let i = 0; i < e; i++) for (let j = 0; j < W; j++) { const q = first + i * (W + 1) + j, s = q + W + 1; bag.tri(q, q + 1, s + 1); bag.tri(q, s + 1, s); }
       if (o.caps !== false) for (const [i, g] of [[0, -1], [e, 1]]) { if (R(i) < 0.02) continue; T.subVectors(pts[min(e, i + 1)], pts[max(0, i - 1)]).normalize().multiplyScalar(g); const p = pts[i], c = v(p.x + T.x * R(i) * 0.35, p.y + T.y * R(i) * 0.35, p.z + T.z * R(i) * 0.35, T.x, T.y, T.z, 0, 0), q = first + i * (W + 1); for (let j = 0; j < W; j++) if (g > 0) bag.tri(q + j, q + j + 1, c); else bag.tri(q + j + 1, q + j, c); }
@@ -354,9 +359,9 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
     // Something that moves: make(k) builds it around (0, 0, 0). w, h, d: what you bump into and stand on (without: nothing)
     moving(make, o = {}) {
       const was = [into, top, ry0, s0]; into = new Bag(); into.glow = o.glow ? 1 : 0; top = null; ry0 = 0; s0 = 1; make(K); const b = into; [into, top, ry0, s0] = was; 
-      function* light() { let big = 0.5; for (const h of b.shapes) big = max(big, h.ex, h.ey, h.ez); if (!o.glow) yield* b.bake(o.fine || clamp(big / 9, 0.14, 1), o.lamps ? lamps : null, low); }
+      function* light() { if (!o.glow) yield* settle([b], 0.006); let big = 0.5; for (const h of b.shapes) big = max(big, h.ex, h.ey, h.ez); if (!o.glow) yield* b.bake(o.fine || clamp(big / 9, 0.14, 1), o.lamps ? lamps : null, low); }
       let x; if (work) { x = new THREE.Mesh(new THREE.BufferGeometry(), material(low)); x.layers.mask = 0; const same = [x], copy = x.clone; x.clone = function (...a) { const c = copy.apply(this, a); same.push(c); c.clone = x.clone; return c; };   // (a copy shows up together with the first one)
-        later(function* () { yield* light(); b.fill(x.geometry); b.p = b.shapes = null; for (const q of same) q.layers.mask = 1; }); } else { all(light()); x = b.mesh(low); }
+        later(function* () { yield* light(); b.fill(x.geometry); b.p = b.shapes = b.marks = null; for (const q of same) q.layers.mask = 1; }); } else { all(light()); x = b.mesh(low); }
       x.castShadow = o.shadow !== false && !o.glow; x.receiveShadow = !o.glow; (o.parent || root).add(x); junk.push(x.geometry); return x;
     },
     // the same thing many times: built once, each one a mesh of its own
@@ -391,10 +396,10 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
       return m.draw(text);
     },
     // a picture of your own on a plane: draw(g, w, h)
-    drawn(w, h, px, draw, x, y, z, o = {}) { const c = document.createElement('canvas'); c.width = round(w * px); c.height = round(h * px); draw(c.getContext('2d'), c.width, c.height); const map = K.keep(new THREE.CanvasTexture(c)); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; const m = new THREE.Mesh(K.keep(new THREE.PlaneGeometry(w, h)), K.keep(o.glow ? new THREE.MeshBasicMaterial({ map, transparent: !!o.clear }) : new THREE.MeshLambertMaterial({ map, transparent: !!o.clear }))); m.position.set(x, y, z); m.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ'); m.receiveShadow = !o.glow; (o.parent || root).add(m); return m; },
+    drawn(w, h, px, draw, x, y, z, o = {}) { const c = document.createElement('canvas'); c.width = round(w * px); c.height = round(h * px); draw(c.getContext('2d'), c.width, c.height); const map = K.keep(new THREE.CanvasTexture(c)); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; const m = new THREE.Mesh(K.keep(new THREE.PlaneGeometry(w, h)), K.keep(o.glow ? new THREE.MeshBasicMaterial({ map, transparent: !!o.clear }) : new THREE.MeshLambertMaterial({ map, transparent: !!o.clear, ...(bright ? { emissive: '#ffffff', emissiveMap: map, emissiveIntensity: bright } : {}) }))); m.position.set(x, y, z); m.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ'); m.receiveShadow = !o.glow; (o.parent || root).add(m); return m; },
     finish(lim = [-64, -30, -112, 64, 48, 32], cell = 1) {   // (lim: how far the light is worked out, cell: how finely)
       function* end() {
-        shell.shapes = flat.shapes; const grid = flat.shapes.length ? yield* flat.cells(cell, lim) : null;
+        yield* settle([shell, flat]); shell.shapes = flat.shapes; const grid = flat.shapes.length ? yield* flat.cells(cell, lim) : null;
         for (const b of [flat, shell]) { yield* b.bake(cell, lamps, low, lim, grid); const cuts = [...b.cuts || [[0, 0]], [b.nv, b.ni]]; for (let i = 0; i + 1 < cuts.length && !dead; i++) { const [v0, i0] = cuts[i], [v1, i1] = cuts[i + 1]; if (i1 === i0) continue; const x = new THREE.Mesh(b.fill(new THREE.BufferGeometry(), v0, v1, i0, i1), material(low)); x.castShadow = b === flat; x.receiveShadow = true; root.add(x); junk.push(x.geometry); yield; } b.p = b.shapes = null; }
       }
       if (work) later(end); else all(end()); return K;
@@ -404,7 +409,7 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
   // built bit by bit: what draws is written down with where it goes, and done in the same order later
   function later(fn) { work.add(() => (dead ? null : fn())); }
   if (work) for (const name of ['box', 'soft', 'cyl', 'lathe', 'ball', 'ring', 'tube', 'plate', 'leaf', 'geo', 'quad', 'sheet', 'ground', 'ceil', 'walls', 'lamp']) {
-    const make = K[name]; K[name] = (...a) => { if (work.on) return make(...a); const at = [into, top, ry0, s0]; later(() => { const was = [into, top, ry0, s0]; [into, top, ry0, s0] = at; make(...a); [into, top, ry0, s0] = was; }); return K; };
+    const make = K[name]; K[name] = (...a) => { if (work.on) return make(...a); const at = [into, top, ry0, s0, lean]; later(() => { const was = [into, top, ry0, s0, lean]; [into, top, ry0, s0, lean] = at; make(...a); [into, top, ry0, s0, lean] = was; }); return K; };
   }
   return K;
 }

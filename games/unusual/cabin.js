@@ -40,7 +40,7 @@ export function buildCabin(o) {
   // the solid things of the elevator are also in the floor in front of it, because you walk in both at once
   const hard = (b, on) => { for (const s of [k.solids, floor]) if (s) { if (on) s.add(b); else s.remove(b); } };
   // the floor: a carpet with a border on wooden boards, and the metal sill of the doors
-  k.ground(-x, 0, x, z, 0, OAK, { of: 'planks', two: '#8f5c35', size: 1.1 }); rugIn(k); k.ground(-door, -1, door, 0, 0.03, '#8d95a3', { of: 'ribs', size: 0.25 });
+  k.ground(-x, 0, x, z, 0.015, OAK, { of: 'planks', two: '#8f5c35', size: 1.1 }); rugIn(k); k.ground(-door, -1, door, 0, 0.03, '#8d95a3', { of: 'ribs', size: 0.25 });
   k.lamp(0, h - 1.6, z / 2, { p: 0.95, r: 24, color: '#ffdca8' }); for (const s of [-1, 1]) for (const e of [4, z - 4]) k.lamp(s * (x - 2.6), h - 1.2, e, { p: 0.55, r: 11, color: '#ffd9a0' });
   k.walls(...R, 0, h, '#e6d8bb', { of: 'bloom', two: '#c9a468', size: 3, skip: 'n' });
   for (const s of 'swe') onWall(k, R, s, (q, w) => {
@@ -73,7 +73,7 @@ export function buildCabin(o) {
     shed(c, work) { const key = c ? JSON.stringify(c) : ''; if (key === shedIs) return; shedIs = key; if (hut) { hut.dispose(); hut = null; } if (c) { hut = createKit({ ...o, work }); hut.moving(b => house(b, typeof c === 'string' ? { wall: c } : c), { fine: 1 }); hut.finish(); k.root.add(hut.root); } },
   };
 }
-function rugIn(k) { const { x, z } = CABIN; k.at(0, 0, z / 2 + 0.2, 0, q => rug(q, x * 2 - 1.6, z - 1.8, '#8e332c', { two: '#d9b26a', band: 0.7, fringe: false, mid: '#a5423a' })); }
+function rugIn(k) { const { x, z } = CABIN; k.at(0, 0.015, z / 2 + 0.2, 0, q => rug(q, x * 2 - 1.6, z - 1.8, '#8e332c', { two: '#d9b26a', band: 0.7, fringe: false, mid: '#a5423a' })); }
 
 // The lobby: the hall of an old hotel. The elevator's doors are in its far wall, open whenever its floor can be entered.
 export const LOBBY = { x: 24, z0: -26, z1: 20 };

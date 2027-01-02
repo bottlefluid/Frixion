@@ -3608,6 +3608,11 @@ const BATCHES = [
     'HELLDIVE walks in the 3D games: tell it "go to the Jester", "take me to the bank" or "go to the windmill". It works in Overcontrol RNG, Slapfall, the Main Hall and Unusual Events, and any movement key stops it.',
     'The Long Freeze: about 60 bugs fixed. Playing with friends is stable when somebody\'s connection drops, dying on a night no longer repeats without end, a boss always comes and never pays twice, and nobody gets stuck in bed, at a gate or outside the valley.',
     'The Long Freeze on phones: eating, healing and picking things up work next to each other, the map is readable, and health and hunger are no longer under the joystick.',
+    'More to see in the 3D games: camps, carts, wells and canoes along the paths of Overcontrol RNG\'s island, a piano, sofas, a chess table and a telescope in the Main Hall, a training doll, a sewing table and benches in Slapfall\'s lobby, and things to find along the trails of The Long Freeze.',
+    'The models of every 3D game were checked one by one. Parts that flickered, hung in the air or had holes are repaired.',
+    'HELLDIVE says plainly when it can\'t do something and only calls a thing done when it is done. It knows every update, setting, command, item and game.',
+    'Chats and the Shop are read from the server once instead of twice, so Frixion uses less data.',
+    'Clicking the name of a field puts the cursor into it, every switch has a name for screen readers, and small gray text is easier to read.',
   ] },
   { date: '2027-01-01', notes: [
     'Sapphire runs on new models and answers better. If one is busy, another one answers.',
@@ -13750,7 +13755,6 @@ function openChannelSettings(channel) {
     });
   }
   csTarget = 'everyone';
-  csDiscordCode = '';
   $('cs-title').textContent = isVoiceChannel(channel) ? channel.name : '# ' + channel.name;
   $('cs-name').value = channel.name;
   $('cs-topic').value = channel.topic || '';
@@ -19314,7 +19318,7 @@ function renderCustomKeyboard() {
   const bottomRow = `
     <div class="ck-row ck-bottom-row">
       <button type="button" class="ck-key ck-tag" data-act="toggle-symbols">${ckPage === 'letters' ? '123' : 'ABC'}</button>
-      <button type="button" class="ck-key ck-tag${ckPage === 'emoji' ? ' on' : ''}" data-act="emoji">${icon('smiley')}</button>
+      <button type="button" class="ck-key ck-tag${ckPage === 'emoji' ? ' on' : ''}" data-act="emoji" aria-label="Emoji">${icon('smiley')}</button>
       ${ckPage === 'emoji'
         ? `<button type="button" class="ck-key ck-space" data-act="backspace">⌫</button>`
         : `<button type="button" class="ck-key ck-space" data-act="space">space</button>`}
@@ -19720,7 +19724,7 @@ function populateAppPane() {
     <ul class="app-perks">${android ? ANDROID_PERKS : ios ? IOS_PERKS : '<li>Your friends see the game you are playing and your Spotify song</li><li>Stays in your tray so you do not miss messages</li><li>Can start with your computer</li><li>Updates automatically</li>'}</ul>
     <div id="app-pane-dl" class="app-dl"></div>
     ${appOS ? `<div class="setting-row"><div class="setting-row-text"><div class="setting-row-title">Remind me to get the app</div><div class="setting-row-desc">Shows a reminder when you open Frixion in a browser.</div></div>
-      <label class="toggle-switch"><input type="checkbox" id="app-remind-toggle"${appPromptOff() ? '' : ' checked'}><span class="toggle-slider"></span></label></div>` : ''}`;
+      <label class="toggle-switch"><input type="checkbox" id="app-remind-toggle" aria-label="Remind me to get the app"${appPromptOff() ? '' : ' checked'}><span class="toggle-slider"></span></label></div>` : ''}`;
   if (appOS) renderAppDownloads($('app-pane-dl'));
   if ($('app-remind-toggle')) $('app-remind-toggle').onchange = e => setAppPromptOff(!e.target.checked);
 }
@@ -22004,7 +22008,7 @@ function renderPluginsPane() {
         ${pl.id === 'venion' ? venionTxHTML() : ''}
       </div>
       <div class="plugin-card-side">
-        <label class="toggle-switch"><input type="checkbox" data-plugin-toggle="${esc(pl.id)}"${on ? ' checked' : ''}><span class="toggle-slider"></span></label>
+        <label class="toggle-switch"><input type="checkbox" data-plugin-toggle="${esc(pl.id)}" aria-label="${esc(pl.name)}"${on ? ' checked' : ''}><span class="toggle-slider"></span></label>
         ${pl.id === 'venion' && loggedCount > 0 && !(venionTx && (venionTx.busy || venionTx.devices)) ? `<button type="button" class="btn-secondary slim" id="venion-transfer-btn">Transfer</button>` : ''}
         ${pl.id === 'venion' && loggedCount > 0 ? `<button type="button" class="btn-secondary slim" id="venion-clear-log-btn">Clear Log</button>` : ''}
         ${pl.id === 'clankerplus' && on ? `<button type="button" class="btn-secondary slim" id="clanker-open-tab-btn">Settings</button>` : ''}
@@ -22097,7 +22101,7 @@ function drawApplicationsPane() {
       </div>
       ${ghAppsState.oauthEnabled ? `<div class="apps-actions"><button type="button" class="btn-primary slim" id="apps-gh-oauth-btn">Connect with GitHub</button></div>` : ''}
       <div class="apps-pat-box">
-        <label class="field" style="margin:0"><span style="font-size:12px;color:var(--text-muted);display:block;margin-bottom:4px">GitHub Personal Access Token (<code>repo</code> scope)</span></label>
+        <label class="field" for="apps-gh-pat-inp" style="margin:0"><span style="font-size:12px;color:var(--text-muted);display:block;margin-bottom:4px">GitHub Personal Access Token (<code>repo</code> scope)</span></label>
         <div class="apps-pat-row">
           <input type="password" id="apps-gh-pat-inp" class="fld-input" placeholder="ghp_... or github_pat_..." autocomplete="off">
           <button type="button" class="btn-primary slim" id="apps-gh-pat-btn">Connect GitHub</button>
@@ -23404,7 +23408,7 @@ function renderAppIconPane() {
           <div class="setting-row-title">Show unread number badge</div>
           <div class="setting-row-desc">Shows your unread DM and mention count on the browser tab icon, Desktop taskbar/dock, and Home Screen app.</div>
         </div>
-        <label class="toggle-switch"><input type="checkbox" id="appicon-badge-toggle"${cfg.badgeEnabled ? ' checked' : ''}><span class="toggle-slider"></span></label>
+        <label class="toggle-switch"><input type="checkbox" id="appicon-badge-toggle" aria-label="Show unread number badge"${cfg.badgeEnabled ? ' checked' : ''}><span class="toggle-slider"></span></label>
       </div>
       <div class="appicon-chip-row">
         <button type="button" class="appicon-chip${cfg.badgeStyle === 'classic' ? ' on' : ''}" data-badge-style="classic">Classic Red</button>
@@ -26387,7 +26391,7 @@ function renderOwnerPermRows({ listEl, users, searchEl, isOn, onToggle, emptyMsg
     return `<div class="admin-row${on ? ' is-perm-on' : ''}">
       ${avatarHTML(28, p.avatarColor, initials(p.username), null, p.avatarUrl)}
       <span class="ar-name">${esc(displayNameOf(p))}<small class="dev-sub">@${esc(p.username)}</small></span>${more ? `<span class="ar-more">${esc(more(p) || '')}</span>` : ''}
-      <label class="toggle-switch"><input type="checkbox" data-perm-user="${esc(p.username)}"${on ? ' checked' : ''}><span class="toggle-slider"></span></label>
+      <label class="toggle-switch"><input type="checkbox" data-perm-user="${esc(p.username)}" aria-label="${esc(p.username)}"${on ? ' checked' : ''}><span class="toggle-slider"></span></label>
     </div>`;
   }).join('');
   listEl.querySelectorAll('input[data-perm-user]').forEach(inp => {
@@ -27351,10 +27355,10 @@ function createEmojiLayoutEditor(host, initial, opts = {}) {
       <div class="deco-canvas-wrap eml-stage${mask ? ' is-mask' : ''}"><div class="deco-guide-circle"></div><div class="eml-layers"></div></div>
       <div class="deco-editor-tools">
         <div class="deco-preview-block"><label class="fld-label">Preview</label><div class="deco-preview-avatar eml-preview"></div></div>
-        <div class="field"><label class="fld-label">Emoji</label><input type="text" class="fld-input eml-input" maxlength="8" placeholder="🎩"></div>
-        <div class="field"><label class="fld-label">Size <span class="eml-size-val"></span></label><input type="range" class="eml-size" min="${EMOJI_MIN}" max="${EMOJI_MAX}" step="1"></div>
+        <div class="field"><label class="fld-label">Emoji</label><input type="text" class="fld-input eml-input" aria-label="Emoji" maxlength="8" placeholder="🎩"></div>
+        <div class="field"><label class="fld-label">Size <span class="eml-size-val"></span></label><input type="range" class="eml-size" aria-label="Size" min="${EMOJI_MIN}" max="${EMOJI_MAX}" step="1"></div>
         <div class="field"><label class="fld-label">Rotation <span class="eml-rot-val"></span></label>
-          <input type="range" class="eml-rot" min="-180" max="180" step="1" value="0">
+          <input type="range" class="eml-rot" aria-label="Rotation" min="-180" max="180" step="1" value="0">
           <div class="eml-rot-btns">
             <button type="button" class="btn-secondary slim eml-rot-left" title="Rotate 15° counter-clockwise">⟲ 15°</button>
             <button type="button" class="btn-secondary slim eml-rot-right" title="Rotate 15° clockwise">⟳ 15°</button>
@@ -35558,13 +35562,6 @@ function gameBotTick() {
       gameBotLastStep = now;
       gameBotCrush();
       return;
-    case 'simon': {
-      const s = smState; if (!s || s.over || now - gameBotLastStep < 65) return;
-      gameBotLastStep = now;
-      if (s.round === 0 && !s.showing && !s.accepting) { smStart(); return; }
-      if (s.accepting && s.step < s.seq.length) smPress(s.seq[s.step]);
-      return;
-    }
     case 'xtramath': {
       const s = xtraState; if (!s || now - gameBotLastStep < 120) return;
       gameBotLastStep = now;
@@ -35784,10 +35781,10 @@ let ocrngOpenGen = 0, ocrngPending = false;
 // What the 3D games are made of (under games/, without .js). Asked for all at once: otherwise the browser only finds out
 // about the next file when it has read the one before.
 const GAME_FILES = {
-  slapfall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/auto ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/order ocrng/phone ocrng/pops ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world',
-  ocrng: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/auto ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/freecam ocrng/icons ocrng/invites ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/order ocrng/phone ocrng/places ocrng/pops ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
+  slapfall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring monthly/outdoor ocrng/auto ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/lend ocrng/order ocrng/phone ocrng/pops ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/more slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world unusual/build',
+  ocrng: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring monthly/outdoor ocrng/auto ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/freecam ocrng/icons ocrng/invites ocrng/kit ocrng/land ocrng/lately ocrng/lend ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/order ocrng/phone ocrng/places ocrng/pops ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight slapfall/land unusual/build',
   unusual: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/auto ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/invites ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-big unusual/floors-calm unusual/floors-dark unusual/floors-dread unusual/floors-far unusual/floors-fear unusual/floors-loud unusual/floors-night unusual/floors-odd unusual/hand unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
-  hall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring hall/arch hall/carry hall/goods hall/rooms hall/rules hall/shops hall/ui ocrng/auto ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/invites ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/net unusual/sound unusual/things',
+  hall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring hall/arch hall/carry hall/goods hall/more hall/rooms hall/rules hall/shops hall/ui ocrng/auto ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/invites ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/net unusual/sound unusual/things',
 };
 // (the limited games' shared part; each game's own files come from the server with its name)
 const MONTHLY_FILES = 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring monthly/engine monthly/hand monthly/icons monthly/pack monthly/room monthly/sound monthly/ui monthly/world ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/invites ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build';

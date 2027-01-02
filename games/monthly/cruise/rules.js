@@ -76,7 +76,9 @@ export const PIECES = [
   P('koi', 'Koi Tub', 520, 58, 5.4, 5.4, { of: 'quay' }), P('chime', 'Jade Wind Chime', 240, 34, 2, 2, { of: 'quay', on: 'wall' }), P('lion', 'Guardian Lion', 460, 44, 3.4, 4, { of: 'quay' }), P('throne', 'Phoenix Chair', 880, 80, 5, 4.6, { of: 'quay' }), P('tree', 'Money Tree', 640, 60, 3.6, 3.6, { of: 'quay', light: 1 }),
   P('quilt', 'Grandmother\'s Quilt', 0, 40, 6, 5, { of: 'gift', flat: 1 }), P('kite', 'Carp Kite', 0, 34, 6, 0.8, { of: 'gift', on: 'wall' }), P('photo', 'Wall of Photographs', 0, 38, 7, 0.6, { of: 'gift', on: 'wall' }), P('piano', 'Small Piano', 0, 66, 6.6, 3.2, { of: 'gift' }), P('garden', 'Moss Garden', 0, 46, 5, 4, { of: 'gift' }), P('skeleton', 'Sea Dragon Skeleton', 0, 48, 7, 2.6, { of: 'gift' }), P('radio', 'Smuggler\'s Radio', 0, 36, 3.4, 2, { of: 'gift' }), P('screen2', 'Crane Screen', 0, 44, 8, 1.6, { of: 'gift' }), P('trophy', 'Golden Carp', 0, 70, 3.4, 2.6, { of: 'book' }), P('dragon', 'Sleeping Dragon', 0, 120, 7, 5, { of: 'end', light: 1 }),
 ];
-export const PIECE = Object.fromEntries(PIECES.map(p => [p.id, p])), ROOMMOST = 40;
+export const PIECE = Object.fromEntries(PIECES.map(p => [p.id, p])), ROOMMOST = 60;
+// rooms of the ship that are good for whoever is in them: comfort and health a second
+export const RESTS = { Library: { ease: 0.3 }, 'Lantern Parlour': { ease: 0.35 }, Theatre: { ease: 0.45 }, Infirmary: { ease: 0.1, heal: 1.4 } };
 
 // ---------------- fishing ----------------
 // c: how often. when: 'day', 'night', 'storm'

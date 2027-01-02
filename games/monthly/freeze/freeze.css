@@ -89,3 +89,4 @@ html[data-epilepsy] .fz-feed .in { animation: none; }
 .fz-four .fz-cell img { width: 62%; height: 60%; margin-top: 0; } .fz-four .fz-cell small { top: auto; bottom: 21px; line-height: 15px; } .mg-touch .fz-four .fz-cell small { bottom: 17px; font-size: 13px; }
 /* the inventory: the search stands under the sign, and everything on the dark wood has a light edge */
 #monthly[data-game=freeze] .mg-win[data-page=pack] header:has(.mg-find) { height: 50px; } #monthly[data-game=freeze] .mg-win[data-page=pack] .mg-find { position: absolute; right: 46px; top: 15px; background: rgba(24, 11, 3, .42); } #monthly[data-game=freeze] .mg-slot img { filter: drop-shadow(0 0 1px rgba(255, 233, 196, .95)); }
+@media (max-width: 740px) { #monthly[data-game=freeze] .mg-win .mg-x { right: -11px; } }

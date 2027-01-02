@@ -9346,7 +9346,7 @@ async function aiRoute(env, b, ctx = null) {
         chatId, runId, envType, repo, branch, localFolderName, ultracode,
         initialTree: localTree, initialHistory: historyMsgs,
         initialSteps, initialSwarm, initialCommits: [],
-        initialGhData, usedBefore,
+        initialGhData,
         modelCfg, effortCfg, permCfg, qInfo, usedBefore, puterToken, forcePuter, emit, bgAbort, isStreamClosed,
         reqUrl: ctx && ctx.request ? ctx.request.url : '', readOnly: readOnlyPrompt,
       }), { wantStream, chatId, runId, initialStartPayload: startPayload });

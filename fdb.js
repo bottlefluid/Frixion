@@ -522,6 +522,7 @@
         remember(ref.path, r.exists ? r.data : null, r.updatedAt);
         return new DocumentSnapshot(ref, r.exists ? r.data : null, r.updatedAt);
       },
+      _table: tbl => sb.from(tbl),
       async _rows(query) {
         return read({ coll: query._path, filters: query._q.filters.map(([p, op, v]) => [p, op, enc(v)]),
           orders: query._q.orders, lim: query._q.limit, last: !!query._q.last });
@@ -705,7 +706,7 @@
     const ver = new Map();     // id -> the database's time for that, so an older answer never undoes a newer one
     const gone = new Map();    // id -> when the database deleted it, so a late answer doesn't bring it back
     let list = [], baseCount = 0, lastSaving = false;
-    let loadSeq = 0, appliedSeq = 0, emitted = false, lastDocKey, initialLoadAt = 0, failed = false, tries = 0, retry = null;
+    let loadSeq = 0, appliedSeq = 0, emitted = false, lastDocKey, initialLoadAt = 0, whenRead = null, failed = false, tries = 0, retry = null;
     const report = e => { if (!stopped && error) error(e); else if (!stopped) console.warn('fdb listener:', e && e.message); };
 
     // One thing the database says about a document: { id, raw (null: gone), updatedAt, deletedAt, live }. A read, a
@@ -805,8 +806,10 @@
         pending.forEach(put);   // (what came in while it was on its way, on top)
         if (mine === loadSeq) { ready = true; pending = []; }
         emit(!emitted);
+        if (ready && whenRead) { const then = whenRead; whenRead = null; then(); }
       } catch (e) {
         if (stopped || mine !== loadSeq) return;
+        whenRead = null;
         failed = true;
         if (e.code === 'unavailable' && tries < RETRY.length) retry = setTimeout(load, (db._retry || RETRY[tries]) * (0.8 + Math.random() * 0.4), tries++);
         else report(e);
@@ -846,6 +849,21 @@
       }
       if (emitted) emit(false);
     });
+    // a chat's list: its newest messages by the time they were sent
+    const newest = !isDoc && q.limit != null && q.last && q.orders.length === 1 && String(q.orders[0][0]) === 'createdAt' && q.orders[0][1] === 'asc';
+    async function same(route) {
+      try {
+        const mine = loadSeq;
+        if (newest) {   // (40 messages again for nothing: the last five tell whether one came in between)
+          const rows = await db._rows({ _path: collPath, _q: Object.assign({}, q, { limit: 5 }) }), last = [...docs.values()].sort(sort).slice(-5);
+          return stopped || mine !== loadSeq || (rows.length === last.length && last.every(d => rows.some(x => x.id === d.id && ver.get(d.id) === tsNum(x.updatedAt))));
+        }
+        let ask = db._table(route.tbl).select('id,updated_at');
+        route.ids.forEach((id, i) => { ask = ask.eq(route.cols[i], id); });
+        const r = await ask.limit(1000), rows = r && !r.error && r.data;
+        return stopped || mine !== loadSeq || (Array.isArray(rows) && rows.length < 1000 && rows.length === docs.size && rows.every(x => ver.get(String(x.id)) === tsNum(x.updated_at)));
+      } catch (e) { return false; }
+    }
     const self = { coll: collPath, load, follow };
     db._listening.add(self);
     load();
@@ -860,7 +878,13 @@
           gone: p => { if (!stopped) left(p); },
           // (what changed between the first read and this moment never comes by itself. A chat is always read again, or a message
           // sent just then would stay away; anything else when the start took a while, after a reconnect or a failed read)
-          up: again => { if (!stopped && (again || failed || collPath.endsWith('/messages') || (emitted && Date.now() - initialLoadAt > 1500))) load(); },
+          // (a whole list like the Shop's, only asks which documents there are and how new they are, and reads it again if that's different)
+          up: again => {
+            if (stopped || !(again || failed || collPath.endsWith('/messages') || (emitted && Date.now() - initialLoadAt > 1500))) return;
+            if (isDoc || failed || again && !ready || q.filters.length || (q.limit != null && (!newest || again || Date.now() - initialLoadAt > 5000))) { load(); return; }
+            const check = () => same(route).then(ok => { if (!ok && !stopped) load(); });
+            if (ready) check(); else whenRead = check;   // (the first read is still on its way)
+          },
         });
         if (before) before();
       }).catch(report);

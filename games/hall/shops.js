@@ -118,7 +118,7 @@ export function buildShops({ still = false, low = false, solids, only = null } =
       wear(b, id, x, y, z, { ry = 0, rx = 0, rz = 0, size = 1 } = {}) { const w = b.where(x, y, z), m = new THREE.Matrix4().compose(new THREE.Vector3(w.x, w.y, w.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, w.ry + ry, rz, 'YXZ')), new THREE.Vector3(size, size, size)); for (const p of itemOf(id).parts || []) goods.push({ ...p, at: m }); },
       // a tailor's dummy with clothes on
       dummy(b, wear, x, y, z, ry = 0, { size = 1, bald = true } = {}) { const w = b.where(x, y, z), a = createF6({ look: { colors: BUST, wear }, items: new Map(wear.map(id => [id, itemOf(id)])) }); a.body.position.set(w.x, w.y, w.z); a.body.rotation.y = w.ry + ry; a.body.scale.setScalar(size); if (bald) a.head.visible = false; t.near.add(a.body); t.dummies = [...(t.dummies || []), a]; b.solid(x, y, z, 3 * size, 5 * size, 1.4 * size); return a; },
-      tick(fn) { t.ticks.push(fn); }, spot(kind, x, z, o = {}) { const [X, Y, Z] = inHall(s, x, o.y || 0, z); t.spots.push({ kind, shop: s, x: X, y: Y, z: Z, ...o, y: Y }); },
+      tick(fn) { t.ticks.push(fn); }, spot(kind, x, z, o = {}) { const [X, Y, Z] = inHall(s, x, o.y || 0, z); t.spots.push({ ...o, kind, shop: s, x: X, y: Y, z: Z }); },
       // clear glass: a pane, or a box (d) for a show case. All of a shop is one mesh
       pane(b, x, y, z, w, h, d = 0, ry = 0) { const q = b.where(x, y + h / 2, z), g = (d ? new THREE.BoxGeometry(w, h, d) : new THREE.PlaneGeometry(w, h)).toNonIndexed(); g.rotateY(q.ry + ry); g.translate(q.x, q.y, q.z); clear.push(...g.attributes.position.array); g.dispose(); },
       // one of the drawn goods (goods.js) as a picture

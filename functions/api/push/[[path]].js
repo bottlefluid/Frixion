@@ -268,7 +268,6 @@ async function send(env, { kind, id, sid, cid, tid, mid, uid, part, after }, ori
   if (!m) fail(404, 'That message no longer exists.');
   if (m.uid !== uid || (m.system && m.system !== 'call') || m.ext) return { ok: true, skipped: 'not theirs' };
   if (!m.createdAt || Math.abs(Date.now() - m.createdAt) > 2 * 60000) return { ok: true, skipped: 'old' };
-  if ((await claim(env, path)) !== part + 1) return { ok: true, skipped: 'taken' };
 
   const sender = await fsGet(env, `users/${uid}`, ['username', 'displayName', 'avatarUrl', 'owner', 'coowner', 'op']);
   const body = preview(m), icon = iconOf(sender, origin);
@@ -315,7 +314,11 @@ async function send(env, { kind, id, sid, cid, tid, mid, uid, part, after }, ori
   to = await notDisturbing(env, to, uid, rankOf(sender || {}), m.pingAnyway === true && pingAnywayOk(env, uid, rankOf(sender || {}), path), noView);
   if (!to.length) return { ok: true, sent: 0, quiet: true };
 
-  return toDevices(env, await subsOf(env, to), note, mute, to.length, part, after);
+  // (the message is only marked as sent when somebody has a device to send it to: marking it is a write, and everybody in the chat gets it)
+  const devices = await subsOf(env, to);
+  if (!devices.length) return { ok: true, sent: 0 };
+  if ((await claim(env, path)) !== part + 1) return { ok: true, skipped: 'taken' };
+  return toDevices(env, devices, note, mute, to.length, part, after);
 }
 // Sends it to a person's newest devices only, at real push services; the rest are forgotten below
 async function toDevices(env, all, note, mute, people, part = 0, after = '') {

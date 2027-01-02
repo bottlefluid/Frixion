@@ -2,6 +2,7 @@
 // ground, the river, the sea and what grows), trees.js, mountain.js, town.js (the plaza, the shops and the lake),
 // tent.js (the Jester's), places.js (everything else) and sky.js. kit.js turns all of it into a few big meshes with
 // the light already painted in. This file joins them and tells the game what is where. x is east, z is south.
+import { camps } from './lend.js';
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { Kit, rng } from './kit.js';
 import { createSky } from './sky.js';
@@ -43,6 +44,7 @@ export async function createWorld(scene, quality, step = async () => {}) {
   const bare = (x, z, r, tall) => { const g = land.ground(x, z); let ok = true; solids.near(x - r, z - r, x + r, z + r, b => { if (b.max.y > g + 0.25 && b.min.y < g + tall) ok = false; }); return ok; };   // nothing standing within r
   const airy = (x, z, r) => { const g = land.ground(x, z), R = r + 5; let ok = true; solids.near(x - R, z - R, x + R, z + R, b => { const q = r + (b.pad || 0); if (!b.fine && b.max.y > g + 0.25 && b.min.y < g + 30 && b.max.x > x - q && b.min.x < x + q && b.max.z > z - q && b.min.z < z + q) ok = false; }); return ok; };   // the same for plants, which keep off a tree's whole crown but not its roots
   plant(kit, land, (x, z, r) => clear(x, z, r * 0.8) && mt.free(x, z, r) && airy(x, z, Math.max(0.6, r * 0.6)));
+  const camp = camps(kit, land, (x, z, r) => clear(x, z, r) && mt.free(x, z, r) && bare(x, z, r, 9));
   await step('Loading the light', 0.76);
   kit.finish();
   const walk = createWalk(land, solids);
@@ -67,7 +69,7 @@ export async function createWorld(scene, quality, step = async () => {}) {
   for (const [id, n] of Object.entries(npcs)) if (id !== 'ghost') { const p = n.root.position; n.body = kit.solid(p.x, p.y, p.z, 2.2, 5, 1.4, { ry: n.root.rotation.y || 0.01, cam: false }); if (moody.has(id) || id === 'jack' || id === 'hex') solids.remove(n.body); }   // people are in your way too (the Ghost isn't)
   let spooky = false;
   const all = Object.entries(npcs), look = V3(0, 0, 0), eye = V3(0, 0, 0);
-  return {
+  return { camp,
     root, solids, walk, land, water, kit, sky, npcs, itemSpots, quality,
     ground: land.ground, waterAt: land.waterAt,
     pools: water.pools,

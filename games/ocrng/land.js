@@ -111,8 +111,8 @@ function build(kit, land, C, at) {
       const cs = K[c] === 0 ? shade(C[c], 0.9) : K[c] === 2 ? '#b79e74' : K[c] === 6 ? '#b8935a' : '#d5bd88'; let y = h; if (tall > 5) { face(h - 2, h, 0, rgb(cs), 1, 1); y = h - 2; } else { face(low, h, 0, rgb(cs), 0.9, 1); return; } layers(y); return; }
     const lip = tall >= 1.9 ? 0.4 : 0, top = rgb(C[c]);
     if (lip) {   // the grass hangs over the edge a little
-      face(h - 0.75, h, lip, top, 0.8, 0.9); const v = b.nv, ox = nx * lip, oz = nz * lip;
-      for (const [y, ny, k] of [[h, 1, 1], [h - 0.75, -1, 0.6]]) { const u = b.nv; b.vert(ax, y, az, 0, ny, 0, 0, 0, top, k, 0, 0, 0); b.vert(bx, y, bz, 0, ny, 0, 0, 0, top, k, 0, 0, 0); b.vert(bx + ox, y, bz + oz, 0, ny, 0, 0, 0, top, k, 0, 0, 0); b.vert(ax + ox, y, az + oz, 0, ny, 0, 0, 0, top, k, 0, 0, 0); if (ny > 0) { b.tri(u, u + 2, u + 1); b.tri(u, u + 3, u + 2); } else { b.tri(u, u + 1, u + 2); b.tri(u, u + 2, u + 3); } }
+      const e = h - (nx ? 0.045 : 0.025); face(h - 0.75, e, lip, top, 0.8, 0.9); const v = b.nv, ox = nx * lip, oz = nz * lip;
+      for (const [y, ny, k] of [[e, 1, 1], [h - 0.75, -1, 0.6]]) { const u = b.nv; b.vert(ax, y, az, 0, ny, 0, 0, 0, top, k, 0, 0, 0); b.vert(bx, y, bz, 0, ny, 0, 0, 0, top, k, 0, 0, 0); b.vert(bx + ox, y, bz + oz, 0, ny, 0, 0, 0, top, k, 0, 0, 0); b.vert(ax + ox, y, az + oz, 0, ny, 0, 0, 0, top, k, 0, 0, 0); if (ny > 0) { b.tri(u, u + 2, u + 1); b.tri(u, u + 3, u + 2); } else { b.tri(u, u + 1, u + 2); b.tri(u, u + 2, u + 3); } }
       layers(h);
     } else face(low, h, 0, top, 0.74, 0.86);
     function layers(y) { let i = 0; while (y > low + 0.01) { const t = Math.min(y - low, i ? 4.5 : 3), col = rgb(DIRT[Math.min(3, i)]), k = 0.94 + r() * 0.12; face(y - t, y, 0, col, k * 0.9, k); y -= t; i++; } }

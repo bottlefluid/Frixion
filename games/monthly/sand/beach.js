@@ -4,6 +4,7 @@ import { sloped, plain, OLD_V, OLD_F } from '../../ocrng/card.js';
 import { AIR, smooth, mixRng } from '../world.js';
 import { C, N, X0, Z0, at, SHORES, FIXED, creek, POOLS, cx, cz } from './shore.js';
 import { PROP } from './props.js';
+import { MORE, NAME, LIE } from './more.js';
 import { FOE } from './foes.js';
 import { Pool, rigged } from './pool.js';
 const { floor, min, max, sin, cos, hypot, abs, round, PI } = Math, OUT = [5, 7, 10, 14, 20, 28, 38, 52, 72, 100, 140, 190];
@@ -94,8 +95,8 @@ export async function createBeach(g, k, b, S, step = async () => {}) {
   let redug = false; pour(0.1, true); await step(0.35);
 
   // ---------------- everything that lies around ----------------
-  const spots = [], big = (id, x, z, ry = 0, s = 1, o = {}) => { const y = (o.y ?? ground(x, z)) + (o.up || 0); k.at(x, y, z, { ry, s, rx: o.rx || 0, rz: o.rz || 0 }, q => PROP[id](q, ...(o.a || []))); spots.push([id, x, z]); };
-  const NAMES = { bucket: 'the bucket', bucketside: 'the blue bucket', spade: 'the green spade', rake: 'the rake', flipflop: 'the flip-flop', parasol: 'the parasol', ball: 'the beach ball', towel: 'the towel', cooler: 'the cooler', sunglasses: 'the sunglasses', can: 'the can', canside: 'the can', cone: 'the ice cream', bottle: 'the bottle', log: 'the driftwood', roots: 'the old roots', rope: 'the rope', net: 'the net', buoy: 'the buoy', rock: 'the rock', weedrock: 'the rock with the weed', truck: 'the truck', boat: 'the toy boat', book: 'the book', cream: 'the sun cream', mold: 'the star mold', post: 'the post', bigshell: 'the big shell', whelk: 'the whelk shell', feather: 'the feather', mussel: 'the mussels', anemone: 'the anemone' };
+  const spots = [], big = (id, x, z, ry = 0, s = 1, o = {}) => { const y = (o.y ?? ground(x, z)) + (o.up || 0); k.at(x, y, z, { ry, s, rx: o.rx || 0, rz: o.rz || 0 }, q => (PROP[id] || MORE[id])(q, ...(o.a || []))); spots.push([id, x, z]); };
+  const NAMES = { bucket: 'the bucket', bucketside: 'the blue bucket', spade: 'the green spade', rake: 'the rake', flipflop: 'the flip-flop', parasol: 'the parasol', ball: 'the beach ball', towel: 'the towel', cooler: 'the cooler', sunglasses: 'the sunglasses', can: 'the can', canside: 'the can', cone: 'the ice cream', bottle: 'the bottle', log: 'the driftwood', roots: 'the old roots', rope: 'the rope', net: 'the net', buoy: 'the buoy', rock: 'the rock', weedrock: 'the rock with the weed', truck: 'the truck', boat: 'the toy boat', book: 'the book', cream: 'the sun cream', mold: 'the star mold', post: 'the post', bigshell: 'the big shell', whelk: 'the whelk shell', feather: 'the feather', mussel: 'the mussels', anemone: 'the anemone', ...NAME };
   for (const [id, x, z, , ry, s] of FIXED[b]) big(id, x, z, ry, s, { up: id === 'roots' ? -1 : 0, a: id === 'post' ? [260, ry] : id.endsWith('rock') ? [16, round(x + 99) % 4] : [] });
   if (b === 0) {
     big('bucket', -84, -52, 0.4); big('spade', -66, -63, 0.7, 1, { rz: 0.2, up: -5 }); big('towel', 118, -86, 0.35, 1, { up: 0.6, y: 0.4 + ground(118, -86), a: ['#4b97c9', '#f7f0e0', 84, 150] }); big('parasol', 158, -118, 0, 1, { rz: 0.1 }); big('flipflop', 84, -58, 0.8, 1, { up: 0.2 }); big('flipflop', 101, -40, 1.5, 1, { up: 0.2 }); big('ball', -118, 26, 0.6, 1, { rx: 0.5, up: -1 }); big('can', 92, 12, 0, 1, { rz: 0.18, up: -1.4 }); big('bigshell', -91, 48, 0.4, 1, { a: [1] }); big('cooler', 132, -150, -0.5); big('mold', -58, -72, 0.9, 1, { a: [0] }); big('feather', 60, -68, 2.2); big('cream', 128, -44, 1.0); big('lolly', -96, -12, 0.4); big('cone', 106, 46, -0.8);
@@ -109,12 +110,13 @@ export async function createBeach(g, k, b, S, step = async () => {}) {
   } else {
     big('whelk', -52, -34, 0.8, 1.3, { up: -1 }); big('bigshell', 56, -30, 2.1, 1.3, { a: [2], up: -0.6 }); big('bottle', 62, 52, 0.4); big('log', -58, 62, 0.7, 0.8, { up: -0.6 }); big('mold', 38, 70, 0.3, 1, { a: [1] }); big('buoy', 130, 60, 0, 1.4, { y: -9, a: ['#4b97c9'] }); big('buoy', -140, -30, 0, 1.4, { y: -9 }); for (const [x, z, s, i] of [[-130, 110, 26, 1], [140, -60, 30, 0], [20, 190, 34, 3], [-60, -130, 30, 2]]) big(i % 2 ? 'weedrock' : 'rock', x, z, i, 1, { y: -s * 0.55, a: [s, i] });
   }
+  for (const [id, x, z, ry, up] of LIE[b]) if (ground(x, z) > .8) big(id, x, z, ry, 1, { up: (up || 0) + (id === 'kite' ? .4 : -.2) });
   // the line the tide has left: weed and shells
   for (let q = 0; q < (low ? 8 : 16); q++) { const x = -96 + q * (low ? 25 : 12.6) + r() * 7; let z = 100; if (b === 4) { const a = q / 16 * 6.28; let d = 90; while (d > 30 && ground(sin(a) * d * 1.1, 20 + cos(a) * d) < 0.9) d -= 1; k.at(sin(a) * d * 1.1, ground(sin(a) * d * 1.1, 20 + cos(a) * d) - 0.1, 20 + cos(a) * d, { ry: r() * 6, s: 0.35 + r() * 0.3 }, e => PROP.weed(e, q)); continue; } while (z > -40 && ground(x, z) < 0.75 + r() * 0.3) z -= 1; k.at(x, ground(x, z) - 0.1, z, { ry: r() * 6, s: 0.35 + r() * 0.35 }, e => PROP.weed(e, q)); }
   await step(0.6);
   // grass on the dunes, moving in the wind; gulls and boats far out
   const grass = [], G1 = [0, 1, 2].map(i => { const p = new Pool(root, rigged(k, [{ mode: 5, axis: [1, 0, 0.4], amp: 0.02, make: q => PROP.grass(q, i) }]), 60, true); p.mesh.castShadow = !low; pools.push(p); return p; });
-  if (b !== 4) for (let q = 0; q < (low ? 40 : 110); q++) { const x = (r() - 0.5) * 420, z = -78 - r() * r() * 150 - abs(x) * 0.02, y = ground(x, z); if (y < 7 || (b === 1 && abs(x - creek(z)) < 20) || spots.some(s => hypot(s[1] - x, s[2] - z) < (s[0] === 'towel' ? 95 : s[0] === 'cooler' ? 36 : 20))) continue; grass.push([q % 3, x, y - 1, z, r() * 6, 0.55 + r() * 0.6]); }
+  if (b !== 4) for (let q = 0; q < (low ? 40 : 110); q++) { const x = (r() - 0.5) * 420, z = -78 - r() * r() * 150 - abs(x) * 0.02, y = ground(x, z); if (y < 7 || (b === 1 && abs(x - creek(z)) < 20) || spots.some(s => hypot(s[1] - x, s[2] - z) < (s[0] === 'towel' ? 95 : s[0] === 'deckchair' ? 52 : s[0] === 'kite' ? 48 : ['cooler', 'basket', 'bag', 'hat', 'racket', 'fins'].includes(s[0]) ? 38 : 24))) continue; grass.push([q % 3, x, y - 1, z, r() * 6, 0.55 + r() * 0.6]); }
   const gulls = b === 2 ? 3 : 5, GP = new Pool(root, rigged(k, FOE.gull(k)), gulls, true), boats = []; pools.push(GP); GP.mesh.castShadow = false;
   const sail = (x, z, s, v, id = 'sailboat', a = []) => { const m = k.moving(q => PROP[id](q, ...a)); m.removeFromParent(); m.position.set(x, -4, z); m.scale.setScalar(s); m.frustumCulled = true; root.add(m); boats.push({ m, v, x }); }; if (b !== 2) sail(-220, 520, 1.5, 3); if (b !== 3) sail(260, 610, 1.3, -2.2, 'sailboat', ['#f5d9b0']); if (b === 0 || b === 2) { sail(-420, 560, 1.1, 0, 'lighthouse'); boats[boats.length - 1].m.position.y = -14; }
   await step(0.75);

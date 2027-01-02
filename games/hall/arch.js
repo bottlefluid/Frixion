@@ -3,6 +3,7 @@
 // x runs across, z along. You come in at +z and look to -z, where the stairs and the clock are. 1 unit is a stud, people are 5 tall.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { createKit } from '../unusual/build.js';
+import { things } from './more.js';
 import { BRASS, shadeOf, bench, palm, pot, lampPost, cornice, drawOn, bunch } from '../unusual/things.js';
 import { SHOPS } from './rules.js';
 
@@ -51,7 +52,7 @@ function stairs(k) {
     k.at(s * 9.55, 0, 0, PI / 2, b => { b.plate([[-S0 + 0.4, 0], [-LAND, 0], [-LAND, 9], [-LAND - 0.4, 9], [-S0 + 0.4, 1.4]], 1.1, 0, 0, 0, STONE, { of: 'stone', cut: 0.1 }); for (let i = 0; i < 6; i++) b.solid(-S0 + 1 + i * 2, 0, 0, 2, 2.4 + i * 1.33 + 1.6, 1.1, { cam: false }); });
     k.tube([[s * 9.55, 2.1, S0 - 0.8], [s * 9.55, 9.5, LAND + 0.1]], 0.3, BRASS, { of: 'metal' });
     k.box(s * 9.55, 0, S0 + 0.8, 2.2, 3.4, 2.2, STONE, { of: 'stone', cut: 0.14 }); k.box(s * 9.55, 3.4, S0 + 0.8, 2.7, 0.4, 2.7, TRIM, { of: 'stone', cut: 0.12 }); k.box(s * 9.55, 0, S0 + 0.8, 2.7, 0.6, 2.7, TRIM, { of: 'stone', solid: false });
-    k.at(s * 9.55, 3.8, S0 + 0.8, 0, b => { b.lathe(0, 0, 0, [[0, 0], [0.7, 0], [0.7, 0.16], [0.4, 0.34], [0.2, 0.8], [0.32, 1.1], [0.18, 1.5], [0.16, 3.4], [0.34, 3.6], [0, 3.6]], BRASS, { of: 'metal' }); for (const [x, y, z] of [[0, 4.4, 0], [-0.95, 3.2, 0], [0.95, 3.2, 0], [0, 3.2, 0.95], [0, 3.2, -0.95]]) { b.ball(x, y - 0.5, z, 1.02, 1.02, 1.02, '#ffeecb', { glow: true, n: 12 }); if (y < 4) b.tube([[0, 2.4, 0], [x * 0.7, 2.2, z * 0.7], [x, 2.7, z]], 0.07, BRASS, { of: 'metal', bend: 3 }); } b.lamp(0, 3.6, 0.6, { p: 1, r: 20, halo: 6, k: 0.25 }); });
+    k.at(s * 9.55, 3.8, S0 + 0.8, 0, b => { b.lathe(0, 0, 0, [[0, 0], [0.7, 0], [0.7, 0.16], [0.4, 0.34], [0.2, 0.8], [0.32, 1.1], [0.18, 1.5], [0.16, 3.4], [0.34, 3.6], [0, 3.6]], BRASS, { of: 'metal' }); for (const [x, y, z] of [[0, 4.4, 0], [-0.95, 3.2, 0], [0.95, 3.2, 0], [0, 3.2, 0.95], [0, 3.2, -0.95]]) { b.ball(x, y - 0.5, z, 1.02, 1.02, 1.02, '#ffeecb', { glow: true, n: 12 }); b.tube(y < 4 ? [[0, 2.4, 0], [x * 0.7, 2.2, z * 0.7], [x, 2.75, z]] : [[0, 2.4, 0], [0, 3.95, 0]], 0.07, BRASS, { of: 'metal', bend: 3 }); } b.lamp(0, 3.6, 0.6, { p: 1, r: 20, halo: 6, k: 0.25 }); });
     k.box(s * 9.55, 0, LAND - 0.4, 1.6, 12, 1.6, STONE, { of: 'stone', cut: 0.12 }); k.box(s * 9.55, 12, LAND - 0.4, 2.1, 0.4, 2.1, TRIM, { of: 'stone', solid: false }); k.ball(s * 9.55, 12.4, LAND - 0.4, 1.5, 1.5, 1.5, STONE, { of: 'stone' });
     // a niche with flowers in the wall beside the stairs
     k.at(s * 16, 0, -45.95, 0, b => { const n = new THREE.Shape(), h = new THREE.Path(); n.moveTo(-3.4, 0.9); n.lineTo(3.4, 0.9); n.lineTo(3.4, 4); n.absarc(0, 4, 3.4, 0, PI, false); n.lineTo(-3.4, 0.9); h.moveTo(-2.6, 1.6); h.lineTo(-2.6, 4); h.absarc(0, 4, 2.6, PI, 0, true); h.lineTo(2.6, 1.6); h.lineTo(-2.6, 1.6); n.holes.push(h); b.plate(n, 0.6, 0, 0, 0.2, TRIM, { of: 'stone' }); b.plate([[-2.6, 1.6], [2.6, 1.6], [2.6, 4.4], [1.8, 6], [0, 6.6], [-1.8, 6], [-2.6, 4.4]], 0.05, 0, 0, 0.02, '#a9b7a4', { of: 'plaster' }); b.box(0, 1.2, 0.8, 6.2, 0.45, 1.6, TRIM, { of: 'stone' }); b.at(0, 1.65, 0.8, s, v => bunch(v, 1.7, ['#c8574c', '#e9c46a', '#f3ead6', '#c98aa0'])); });
@@ -122,11 +123,11 @@ function ends(k) {
 }
 function side(k, s, z0, z1) {   // one side of the hall between z0 and z1: columns, arches, the gallery with its railing, the wall over the shops
   const q = { of: 'stone', solid: false }, len = z1 - z0, zm = (z0 + z1) / 2, x = s * G, wall = s * (W + 0.5);
-  k.box(s * (G + W) / 2, F - 1.6, zm, W - G, 1.6, len, STONE, { of: 'marble', two: '#cfc3a8', size: 5, cut: 0.02, j: 0 }); k.box(s * (G - 0.2), F - 1.9, zm, 0.9, 1.9, len, TRIM, { ...q, cut: 0.12 }); k.box(s * (G - 0.55), F - 0.5, zm, 0.7, 0.5, len, TRIM, q); k.box(s * (G - 0.4), F - 1.45, zm, 0.55, 0.3, len, BRASS, { of: 'metal', solid: false });
+  k.box(s * (G + W) / 2, F - 1.6, zm, W - G, 1.6, len, STONE, { of: 'marble', two: '#cfc3a8', size: 5, cut: 0.02, j: 0 }); k.box(s * (G - 0.2), F - 1.9, zm, 0.9, 1.9, len, TRIM, { ...q, cut: 0.12 }); k.box(s * (G - 0.55), F - 0.5, zm, 0.7, 0.48, len, TRIM, q); k.box(s * (G - 0.4), F - 1.45, zm, 0.55, 0.3, len, BRASS, { of: 'metal', solid: false });
   k.box(s * (G + W) / 2, F - 1.75, zm, W - G - 1, 0.18, len, '#f0e8d6', { of: 'plaster', solid: false }); k.box(s * (G - 0.1), H - 1.6, zm, 1, 1.6, len, IRON, { of: 'metal', solid: false }); k.box(s * (G - 0.55), H - 0.5, zm, 0.5, 0.5, len, BRASS, { of: 'metal', solid: false });
   for (let z = z0 + 6; z < z1 + 1; z += 14) { const n = abs(z) > 57 ? null : z; if (n === null) continue; column(k, x, 0, z, F - 1.6); column(k, x, F, z, H - F - 1.4); k.box(s * (G + W) / 2, F - 2.5, z, W - G, 0.8, 1, TRIM, { ...q, cut: 0.1 }); k.tube([[x, H - 0.6, z], [s * W, H - 0.6, z]], 0.24, IRON, { of: 'metal' }); globe(k, s * (G + 0.8), 8.6, z, s * PI / 2, { r: 15 }); globe(k, s * (G + 0.8), F + 8.6, z, s * PI / 2, { r: 15 }); if (z < z1 - 8) { arch(k, x, F - 1.8, z + 7, 14, PI / 2); arch(k, x, H - 1.5, z + 7, 14, PI / 2); } }
   // over the upper shops: a band with arches in relief
-  k.box(wall, 30, zm, 1, H - 30, len, STONE, { of: 'stone' }); k.box(s * (W - 0.4), 29.5, zm, 1.2, 0.7, len, TRIM, q); k.box(s * (W - 0.4), H - 1, zm, 1.4, 1, len, TRIM, q);
+  k.box(wall, 30, zm, 1, H - 30, len, STONE, { of: 'stone' }); k.box(s * (W - 0.4), 29.5, zm, 1.2, 0.74, len, TRIM, q); k.box(s * (W - 0.4), H - 1, zm, 1.4, 1, len, TRIM, q);
   for (let z = z0 + 6 + 3.5; z < z1 - 2; z += 7) k.at(s * (W - 0.05), 30.9, z, -s * PI / 2, b => { b.fine(() => b.ring(0, 0.6, 0.02, 2.4, TRIM, { t: 0.24, arc: PI, of: 'stone' })); b.box(0, 0, 0.06, 4.9, 0.6, 0.5, TRIM, { of: 'stone', solid: false }); b.box(0, 2.5, 0.08, 0.7, 1, 0.5, TRIM, { of: 'stone', solid: false }); b.fine(() => b.at(0, 0.6, 0.06, 0, q => { for (let i = -2; i <= 2; i++) q.leaf(0, 0.1, 0, 1.5 - abs(i) * 0.14, 0.62, TRIM, { rz: -i * 0.55, up: 1.5, droop: 0.25, fold: 0.15, of: 'stone' }); q.ball(0, -0.05, 0.05, 0.6, 0.5, 0.36, TRIM, { of: 'stone', n: 10 }); })); });
 }
 // the pieces of wall between two shops, the same on both floors
@@ -148,6 +149,7 @@ export function buildHall({ still = false, low = false, solids } = {}) {
   for (const s of [-1, 1]) e.at(s * G, 0, 0, -PI / 2, b => { railing(b, -45.6, 56, F); });
   // plants, benches and lamps on the marble
   for (const [x, z] of [[-18.6, 50], [18.6, 50], [-18.6, -26], [18.6, -26], [-18.6, 27], [18.6, 27]]) plant(e, x, z, 1.15); for (const s of [-1, 1]) { for (const z of [2, 22]) e.at(s * 12.6, 0, z, -s * PI / 2, b => bench(b, 7.6, '#8a5638', IRON)); for (const z of [-14, 38]) e.at(s * 12, 0, z, 0, b => { lampPost(b, 13, { c: IRON, r: 26, p: 1.1 }); b.solid(0, 0, 0, 1.2, 12, 1.2, { cam: false }); }); }
+  things(e, F, G);
   e.finish(lim); const w = fountain(o, 12); add(w.k);
   // the glass over everything, one thin sheet, and the sky behind the windows
   const N = 32, pos = [], idx = []; for (let i = 0; i <= N; i++) { const [x, y] = roof(i / N * PI); pos.push(x, y + 0.25, -L, x, y + 0.25, L); if (i) { const a = i * 2; idx.push(a - 2, a - 1, a, a, a - 1, a + 1); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); const glass = new THREE.Mesh(f.keep(g), f.keep(new THREE.MeshBasicMaterial({ color: '#dcefee', transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false }))); glass.renderOrder = 2; root.add(glass);

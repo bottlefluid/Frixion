@@ -19,7 +19,7 @@ export const nameOf = id => AIRCRAFT[id].name;
 // the chart: where a place is, in percent
 const X0 = -7300, Z0 = -9900, SIZE = 14600, xy = p => { const [x, z] = typeof p === 'string' ? [ISLES[p].x, ISLES[p].z] : p; return [(x - X0) / SIZE * 100, (z - Z0) / SIZE * 100]; };
 // five missions of a tour around the same island stand next to each other
-const spots = t => { const L = []; for (let k = 0; k < R.PER; k++) { let [x, y] = xy(R.MISSIONS[t * R.PER + k].place); const near = L.filter(q => Math.hypot(q[2] - x, q[3] - y) < 5).length, o = [[0, 0], [7.2, -3], [-7.2, 3.6], [6.4, 6], [-5.6, -6.2]][near]; L.push([x + o[0], y + o[1], x, y]); } return L; };
+const spots = t => { const L = []; for (let k = 0; k < R.PER; k++) { let [x, y] = xy(R.MISSIONS[t * R.PER + k].place); const near = L.filter(q => Math.hypot(q[2] - x, q[3] - y) < 5).length, o = [[0, 0], [7.2, -3], [-7.2, 3.6], [6.4, 6], [-5.6, -6.2]][near]; L.push([x + o[0], y + o[1], x, y]); } for (let i = 0; i < 40; i++) for (const p of L) for (const q of L) { if (p === q) continue; const u = q[0] - p[0] || .1, v = q[1] - p[1], d = Math.hypot(u, v), m = (13 - d) / 2; if (m > 0) { p[0] -= u / d * m; p[1] -= v / d * m; q[0] += u / d * m; q[1] += v / d * m; for (const w of [p, q]) for (const k of [0, 1]) w[k] = Math.max(7, Math.min(93, w[k])); } } return L; };
 let at = null, tab = 'planes', pick = null, hue = null;
 export const showStop = i => { at = i; }, showTab = t => { tab = t; pick = null; hue = null; };
 const row = (k, n, v, most) => `<div class="sq-stat"><span>${n}</span><i><u style="width:${Math.round(Math.max(6, v / most * 100))}%"></u></i></div>`;

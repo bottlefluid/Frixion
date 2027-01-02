@@ -151,8 +151,8 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <h1>Welcome back!</h1>
       <p class="sub" id="login-sub">Log in with your username and password.</p>
       <div class="auth-error" id="login-error"></div>
-      <div class="field"><label>Username</label><input type="text" id="login-username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
-      <div class="field"><label>Password</label><input type="password" id="login-password" autocomplete="current-password"></div>
+      <div class="field"><label for="login-username">Username</label><input type="text" id="login-username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
+      <div class="field"><label for="login-password">Password</label><input type="password" id="login-password" autocomplete="current-password"></div>
       <button class="btn-primary" id="login-btn">Log In</button>
       <button type="button" class="btn-guest-login" id="guest-login-btn">Play as Guest</button>
       <div class="auth-switch">Need an account? <a id="show-register">Register</a></div>
@@ -173,8 +173,8 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <h1>Create an account</h1>
       <p class="sub">Pick a username and password. No email needed.</p>
       <div class="auth-error" id="register-error"></div>
-      <div class="field"><label>Username</label><input type="text" id="reg-username" maxlength="24" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
-      <div class="field"><label>Password</label><input type="password" id="reg-password" autocomplete="new-password"></div>
+      <div class="field"><label for="reg-username">Username</label><input type="text" id="reg-username" maxlength="24" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
+      <div class="field"><label for="reg-password">Password</label><input type="password" id="reg-password" autocomplete="new-password"></div>
       <button class="btn-primary" id="register-btn">Continue</button>
       <div class="auth-switch">Already have an account? <a id="show-login">Log In</a></div>
     </div>
@@ -404,7 +404,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       </div>
       <div class="mp-body">
         <div id="friends-add-pane" class="hidden">
-          <div class="field"><label>Add Friend</label><input type="text" id="add-friend-username" placeholder="Enter a username" title="Anyone's username. Even yours." maxlength="24"></div>
+          <div class="field"><label for="add-friend-username">Add Friend</label><input type="text" id="add-friend-username" placeholder="Enter a username" title="Anyone's username. Even yours." maxlength="24"></div>
           <button class="btn-accent-inline" id="send-friend-req-btn">Send Friend Request</button>
           <div class="auth-error" id="add-friend-error"></div>
         </div>
@@ -583,7 +583,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <div class="gif-attribution">Powered by KLIPY</div>
           <div class="gif-grid" id="gif-grid"></div>
         </div>
-        <input type="file" id="file-input" class="hidden" multiple>
+        <input type="file" id="file-input" aria-label="Files" class="hidden" multiple>
         <div id="attachment-draft" class="attachment-draft hidden"></div>
         <div id="mention-popup" class="hidden"></div>
         <div id="slash-popup" class="hidden" role="listbox" aria-label="Commands"></div>
@@ -716,8 +716,8 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="modal-header-row"><h2>Customize your server</h2><span class="x" data-close="create-server-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Name your new server. You can change this later.</p>
     <div class="auth-error" id="create-server-error"></div>
-    <div class="field"><label>Server Name</label><input type="text" id="new-server-name" maxlength="40" placeholder="My Awesome Server"></div>
-    <div class="field"><label>Invite Code</label><input type="text" id="new-server-code" maxlength="6" placeholder="4 to 6 letters or numbers" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="field"><label for="new-server-name">Server Name</label><input type="text" id="new-server-name" maxlength="40" placeholder="My Awesome Server"></div>
+    <div class="field"><label for="new-server-code">Invite Code</label><input type="text" id="new-server-code" maxlength="6" placeholder="4 to 6 letters or numbers" autocomplete="off" autocapitalize="off" spellcheck="false">
       <p class="hint" style="margin-top:6px">Your invite link will be <b id="new-server-code-preview">frixionbeta.pages.dev/·····</b>. <b>You can't change this code later.</b></p></div>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="create-server-modal">Cancel</button>
@@ -733,7 +733,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="modal-header-row"><h2>Join a Server</h2><span class="x" data-close="join-server-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Enter an invite code below to join an existing server.</p>
     <div class="auth-error" id="join-server-error"></div>
-    <div class="field"><label>Invite Code</label><input type="text" id="join-server-code" placeholder="e.g. 8f3ka1 or an invite link"></div>
+    <div class="field"><label for="join-server-code">Invite Code</label><input type="text" id="join-server-code" placeholder="e.g. 8f3ka1 or an invite link"></div>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="join-server-modal">Cancel</button>
       <button class="btn-accent-inline" id="confirm-join-server">Join Server</button>
@@ -760,7 +760,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   <div class="modal-box">
     <div class="modal-header-row"><h2 id="confirm-modal-title">Are you sure?</h2><span class="x" data-close="confirm-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="confirm-modal-body"></p>
-    <input type="text" id="confirm-modal-input" class="fld-input hidden" autocomplete="off">
+    <input type="text" id="confirm-modal-input" aria-label="Answer" class="fld-input hidden" autocomplete="off">
     <div class="modal-actions">
       <button class="btn-secondary" data-close="confirm-modal">Cancel</button>
       <button class="btn-danger" id="confirm-modal-confirm-btn">Confirm</button>
@@ -799,7 +799,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
                 <button type="button" class="ds-btn ds-btn-brand ss-icon-upload-btn" id="ss-icon-upload">Upload Image</button>
                 <button type="button" class="ss-icon-remove hidden" id="ss-icon-remove">Remove</button>
               </div>
-              <input type="file" id="ss-icon-file" class="hidden" accept="image/png,image/jpeg,image/gif,image/webp">
+              <input type="file" id="ss-icon-file" aria-label="Server icon" class="hidden" accept="image/png,image/jpeg,image/gif,image/webp">
             </div>
             <div class="field ss-grow">
               <label for="edit-server-name">Server Name</label>
@@ -839,7 +839,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <div class="am-title">Enable AutoMod</div>
               <p class="ss-hint">Turn automated message filtering on or off for this server.</p>
             </div>
-            <label class="toggle-switch"><input type="checkbox" id="am-enabled"><span class="toggle-slider"></span></label>
+            <label class="toggle-switch"><input type="checkbox" id="am-enabled" aria-label="Enable AutoMod"><span class="toggle-slider"></span></label>
           </div>
           <div class="ss-divider"></div>
           <div class="field">
@@ -852,14 +852,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <div class="am-title">Block External Links</div>
               <p class="ss-hint">Stop regular members from posting outside URLs. Frixion links are always allowed.</p>
             </div>
-            <label class="toggle-switch"><input type="checkbox" id="am-links"><span class="toggle-slider"></span></label>
+            <label class="toggle-switch"><input type="checkbox" id="am-links" aria-label="Block External Links"><span class="toggle-slider"></span></label>
           </div>
           <div class="am-row">
             <div class="am-copy">
               <div class="am-title">Anti-Spam Protection</div>
               <p class="ss-hint">Block rapid message floods (5+ messages in 5s) and repeated duplicate messages.</p>
             </div>
-            <label class="toggle-switch"><input type="checkbox" id="am-spam"><span class="toggle-slider"></span></label>
+            <label class="toggle-switch"><input type="checkbox" id="am-spam" aria-label="Anti-Spam Protection"><span class="toggle-slider"></span></label>
           </div>
           <div class="field am-action-field">
             <label for="am-action">When a message triggers AutoMod</label>
@@ -960,7 +960,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <div class="cs-private-title">Private Channel</div>
               <p class="ss-hint">Only selected members and roles can view this channel.</p>
             </div>
-            <label class="toggle-switch"><input type="checkbox" id="cs-private-toggle"><span class="toggle-slider"></span></label>
+            <label class="toggle-switch"><input type="checkbox" id="cs-private-toggle" aria-label="Private Channel"><span class="toggle-slider"></span></label>
           </div>
           <div class="ss-divider"></div>
           <p class="ss-hint">Advanced permissions: pick a role, then set each permission to Deny (red), Inherit from server (grey), or Allow (green).</p>
@@ -1023,8 +1023,8 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <button type="button" role="radio" data-type="voice"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6"/><path d="M18 6.5a8 8 0 0 1 0 11"/></svg><span><b>Voice</b><small>Voice calls and screen sharing</small></span></button>
       </div>
     </div>
-    <div class="field"><label>Channel Name</label><input type="text" id="new-channel-name" maxlength="20" placeholder="new-channel"></div>
-    <div class="field"><label>Category</label><select id="new-channel-category" class="fld-input"></select></div>
+    <div class="field"><label for="new-channel-name">Channel Name</label><input type="text" id="new-channel-name" maxlength="20" placeholder="new-channel"></div>
+    <div class="field"><label for="new-channel-category">Category</label><select id="new-channel-category" class="fld-input"></select></div>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="create-channel-modal">Cancel</button>
       <button class="btn-accent-inline" id="confirm-create-channel">Create Channel</button>
@@ -1036,7 +1036,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <div class="modal-overlay hidden" id="create-category-modal">
   <div class="modal-box">
     <div class="modal-header-row"><h2>Create Category</h2><span class="x" data-close="create-category-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
-    <div class="field"><label>Category Name</label><input type="text" id="new-category-name" maxlength="24" placeholder="NEW CATEGORY"></div>
+    <div class="field"><label for="new-category-name">Category Name</label><input type="text" id="new-category-name" maxlength="24" placeholder="NEW CATEGORY"></div>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="create-category-modal">Cancel</button>
       <button class="btn-accent-inline" id="confirm-create-category">Create Category</button>
@@ -1050,7 +1050,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="modal-header-row"><h2>Message a Friend</h2><span class="x" data-close="new-dm-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Enter their exact username to start a conversation.</p>
     <div class="auth-error" id="new-dm-error"></div>
-    <div class="field"><label>Username</label><input type="text" id="new-dm-username" placeholder="username"></div>
+    <div class="field"><label for="new-dm-username">Username</label><input type="text" id="new-dm-username" placeholder="username"></div>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="new-dm-modal">Cancel</button>
       <button class="btn-accent-inline" id="confirm-new-dm">Message</button>
@@ -1081,7 +1081,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="modal-header-row"><h2>Create Group DM</h2><span class="x" data-close="new-group-dm-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Pick friends to add to the group.</p>
     <div id="group-dm-friend-picker" class="friend-picker"></div>
-    <div class="field"><label>Group Name (optional)</label><input type="text" id="new-group-dm-name" maxlength="40" placeholder="e.g. Study Group"></div>
+    <div class="field"><label for="new-group-dm-name">Group Name (optional)</label><input type="text" id="new-group-dm-name" maxlength="40" placeholder="e.g. Study Group"></div>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="new-group-dm-modal">Cancel</button>
       <button class="btn-accent-inline" id="confirm-new-group-dm">Create Group</button>
@@ -1112,10 +1112,10 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="edit-group-pic-btns">
         <button class="btn-accent-inline slim" id="edit-group-upload">Upload Picture</button>
         <button class="btn-secondary slim hidden" id="edit-group-remove">Remove Picture</button>
-        <input type="file" id="edit-group-file" class="hidden" accept="image/png,image/jpeg,image/gif,image/webp">
+        <input type="file" id="edit-group-file" aria-label="Group picture" class="hidden" accept="image/png,image/jpeg,image/gif,image/webp">
       </div>
     </div>
-    <div class="field"><label>Group Name</label><input type="text" id="edit-group-name" maxlength="40" placeholder="e.g. Study Group"></div>
+    <div class="field"><label for="edit-group-name">Group Name</label><input type="text" id="edit-group-name" maxlength="40" placeholder="e.g. Study Group"></div>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="edit-group-modal">Cancel</button>
       <button class="btn-accent-inline" id="edit-group-save">Save Name</button>
@@ -1239,7 +1239,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <button type="button" class="pe-tile" id="change-avatar-btn" title="Change your picture" aria-label="Change your picture"></button>
             <button type="button" class="pe-tile" data-pe="decorations" title="Pick a decoration" aria-label="Pick a decoration"></button>
           </div>
-          <input type="file" id="avatar-file-input" class="hidden" accept="image/*">
+          <input type="file" id="avatar-file-input" aria-label="Profile picture" class="hidden" accept="image/*">
           <button type="button" class="pe-link hidden" id="remove-avatar-link">Remove your picture</button>
           <div class="pe-pick hidden" data-pe-for="decorations"><div class="pe-grid"></div></div>
         </section>
@@ -1256,7 +1256,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <button type="button" class="btn-secondary slim" id="banner-image-btn">Upload (5,000 Orbs)</button>
               <button type="button" class="btn-secondary slim hidden" id="banner-image-remove">Remove picture</button>
             </div>
-            <input type="file" id="banner-image-file" class="hidden" accept="image/png,image/jpeg,image/webp,image/gif">
+            <input type="file" id="banner-image-file" aria-label="Banner picture" class="hidden" accept="image/png,image/jpeg,image/webp,image/gif">
             <div class="banner-image-note">Replaces your color or Shop banner. Every upload costs 5,000 Orbs.</div>
           </div>
         </section>
@@ -1413,7 +1413,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
       <div class="settings-pane" id="pane-account">
         <h2>My Account</h2>
-        <div class="field"><label>Username</label><input type="text" id="set-username" maxlength="24" disabled title="Usernames can't be changed. Set a Display Name from your profile instead.">
+        <div class="field"><label for="set-username">Username</label><input type="text" id="set-username" maxlength="24" disabled title="Usernames can't be changed. Set a Display Name from your profile instead.">
         <div class="account-signin" id="account-signin"></div></div>
         <div class="field">
           <label>Avatar Color</label>
@@ -1440,14 +1440,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row-title">Show my Orbs on my profile</div>
             <div class="setting-row-desc">Turn this off to hide the Orbs on your profile from other people. You still see them.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="privacy-orbs-toggle" checked><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="privacy-orbs-toggle" checked aria-label="Show my Orbs on my profile"><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Let people visit my garden</div>
             <div class="setting-row-desc">Turn this off to stop others from opening your Grow a Garden or offering you a trade. You can still visit other gardens and offer trades.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="privacy-garden-toggle" checked><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="privacy-garden-toggle" checked aria-label="Let people visit my garden"><span class="toggle-slider"></span></label>
         </div>
         <div id="privacy-vis-section"></div>
         <div class="privacy-secret-wrap">
@@ -1463,14 +1463,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row-title">Share my activity</div>
             <div class="setting-row-desc">Turn this off to hide your activity from everyone.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="rpc-share-toggle" checked><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="rpc-share-toggle" checked aria-label="Share my activity"><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row hidden" id="rpc-detect-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Show games and Spotify</div>
             <div class="setting-row-desc">The Frixion app detects the game you're playing and the Spotify song you're listening to on this computer. Turn this off to stop sharing them.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="rpc-detect-toggle" checked><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="rpc-detect-toggle" checked aria-label="Show games and Spotify"><span class="toggle-slider"></span></label>
         </div>
         <div class="rpc-desktop-note hidden" id="rpc-desktop-note">Games on your computer and your Spotify song are shared automatically when you use the Frixion app for computers.</div>
         <div class="field"><label>Showing right now</label><div id="rpc-preview" class="rpc-preview"></div></div>
@@ -1493,7 +1493,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row-title">Autocorrect</div>
             <div class="setting-row-desc">Fixes common typos as you type, on desktop and the on-screen keyboard on mobile.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="autocorrect-toggle"><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="autocorrect-toggle" aria-label="Autocorrect"><span class="toggle-slider"></span></label>
         </div>
         <p class="desc" style="margin:6px 0 0;font-size:12px;">Checks common English words only. Usernames, mentions and custom emoji shortcodes aren't changed.</p>
 
@@ -1502,7 +1502,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row-title">Custom Keyboard</div>
             <div class="setting-row-desc">Use Frixion's own on-screen keyboard on mobile instead of your device's keyboard.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="custom-keyboard-toggle"><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="custom-keyboard-toggle" aria-label="Custom Keyboard"><span class="toggle-slider"></span></label>
         </div>
 
         <div class="setting-row" style="margin-top:20px;">
@@ -1510,7 +1510,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row-title">Quick Buttons</div>
             <div class="setting-row-desc">Show the Quick Text / Copy / Paste row above the custom keyboard.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="quick-buttons-toggle"><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="quick-buttons-toggle" aria-label="Quick Buttons"><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row ov-setting" style="margin-top:20px;">
           <div class="setting-row-text">
@@ -1591,7 +1591,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row-title">Reduce screen shake</div>
             <div class="setting-row-desc">Stops the screen from shaking or tilting, such as during Shop music.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="a11y-no-shake-toggle"><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="a11y-no-shake-toggle" aria-label="Reduce screen shake"><span class="toggle-slider"></span></label>
         </div>
         <!-- NOTE FOR ANY AI MODEL / DEVELOPER: this switch must turn off EVERY flashing, flickering, strobing or
              quickly pulsing effect in the app, including ones added in the future. Check epilepsyMode() in
@@ -1602,35 +1602,35 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row-title">Epilepsy mode</div>
             <div class="setting-row-desc">Turns off flashing lights and flickering effects everywhere, including the Equinox bars and the Account Terminated screen. It also turns on Reduce screen shake.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="a11y-epilepsy-toggle"><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="a11y-epilepsy-toggle" aria-label="Epilepsy mode"><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Don't repeat easter eggs</div>
             <div class="setting-row-desc">Easter eggs you've already found won't replay their pop-up or effects. New ones still work normally.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="a11y-no-repeat-eggs-toggle" checked><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="a11y-no-repeat-eggs-toggle" checked aria-label="Don't repeat easter eggs"><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row">
           <div class="setting-row-text">
             <div class="setting-row-title">GubbyCoin in dollars</div>
             <div class="setting-row-desc">Shows GubbyCoin as what it is worth, for example ~$25. When off, the exact amount is shown.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="a11y-gubby-usd-toggle" checked><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="a11y-gubby-usd-toggle" checked aria-label="GubbyCoin in dollars"><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row hidden" id="a11y-coowner-shop-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Let Co-Owners edit my shop items</div>
             <div class="setting-row-desc">When off, Co-Owners can't edit or delete shop items you created. Owners can still edit Co-Owner and lower-rank items.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="a11y-coowner-shop-toggle" checked><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="a11y-coowner-shop-toggle" checked aria-label="Let Co-Owners edit my shop items"><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Liquid glass</div>
             <div class="setting-row-desc">Makes menus, pop-ups, pickers and floating bars look like frosted, see-through glass.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="a11y-glass-toggle"><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="a11y-glass-toggle" aria-label="Liquid glass"><span class="toggle-slider"></span></label>
         </div>
         <div class="glass-tune" id="glass-tune-box">
           <label class="gt-row"><span class="gt-name">Opacity</span><input type="range" id="a11y-glass-opacity" min="10" max="100" step="1" value="34"><span class="gt-val" id="a11y-glass-opacity-val">34%</span></label>
@@ -1659,14 +1659,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row-title">Do Not Disturb</div>
             <div class="setting-row-desc">Turns off all Frixion notifications: no ping sound, no pop-ups, and nothing on your phone or computer. Everyone sees a red Do Not Disturb icon on your picture.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="dnd-toggle"><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="dnd-toggle" aria-label="Do Not Disturb"><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Show notifications</div>
             <div class="setting-row-desc" id="notify-where"></div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="notify-toggle" checked><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="notify-toggle" checked aria-label="Show notifications"><span class="toggle-slider"></span></label>
         </div>
         <div class="notify-permission hidden" id="notify-permission">
           <span id="notify-permission-text"></span>
@@ -1677,7 +1677,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row-title">Show them over games</div>
             <div class="setting-row-desc">While you play, notifications appear in the corner of your game. Press your overlay shortcut to answer.</div>
           </div>
-          <label class="toggle-switch"><input type="checkbox" id="notify-game-toggle" checked><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="notify-game-toggle" checked aria-label="Show them over games"><span class="toggle-slider"></span></label>
         </div>
         <div class="notify-app-note hidden" id="notify-app-note">Restart the Frixion app to update it and get notifications over games.</div>
         <button type="button" class="btn-secondary slim" id="notify-test-btn">Send a test notification</button>
@@ -1851,8 +1851,8 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="admin-block">
         <div class="ab-title">Publish a Custom Emoji</div>
         <div class="ab-row" style="align-items:flex-end;">
-          <div style="flex:1;"><label class="fld-label">Image</label><input class="fld-input" id="admin-emoji-file" type="file" accept="image/*"></div>
-          <div style="width:180px;"><label class="fld-label">Shortcode</label><input class="fld-input" id="admin-emoji-name" placeholder="e.g. party_blob" maxlength="24"></div>
+          <div style="flex:1;"><label class="fld-label" for="admin-emoji-file">Image</label><input class="fld-input" id="admin-emoji-file" type="file" accept="image/*"></div>
+          <div style="width:180px;"><label class="fld-label" for="admin-emoji-name">Shortcode</label><input class="fld-input" id="admin-emoji-name" placeholder="e.g. party_blob" maxlength="24"></div>
           <button class="btn-accent-inline slim" id="admin-emoji-publish">Publish</button>
         </div>
         <small class="hint">Used in chat as :shortcode:. Images are auto-resized to 48×48.</small>
@@ -1913,7 +1913,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <label class="fld-label">Preview</label>
               <div id="deco-preview-avatar" class="deco-preview-avatar"></div>
             </div>
-            <div class="field"><label class="fld-label">Brush Color</label><input type="color" id="deco-color-input" value="#181818" class="deco-color-input"></div>
+            <div class="field"><label class="fld-label" for="deco-color-input">Brush Color</label><input type="color" id="deco-color-input" value="#181818" class="deco-color-input"></div>
             <div class="field">
               <label class="fld-label">Brush Size</label>
               <div class="ab-row">
@@ -1931,10 +1931,10 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <small class="hint" id="deco-draw-hint">The dashed circle shows roughly where the avatar sits. Draw around it (ears, hats, effects), not over it.</small>
         <div class="hidden" id="deco-mode-emoji"></div>
         <label class="deco-mask-opt"><input type="checkbox" id="deco-mask-input"> <span><b>Full avatar mask</b>: covers the whole avatar and is sold in the shop's Avatar Masks section instead of Avatar Decorations</span></label>
-        <div class="field" style="margin-top:14px;"><label class="fld-label">Name</label><input type="text" id="deco-name-input" maxlength="24" placeholder="e.g. Wizard Hat" class="fld-input"></div>
-        <div class="field"><label class="fld-label">Description</label><textarea id="deco-desc-input" maxlength="5000" rows="2" placeholder="e.g. Pointy blue wizard hat" class="fld-input shop-desc-field"></textarea></div>
-        <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="deco-price-input" min="0" placeholder="800" class="fld-input"></div>
-        <div class="field"><label class="fld-label">Shop section</label><input type="text" id="deco-section-input" maxlength="30" list="deco-section-list" placeholder="e.g. Hats &amp; Crowns (empty: More)" class="fld-input"><datalist id="deco-section-list"></datalist></div>
+        <div class="field" style="margin-top:14px;"><label class="fld-label" for="deco-name-input">Name</label><input type="text" id="deco-name-input" maxlength="24" placeholder="e.g. Wizard Hat" class="fld-input"></div>
+        <div class="field"><label class="fld-label" for="deco-desc-input">Description</label><textarea id="deco-desc-input" maxlength="5000" rows="2" placeholder="e.g. Pointy blue wizard hat" class="fld-input shop-desc-field"></textarea></div>
+        <div class="field"><label class="fld-label" for="deco-price-input">Price (Orbs)</label><input type="number" id="deco-price-input" min="0" placeholder="800" class="fld-input"></div>
+        <div class="field"><label class="fld-label" for="deco-section-input">Shop section</label><input type="text" id="deco-section-input" maxlength="30" list="deco-section-list" placeholder="e.g. Hats &amp; Crowns (empty: More)" class="fld-input"><datalist id="deco-section-list"></datalist></div>
         <button class="btn-accent-inline" id="deco-publish-btn">Publish to Shop</button>
       </div>
       <div class="admin-block shop-mgr-section hidden" data-shop-section="avatar">
@@ -1956,19 +1956,19 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <div class="theme-preview-swatch" id="theme-preview-swatch"></div>
           <div class="theme-editor-tools">
             <div class="ab-row">
-              <div class="field"><label class="fld-label">Color 1</label><input type="color" id="theme-color1-input" value="#0a001a" class="deco-color-input"></div>
-              <div class="field"><label class="fld-label">Color 2</label><input type="color" id="theme-color2-input" value="#160a32" class="deco-color-input"></div>
-              <div class="field"><label class="fld-label">Color 3</label><input type="color" id="theme-color3-input" value="#271152" class="deco-color-input"></div>
+              <div class="field"><label class="fld-label" for="theme-color1-input">Color 1</label><input type="color" id="theme-color1-input" value="#0a001a" class="deco-color-input"></div>
+              <div class="field"><label class="fld-label" for="theme-color2-input">Color 2</label><input type="color" id="theme-color2-input" value="#160a32" class="deco-color-input"></div>
+              <div class="field"><label class="fld-label" for="theme-color3-input">Color 3</label><input type="color" id="theme-color3-input" value="#271152" class="deco-color-input"></div>
             </div>
             <div class="ab-row">
-              <div class="field"><label class="fld-label">Accent</label><input type="color" id="theme-accent-input" value="#b06bff" class="deco-color-input"></div>
-              <div class="field"><label class="fld-label">Accent 2</label><input type="color" id="theme-accent2-input" value="#e3c9ff" class="deco-color-input"></div>
+              <div class="field"><label class="fld-label" for="theme-accent-input">Accent</label><input type="color" id="theme-accent-input" value="#b06bff" class="deco-color-input"></div>
+              <div class="field"><label class="fld-label" for="theme-accent2-input">Accent 2</label><input type="color" id="theme-accent2-input" value="#e3c9ff" class="deco-color-input"></div>
             </div>
             <button type="button" class="btn-secondary slim" id="theme-randomize-btn">Randomize Colors</button>
-            <div class="field"><label class="fld-label">Name</label><input type="text" id="theme-name-input" maxlength="24" placeholder="e.g. Midnight Rose" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><textarea id="theme-desc-input" maxlength="5000" rows="2" placeholder="e.g. Deep pink and dark blue" class="fld-input shop-desc-field"></textarea></div>
-            <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="theme-price-input" min="0" placeholder="300" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Shop section</label><input type="text" id="theme-section-input" maxlength="30" list="theme-section-list" placeholder="e.g. Neon (empty: More)" class="fld-input"><datalist id="theme-section-list"></datalist></div>
+            <div class="field"><label class="fld-label" for="theme-name-input">Name</label><input type="text" id="theme-name-input" maxlength="24" placeholder="e.g. Midnight Rose" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="theme-desc-input">Description</label><textarea id="theme-desc-input" maxlength="5000" rows="2" placeholder="e.g. Deep pink and dark blue" class="fld-input shop-desc-field"></textarea></div>
+            <div class="field"><label class="fld-label" for="theme-price-input">Price (Orbs)</label><input type="number" id="theme-price-input" min="0" placeholder="300" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="theme-section-input">Shop section</label><input type="text" id="theme-section-input" maxlength="30" list="theme-section-list" placeholder="e.g. Neon (empty: More)" class="fld-input"><datalist id="theme-section-list"></datalist></div>
             <button class="btn-accent-inline" id="theme-publish-btn">Publish to Shop</button>
           </div>
         </div>
@@ -1987,10 +1987,10 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           </div>
           <div class="theme-editor-tools">
             <div class="field"><label class="fld-label">Colors (2 to 8)</label><div class="color-list" id="nameplate-colors" data-colors="#2b1418,#1a0d10"></div></div>
-            <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated (shimmer sweep)</div></div><label class="toggle-switch"><input type="checkbox" id="nameplate-animated-input"><span class="toggle-slider"></span></label></div>
-            <div class="field"><label class="fld-label">Name</label><input type="text" id="nameplate-name-input" maxlength="24" placeholder="e.g. Rosewood" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><textarea id="nameplate-desc-input" maxlength="5000" rows="2" placeholder="e.g. Warm rosewood grain" class="fld-input shop-desc-field"></textarea></div>
-            <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="nameplate-price-input" min="0" placeholder="600" class="fld-input"></div>
+            <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated (shimmer sweep)</div></div><label class="toggle-switch"><input type="checkbox" id="nameplate-animated-input" aria-label="Animated (shimmer sweep)"><span class="toggle-slider"></span></label></div>
+            <div class="field"><label class="fld-label" for="nameplate-name-input">Name</label><input type="text" id="nameplate-name-input" maxlength="24" placeholder="e.g. Rosewood" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="nameplate-desc-input">Description</label><textarea id="nameplate-desc-input" maxlength="5000" rows="2" placeholder="e.g. Warm rosewood grain" class="fld-input shop-desc-field"></textarea></div>
+            <div class="field"><label class="fld-label" for="nameplate-price-input">Price (Orbs)</label><input type="number" id="nameplate-price-input" min="0" placeholder="600" class="fld-input"></div>
             <button class="btn-accent-inline" id="nameplate-publish-btn">Publish to Shop</button>
           </div>
         </div>
@@ -2008,7 +2008,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div id="effect-preview-swatch" class="sic-effect-preview effect-style-falling"></div>
           </div>
           <div class="theme-editor-tools">
-            <div class="field"><label class="fld-label">Particle Color</label><input type="color" id="effect-color-input" value="#ffe066" class="deco-color-input"></div>
+            <div class="field"><label class="fld-label" for="effect-color-input">Particle Color</label><input type="color" id="effect-color-input" value="#ffe066" class="deco-color-input"></div>
             <div class="field">
               <label class="fld-label">Movement</label>
               <div class="ab-row">
@@ -2018,9 +2018,9 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
                 <button type="button" class="btn-secondary slim effect-style-btn" data-style="rising">Rising</button>
               </div>
             </div>
-            <div class="field"><label class="fld-label">Name</label><input type="text" id="effect-name-input" maxlength="24" placeholder="e.g. Golden Dust" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><textarea id="effect-desc-input" maxlength="5000" rows="2" placeholder="e.g. Drifting gold particles" class="fld-input shop-desc-field"></textarea></div>
-            <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="effect-price-input" min="0" placeholder="750" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="effect-name-input">Name</label><input type="text" id="effect-name-input" maxlength="24" placeholder="e.g. Golden Dust" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="effect-desc-input">Description</label><textarea id="effect-desc-input" maxlength="5000" rows="2" placeholder="e.g. Drifting gold particles" class="fld-input shop-desc-field"></textarea></div>
+            <div class="field"><label class="fld-label" for="effect-price-input">Price (Orbs)</label><input type="number" id="effect-price-input" min="0" placeholder="750" class="fld-input"></div>
             <button class="btn-accent-inline" id="effect-publish-btn">Publish to Shop</button>
           </div>
         </div>
@@ -2046,7 +2046,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               </div>
             </div>
             <div id="frame-solid-fields">
-              <div class="field"><label class="fld-label">Border Color</label><input type="color" id="frame-color-input" value="#f0b232" class="deco-color-input"></div>
+              <div class="field"><label class="fld-label" for="frame-color-input">Border Color</label><input type="color" id="frame-color-input" value="#f0b232" class="deco-color-input"></div>
             </div>
             <div id="frame-gradient-fields" class="hidden">
               <div class="field"><label class="fld-label">Colors (2 to 8)</label><div class="color-list" id="frame-colors" data-colors="#ff2957,#ff9a3c,#5865f2"></div></div>
@@ -2054,13 +2054,13 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
                 <label class="fld-label" for="frame-angle-input">Angle: <span id="frame-angle-label">135°</span></label>
                 <input type="range" id="frame-angle-input" min="0" max="360" step="5" value="135" class="banner-range">
               </div>
-              <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated (flowing gradient)</div></div><label class="toggle-switch"><input type="checkbox" id="frame-animated-input"><span class="toggle-slider"></span></label></div>
+              <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated (flowing gradient)</div></div><label class="toggle-switch"><input type="checkbox" id="frame-animated-input" aria-label="Animated (flowing gradient)"><span class="toggle-slider"></span></label></div>
               <div class="field"><button type="button" class="btn-secondary slim" id="frame-randomize-btn">Randomize</button></div>
             </div>
-            <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Glowing (pulsing border)</div></div><label class="toggle-switch"><input type="checkbox" id="frame-glow-input"><span class="toggle-slider"></span></label></div>
-            <div class="field"><label class="fld-label">Name</label><input type="text" id="frame-name-input" maxlength="24" placeholder="e.g. Prism Frame" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><textarea id="frame-desc-input" maxlength="5000" rows="2" placeholder="e.g. Glowing gradient ring" class="fld-input shop-desc-field"></textarea></div>
-            <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="frame-price-input" min="0" placeholder="800" class="fld-input"></div>
+            <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Glowing (pulsing border)</div></div><label class="toggle-switch"><input type="checkbox" id="frame-glow-input" aria-label="Glowing (pulsing border)"><span class="toggle-slider"></span></label></div>
+            <div class="field"><label class="fld-label" for="frame-name-input">Name</label><input type="text" id="frame-name-input" maxlength="24" placeholder="e.g. Prism Frame" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="frame-desc-input">Description</label><textarea id="frame-desc-input" maxlength="5000" rows="2" placeholder="e.g. Glowing gradient ring" class="fld-input shop-desc-field"></textarea></div>
+            <div class="field"><label class="fld-label" for="frame-price-input">Price (Orbs)</label><input type="number" id="frame-price-input" min="0" placeholder="800" class="fld-input"></div>
             <button class="btn-accent-inline" id="frame-publish-btn">Publish to Shop</button>
           </div>
         </div>
@@ -2073,18 +2073,18 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="ab-title">Add a Song</div>
         <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Upload an audio file, give it a name and a price, and optionally add a banner. You can also add up to 3 animations (videos). They play one after another the first time someone buys the song, and can be replayed from the Shop. Songs you add are not featured unless you tick the box.</div>
         <div class="music-creator">
-          <div class="field"><label class="fld-label">Name</label><input type="text" id="music-name-input" maxlength="40" placeholder="e.g. Midnight Drive" class="fld-input"></div>
-          <div class="field"><label class="fld-label">Description (optional)</label><textarea id="music-desc-input" maxlength="5000" rows="2" placeholder="Plays on a loop while you are signed in." class="fld-input shop-desc-field"></textarea></div>
-          <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="music-price-input" min="0" placeholder="250000" class="fld-input"></div>
-          <div class="field"><label class="fld-label">Song (audio file, up to 100 MB)</label><input type="file" id="music-audio-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" class="music-file-input"></div>
-          <div class="field"><label class="fld-label">Banner image (optional, shown behind the name on its Shop card)</label><input type="file" id="music-banner-input" accept="image/*" class="music-file-input"></div>
+          <div class="field"><label class="fld-label" for="music-name-input">Name</label><input type="text" id="music-name-input" maxlength="40" placeholder="e.g. Midnight Drive" class="fld-input"></div>
+          <div class="field"><label class="fld-label" for="music-desc-input">Description (optional)</label><textarea id="music-desc-input" maxlength="5000" rows="2" placeholder="Plays on a loop while you are signed in." class="fld-input shop-desc-field"></textarea></div>
+          <div class="field"><label class="fld-label" for="music-price-input">Price (Orbs)</label><input type="number" id="music-price-input" min="0" placeholder="250000" class="fld-input"></div>
+          <div class="field"><label class="fld-label" for="music-audio-input">Song (audio file, up to 100 MB)</label><input type="file" id="music-audio-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" class="music-file-input"></div>
+          <div class="field"><label class="fld-label" for="music-banner-input">Banner image (optional, shown behind the name on its Shop card)</label><input type="file" id="music-banner-input" accept="image/*" class="music-file-input"></div>
           <div class="field"><label class="fld-label">Card preview</label><div id="music-card-preview" class="music-card-preview"></div></div>
           <div class="field">
             <label class="fld-label">Animations (optional) <span id="music-anim-count" class="music-anim-count">0/3</span></label>
             <div id="music-anim-rows"></div>
             <button type="button" class="btn-secondary slim" id="music-anim-add">+ Add animation</button>
           </div>
-          <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Show on the Featured tab</div></div><label class="toggle-switch"><input type="checkbox" id="music-featured-input"><span class="toggle-slider"></span></label></div>
+          <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Show on the Featured tab</div></div><label class="toggle-switch"><input type="checkbox" id="music-featured-input" aria-label="Show on the Featured tab"><span class="toggle-slider"></span></label></div>
           <button class="btn-accent-inline" id="music-publish-btn">Publish to Shop</button>
           <div id="music-publish-status" class="music-publish-status"></div>
         </div>
@@ -2111,7 +2111,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <div class="bundle-or">or</div>
           <div class="field"><label class="fld-label" for="bundle-price-input">Set price (Orbs)</label><input type="number" id="bundle-price-input" min="0" step="1" placeholder="Any amount" class="fld-input"><div class="bundle-est" id="bundle-price-est"></div></div>
         </div>
-        <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Show in the Shop</div></div><label class="toggle-switch"><input type="checkbox" id="bundle-shown-input" checked><span class="toggle-slider"></span></label></div>
+        <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Show in the Shop</div></div><label class="toggle-switch"><input type="checkbox" id="bundle-shown-input" checked aria-label="Show in the Shop"><span class="toggle-slider"></span></label></div>
         <div class="ab-row bundle-mgr-actions">
           <button type="button" class="btn-accent-inline" id="bundle-save-btn">Publish to Shop</button>
           <button type="button" class="btn-secondary slim hidden" id="bundle-cancel-btn">Cancel</button>
@@ -2127,18 +2127,18 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="ab-title">Create a Ping Sound</div>
         <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Owner and Co-Owners only. Upload an audio file for DMs, group chats and @mentions, give it a name and a price, and optionally add a card banner image.</div>
         <div class="music-creator">
-          <div class="field"><label class="fld-label">Name</label><input type="text" id="ping-name-input" maxlength="40" placeholder="e.g. Pure Vessel" class="fld-input"></div>
-          <div class="field"><label class="fld-label">Description (optional)</label><textarea id="ping-desc-input" maxlength="5000" rows="2" placeholder="Plays when you receive a DM, group message or @mention." class="fld-input shop-desc-field"></textarea></div>
-          <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="ping-price-input" min="0" placeholder="5000" class="fld-input"></div>
-          <div class="field"><label class="fld-label">Ping audio (up to 15 MB)</label>
+          <div class="field"><label class="fld-label" for="ping-name-input">Name</label><input type="text" id="ping-name-input" maxlength="40" placeholder="e.g. Pure Vessel" class="fld-input"></div>
+          <div class="field"><label class="fld-label" for="ping-desc-input">Description (optional)</label><textarea id="ping-desc-input" maxlength="5000" rows="2" placeholder="Plays when you receive a DM, group message or @mention." class="fld-input shop-desc-field"></textarea></div>
+          <div class="field"><label class="fld-label" for="ping-price-input">Price (Orbs)</label><input type="number" id="ping-price-input" min="0" placeholder="5000" class="fld-input"></div>
+          <div class="field"><label class="fld-label" for="ping-audio-input">Ping audio (up to 15 MB)</label>
             <div class="ab-row">
               <input type="file" id="ping-audio-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus,.webm" class="music-file-input">
               <button type="button" class="btn-secondary slim" id="ping-audio-preview-btn">Test</button>
             </div>
           </div>
-          <div class="field"><label class="fld-label">Banner image (optional, shown behind the name on its Shop card)</label><input type="file" id="ping-banner-input" accept="image/*" class="music-file-input"></div>
+          <div class="field"><label class="fld-label" for="ping-banner-input">Banner image (optional, shown behind the name on its Shop card)</label><input type="file" id="ping-banner-input" accept="image/*" class="music-file-input"></div>
           <div class="field"><label class="fld-label">Card preview</label><div id="ping-card-preview" class="music-card-preview"></div></div>
-          <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Show on the Featured tab</div></div><label class="toggle-switch"><input type="checkbox" id="ping-featured-input"><span class="toggle-slider"></span></label></div>
+          <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Show on the Featured tab</div></div><label class="toggle-switch"><input type="checkbox" id="ping-featured-input" aria-label="Show on the Featured tab"><span class="toggle-slider"></span></label></div>
           <button class="btn-accent-inline" id="ping-publish-btn">Publish to Shop</button>
           <div id="ping-publish-status" class="music-publish-status"></div>
         </div>
@@ -2247,11 +2247,11 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <label class="fld-label" for="banner-angle-input">Angle: <span id="banner-angle-label">135°</span></label>
               <input type="range" id="banner-angle-input" min="0" max="360" step="5" value="135" class="banner-range">
             </div>
-            <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated (flowing gradient)</div></div><label class="toggle-switch"><input type="checkbox" id="banner-animated-input"><span class="toggle-slider"></span></label></div>
+            <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated (flowing gradient)</div></div><label class="toggle-switch"><input type="checkbox" id="banner-animated-input" aria-label="Animated (flowing gradient)"><span class="toggle-slider"></span></label></div>
             <button type="button" class="btn-secondary slim" id="banner-randomize-btn">Randomize Colors</button>
-            <div class="field"><label class="fld-label">Name</label><input type="text" id="banner-name-input" maxlength="24" placeholder="e.g. Crimson Dusk" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><textarea id="banner-desc-input" maxlength="5000" rows="2" placeholder="e.g. Dark red to black" class="fld-input shop-desc-field"></textarea></div>
-            <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="banner-price-input" min="0" placeholder="400" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="banner-name-input">Name</label><input type="text" id="banner-name-input" maxlength="24" placeholder="e.g. Crimson Dusk" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="banner-desc-input">Description</label><textarea id="banner-desc-input" maxlength="5000" rows="2" placeholder="e.g. Dark red to black" class="fld-input shop-desc-field"></textarea></div>
+            <div class="field"><label class="fld-label" for="banner-price-input">Price (Orbs)</label><input type="number" id="banner-price-input" min="0" placeholder="400" class="fld-input"></div>
             <button class="btn-accent-inline" id="banner-publish-btn">Publish to Shop</button>
           </div>
         </div>
@@ -2285,11 +2285,11 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <div class="theme-editor-tools">
             <div class="field"><label class="fld-label" for="title-name-input">Name</label><input type="text" id="title-name-input" maxlength="24" placeholder="e.g. Night Shift" class="fld-input"></div>
             <div class="field"><label class="fld-label" for="title-rarity-input">Rarity</label><select id="title-rarity-input" class="fld-input"></select></div>
-            <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Its own colors</div></div><label class="toggle-switch"><input type="checkbox" id="title-own-input"><span class="toggle-slider"></span></label></div>
+            <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Its own colors</div></div><label class="toggle-switch"><input type="checkbox" id="title-own-input" aria-label="Its own colors"><span class="toggle-slider"></span></label></div>
             <div id="title-own-wrap" class="hidden">
               <div class="field"><label class="fld-label">Colors (2 to 8)</label><div class="color-list" id="title-colors" data-colors="#7a0019,#ff4d4d"></div></div>
               <div class="field"><label class="fld-label" for="title-ink-input">Text color</label><input type="color" id="title-ink-input" value="#ffffff" class="deco-color-input"></div>
-              <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated</div></div><label class="toggle-switch"><input type="checkbox" id="title-animated-input"><span class="toggle-slider"></span></label></div>
+              <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated</div></div><label class="toggle-switch"><input type="checkbox" id="title-animated-input" aria-label="Animated"><span class="toggle-slider"></span></label></div>
             </div>
             <div class="field"><label class="fld-label" for="title-get-input">How to get it</label><select id="title-get-input" class="fld-input"><option value="buy">Buy it</option><option value="earn">Earn it</option></select></div>
             <div id="title-goal-wrap" class="hidden">
@@ -2310,7 +2310,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="field"><label class="fld-label" for="rarity-name-input">Name</label><input type="text" id="rarity-name-input" maxlength="24" placeholder="e.g. Ancient" class="fld-input"></div>
             <div class="field"><label class="fld-label">Colors (2 to 8)</label><div class="color-list" id="rarity-colors" data-colors="#0f766e,#a3e635"></div></div>
             <div class="field"><label class="fld-label" for="rarity-ink-input">Text color</label><input type="color" id="rarity-ink-input" value="#ffffff" class="deco-color-input"></div>
-            <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated</div></div><label class="toggle-switch"><input type="checkbox" id="rarity-animated-input"><span class="toggle-slider"></span></label></div>
+            <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated</div></div><label class="toggle-switch"><input type="checkbox" id="rarity-animated-input" aria-label="Animated"><span class="toggle-slider"></span></label></div>
             <button class="btn-accent-inline" id="rarity-publish-btn">Create Rarity</button>
             <button type="button" class="btn-secondary slim hidden" id="rarity-cancel-btn">Cancel</button>
           </div>
@@ -2327,8 +2327,8 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="admin-block">
         <div class="ab-title">Publish a Sticker</div>
         <div class="ab-row" style="align-items:flex-end;">
-          <div style="flex:1;"><label class="fld-label">Image</label><input class="fld-input" id="admin-sticker-file" type="file" accept="image/*"></div>
-          <div style="width:180px;"><label class="fld-label">Name</label><input class="fld-input" id="admin-sticker-name" placeholder="e.g. party_blob" maxlength="24"></div>
+          <div style="flex:1;"><label class="fld-label" for="admin-sticker-file">Image</label><input class="fld-input" id="admin-sticker-file" type="file" accept="image/*"></div>
+          <div style="width:180px;"><label class="fld-label" for="admin-sticker-name">Name</label><input class="fld-input" id="admin-sticker-name" placeholder="e.g. party_blob" maxlength="24"></div>
           <button class="btn-accent-inline slim" id="admin-sticker-publish">Publish</button>
         </div>
         <small class="hint">Sent as a full sticker from the sticker picker. Images are auto-resized to 160×160.</small>
@@ -2342,7 +2342,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="admin-pane hidden" id="admin-pane-filter">
       <div class="admin-block">
         <div class="ab-title">Message Filter</div>
-        <div class="setting-row compact" style="margin-bottom:12px"><div class="setting-row-text"><div class="setting-row-title" id="filter-master-title">Filter is on</div><small class="hint" id="filter-master-note"></small></div><label class="toggle-switch"><input type="checkbox" id="filter-master-toggle"><span class="toggle-slider"></span></label></div>
+        <div class="setting-row compact" style="margin-bottom:12px"><div class="setting-row-text"><div class="setting-row-title" id="filter-master-title">Filter is on</div><small class="hint" id="filter-master-note"></small></div><label class="toggle-switch"><input type="checkbox" id="filter-master-toggle" aria-label="Filter is on"><span class="toggle-slider"></span></label></div>
         <div class="ab-row">
           <input class="fld-input" id="admin-filter-word" placeholder="Add a word to filter" maxlength="30">
           <button class="btn-accent-inline slim" id="admin-filter-add">Add</button>
@@ -2360,7 +2360,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="admin-block">
         <div class="ab-title">Generate a Code</div>
         <div class="ab-row">
-          <select class="fld-input" id="gen-code-type">
+          <select class="fld-input" id="gen-code-type" aria-label="Kind of code">
             <option value="orbs">Orbs</option>
             <option value="premium">Frixion Plus (days)</option>
           </select>
@@ -2406,15 +2406,15 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <div class="admin-block">
             <div class="ab-title">Create a Seed</div>
             <div class="gag-form">
-              <div class="field"><label class="fld-label">Name</label><input class="fld-input" id="gag-seed-name" maxlength="24" placeholder="e.g. Moon Melon"></div>
-              <div class="field"><label class="fld-label">Emoji</label><input class="fld-input" id="gag-seed-ic" maxlength="8" placeholder="🍈"></div>
-              <div class="field"><label class="fld-label">Rarity</label><select class="fld-input" id="gag-seed-rarity"></select></div>
-              <div class="field"><label class="fld-label">Price (Sheckles)</label><input class="fld-input" id="gag-seed-cost" type="number" min="0" placeholder="5000"></div>
-              <div class="field"><label class="fld-label">Grow time (seconds)</label><input class="fld-input" id="gag-seed-grow" type="number" min="1" placeholder="60"></div>
-              <div class="field"><label class="fld-label">Sell value (Sheckles)</label><input class="fld-input" id="gag-seed-sell" type="number" min="1" placeholder="12000"></div>
-              <div class="field"><label class="fld-label">Base weight (kg)</label><input class="fld-input" id="gag-seed-weight" type="number" min="0.01" step="0.01" placeholder="1.5"></div>
-              <div class="field"><label class="fld-label">Function</label><select class="fld-input" id="gag-seed-fn"></select></div>
-              <div class="field"><label class="fld-label">Function value</label><input class="fld-input" id="gag-seed-fnval" type="number" min="0" placeholder="e.g. 50 (%) or 2 (crops)"></div>
+              <div class="field"><label class="fld-label" for="gag-seed-name">Name</label><input class="fld-input" id="gag-seed-name" maxlength="24" placeholder="e.g. Moon Melon"></div>
+              <div class="field"><label class="fld-label" for="gag-seed-ic">Emoji</label><input class="fld-input" id="gag-seed-ic" maxlength="8" placeholder="🍈"></div>
+              <div class="field"><label class="fld-label" for="gag-seed-rarity">Rarity</label><select class="fld-input" id="gag-seed-rarity"></select></div>
+              <div class="field"><label class="fld-label" for="gag-seed-cost">Price (Sheckles)</label><input class="fld-input" id="gag-seed-cost" type="number" min="0" placeholder="5000"></div>
+              <div class="field"><label class="fld-label" for="gag-seed-grow">Grow time (seconds)</label><input class="fld-input" id="gag-seed-grow" type="number" min="1" placeholder="60"></div>
+              <div class="field"><label class="fld-label" for="gag-seed-sell">Sell value (Sheckles)</label><input class="fld-input" id="gag-seed-sell" type="number" min="1" placeholder="12000"></div>
+              <div class="field"><label class="fld-label" for="gag-seed-weight">Base weight (kg)</label><input class="fld-input" id="gag-seed-weight" type="number" min="0.01" step="0.01" placeholder="1.5"></div>
+              <div class="field"><label class="fld-label" for="gag-seed-fn">Function</label><select class="fld-input" id="gag-seed-fn"></select></div>
+              <div class="field"><label class="fld-label" for="gag-seed-fnval">Function value</label><input class="fld-input" id="gag-seed-fnval" type="number" min="0" placeholder="e.g. 50 (%) or 2 (crops)"></div>
             </div>
             <button class="btn-accent-inline" id="gag-seed-publish">Publish Seed</button>
           </div>
@@ -2425,14 +2425,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <div class="admin-block">
             <div class="ab-title">Create a Sprinkler</div>
             <div class="gag-form">
-              <div class="field"><label class="fld-label">Name</label><input class="fld-input" id="gag-spr-name" maxlength="24" placeholder="e.g. Storm Sprinkler"></div>
-              <div class="field"><label class="fld-label">Emoji</label><input class="fld-input" id="gag-spr-ic" maxlength="8" placeholder="⛈️"></div>
-              <div class="field"><label class="fld-label">Rarity</label><select class="fld-input" id="gag-spr-rarity"></select></div>
-              <div class="field"><label class="fld-label">Price (Sheckles)</label><input class="fld-input" id="gag-spr-cost" type="number" min="0" placeholder="50000"></div>
-              <div class="field"><label class="fld-label">Grow speed (+%)</label><input class="fld-input" id="gag-spr-speed" type="number" min="0" placeholder="100"></div>
-              <div class="field"><label class="fld-label">Fruit weight (+%)</label><input class="fld-input" id="gag-spr-weight" type="number" min="0" placeholder="50"></div>
-              <div class="field"><label class="fld-label">Mutation chance (+%)</label><input class="fld-input" id="gag-spr-mut" type="number" min="0" placeholder="0"></div>
-              <div class="field"><label class="fld-label">Sell value (+%)</label><input class="fld-input" id="gag-spr-sell" type="number" min="0" placeholder="0"></div>
+              <div class="field"><label class="fld-label" for="gag-spr-name">Name</label><input class="fld-input" id="gag-spr-name" maxlength="24" placeholder="e.g. Storm Sprinkler"></div>
+              <div class="field"><label class="fld-label" for="gag-spr-ic">Emoji</label><input class="fld-input" id="gag-spr-ic" maxlength="8" placeholder="⛈️"></div>
+              <div class="field"><label class="fld-label" for="gag-spr-rarity">Rarity</label><select class="fld-input" id="gag-spr-rarity"></select></div>
+              <div class="field"><label class="fld-label" for="gag-spr-cost">Price (Sheckles)</label><input class="fld-input" id="gag-spr-cost" type="number" min="0" placeholder="50000"></div>
+              <div class="field"><label class="fld-label" for="gag-spr-speed">Grow speed (+%)</label><input class="fld-input" id="gag-spr-speed" type="number" min="0" placeholder="100"></div>
+              <div class="field"><label class="fld-label" for="gag-spr-weight">Fruit weight (+%)</label><input class="fld-input" id="gag-spr-weight" type="number" min="0" placeholder="50"></div>
+              <div class="field"><label class="fld-label" for="gag-spr-mut">Mutation chance (+%)</label><input class="fld-input" id="gag-spr-mut" type="number" min="0" placeholder="0"></div>
+              <div class="field"><label class="fld-label" for="gag-spr-sell">Sell value (+%)</label><input class="fld-input" id="gag-spr-sell" type="number" min="0" placeholder="0"></div>
             </div>
             <small class="hint">A sprinkler can combine any of these boosts. Leave a boost at 0 to skip it.</small>
             <button class="btn-accent-inline" id="gag-spr-publish">Publish Sprinkler</button>
@@ -2444,10 +2444,10 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <div class="admin-block">
             <div class="ab-title">Create a Pet</div>
             <div class="gag-form">
-              <div class="field"><label class="fld-label">Name</label><input class="fld-input" id="gag-pet-name" maxlength="24" placeholder="e.g. Golden Frog"></div>
-              <div class="field"><label class="fld-label">Emoji</label><input class="fld-input" id="gag-pet-ic" maxlength="8" placeholder="🐸"></div>
-              <div class="field"><label class="fld-label">Rarity</label><select class="fld-input" id="gag-pet-rarity"></select></div>
-              <div class="field"><label class="fld-label">Price (Sheckles)</label><input class="fld-input" id="gag-pet-cost" type="number" min="0" placeholder="250000"></div>
+              <div class="field"><label class="fld-label" for="gag-pet-name">Name</label><input class="fld-input" id="gag-pet-name" maxlength="24" placeholder="e.g. Golden Frog"></div>
+              <div class="field"><label class="fld-label" for="gag-pet-ic">Emoji</label><input class="fld-input" id="gag-pet-ic" maxlength="8" placeholder="🐸"></div>
+              <div class="field"><label class="fld-label" for="gag-pet-rarity">Rarity</label><select class="fld-input" id="gag-pet-rarity"></select></div>
+              <div class="field"><label class="fld-label" for="gag-pet-cost">Price (Sheckles)</label><input class="fld-input" id="gag-pet-cost" type="number" min="0" placeholder="250000"></div>
               <div class="field gag-abilities-field"><label class="fld-label">Abilities (up to 4)</label>
                 <div class="gag-abilities" id="gag-pet-abilities"></div>
                 <button type="button" class="btn-secondary slim" id="gag-pet-add-ability">+ Add another ability</button></div>
@@ -2463,8 +2463,8 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="ab-title">Start a Weather Event</div>
             <small class="hint">The garden has its own weather every few minutes. Weather you start here is added to everyone's garden immediately. While it's on, growing crops can get its mutation.</small>
             <div class="gag-form">
-              <div class="field"><label class="fld-label">Weather</label><select class="fld-input" id="gag-wx-type"></select></div>
-              <div class="field"><label class="fld-label">Minutes</label><input class="fld-input" id="gag-wx-mins" type="number" min="1" max="60" value="5"></div>
+              <div class="field"><label class="fld-label" for="gag-wx-type">Weather</label><select class="fld-input" id="gag-wx-type"></select></div>
+              <div class="field"><label class="fld-label" for="gag-wx-mins">Minutes</label><input class="fld-input" id="gag-wx-mins" type="number" min="1" max="60" value="5"></div>
             </div>
             <button class="btn-accent-inline" id="gag-wx-start">Start Weather</button>
             <button class="btn-secondary" id="gag-wx-stop">End Staff Weather Now</button>
@@ -2502,14 +2502,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <div class="admin-block">
             <div class="ab-title">Create an Upgrade</div>
             <div class="gag-form">
-              <div class="field"><label class="fld-label">Name</label><input class="fld-input" id="cc-up-name" maxlength="24" placeholder="e.g. Sugar Gloves"></div>
-              <div class="field"><label class="fld-label">Emoji</label><input class="fld-input" id="cc-up-ic" maxlength="8" placeholder="🧤"></div>
-              <div class="field"><label class="fld-label">Price (cookies)</label><input class="fld-input" id="cc-up-cost" type="number" min="0" step="any" placeholder="5000"></div>
-              <div class="field"><label class="fld-label">Effect</label><select class="fld-input" id="cc-up-fn"></select></div>
-              <div class="field"><label class="fld-label">Effect value</label><input class="fld-input" id="cc-up-val" type="number" min="0" step="any" placeholder="2"></div>
-              <div class="field hidden" id="cc-up-target-field"><label class="fld-label">Boosts this building / item</label><select class="fld-input" id="cc-up-target"></select></div>
-              <div class="field"><label class="fld-label">Unlocks after owning (optional)</label><select class="fld-input" id="cc-up-req"></select></div>
-              <div class="field"><label class="fld-label">How many to own</label><input class="fld-input" id="cc-up-reqn" type="number" min="1" step="1" placeholder="10"></div>
+              <div class="field"><label class="fld-label" for="cc-up-name">Name</label><input class="fld-input" id="cc-up-name" maxlength="24" placeholder="e.g. Sugar Gloves"></div>
+              <div class="field"><label class="fld-label" for="cc-up-ic">Emoji</label><input class="fld-input" id="cc-up-ic" maxlength="8" placeholder="🧤"></div>
+              <div class="field"><label class="fld-label" for="cc-up-cost">Price (cookies)</label><input class="fld-input" id="cc-up-cost" type="number" min="0" step="any" placeholder="5000"></div>
+              <div class="field"><label class="fld-label" for="cc-up-fn">Effect</label><select class="fld-input" id="cc-up-fn"></select></div>
+              <div class="field"><label class="fld-label" for="cc-up-val">Effect value</label><input class="fld-input" id="cc-up-val" type="number" min="0" step="any" placeholder="2"></div>
+              <div class="field hidden" id="cc-up-target-field"><label class="fld-label" for="cc-up-target">Boosts this building / item</label><select class="fld-input" id="cc-up-target"></select></div>
+              <div class="field"><label class="fld-label" for="cc-up-req">Unlocks after owning (optional)</label><select class="fld-input" id="cc-up-req"></select></div>
+              <div class="field"><label class="fld-label" for="cc-up-reqn">How many to own</label><input class="fld-input" id="cc-up-reqn" type="number" min="1" step="1" placeholder="10"></div>
             </div>
             <small class="hint" id="cc-up-hint"></small>
             <button class="btn-accent-inline" id="cc-up-publish">Publish Upgrade</button>
@@ -2521,11 +2521,11 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <div class="admin-block">
             <div class="ab-title">Create an Item</div>
             <div class="gag-form">
-              <div class="field"><label class="fld-label">Name</label><input class="fld-input" id="cc-it-name" maxlength="24" placeholder="e.g. Cookie Dragon"></div>
-              <div class="field"><label class="fld-label">Emoji</label><input class="fld-input" id="cc-it-ic" maxlength="8" placeholder="🐉"></div>
-              <div class="field"><label class="fld-label">Starting price (cookies)</label><input class="fld-input" id="cc-it-cost" type="number" min="1" step="any" placeholder="250000"></div>
-              <div class="field"><label class="fld-label">Cookies per second (each)</label><input class="fld-input" id="cc-it-cps" type="number" min="0" step="any" placeholder="120"></div>
-              <div class="field"><label class="fld-label">Price rise per one owned (%)</label><input class="fld-input" id="cc-it-growth" type="number" min="1" max="100" step="any" placeholder="15"></div>
+              <div class="field"><label class="fld-label" for="cc-it-name">Name</label><input class="fld-input" id="cc-it-name" maxlength="24" placeholder="e.g. Cookie Dragon"></div>
+              <div class="field"><label class="fld-label" for="cc-it-ic">Emoji</label><input class="fld-input" id="cc-it-ic" maxlength="8" placeholder="🐉"></div>
+              <div class="field"><label class="fld-label" for="cc-it-cost">Starting price (cookies)</label><input class="fld-input" id="cc-it-cost" type="number" min="1" step="any" placeholder="250000"></div>
+              <div class="field"><label class="fld-label" for="cc-it-cps">Cookies per second (each)</label><input class="fld-input" id="cc-it-cps" type="number" min="0" step="any" placeholder="120"></div>
+              <div class="field"><label class="fld-label" for="cc-it-growth">Price rise per one owned (%)</label><input class="fld-input" id="cc-it-growth" type="number" min="1" max="100" step="any" placeholder="15"></div>
             </div>
             <small class="hint">Items appear in the shop under the buildings and can be bought repeatedly. Like buildings, owning 10, 25, 50, 100, 150 and 200 doubles their output. Built-in buildings use 15%.</small>
             <button class="btn-accent-inline" id="cc-it-publish">Publish Item</button>
@@ -2627,7 +2627,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <span class="x" data-close="poll-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>
     </div>
     <div class="field">
-      <label>Question</label>
+      <label for="poll-question">Question</label>
       <input type="text" id="poll-question" maxlength="300" placeholder="What do you want to ask?">
       <div class="poll-char-count" id="poll-question-count">0/300</div>
     </div>
@@ -2636,7 +2636,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div id="poll-answer-list" class="poll-answer-list"></div>
       <button type="button" class="btn-secondary slim poll-add-answer" id="poll-add-answer">+ Add another answer</button>
     </div>
-    <div class="field"><label>Duration</label>
+    <div class="field"><label for="poll-duration">Duration</label>
       <select id="poll-duration" class="fld-input">
         <option value="3600000">1 hour</option>
         <option value="14400000">4 hours</option>
@@ -2650,7 +2650,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="setting-row-title">Allow multiple answers</div>
         <div class="setting-row-desc">Voters can pick more than one option.</div>
       </div>
-      <label class="toggle-switch"><input type="checkbox" id="poll-multiple"><span class="toggle-slider"></span></label>
+      <label class="toggle-switch"><input type="checkbox" id="poll-multiple" aria-label="Allow multiple answers"><span class="toggle-slider"></span></label>
     </div>
     <div class="modal-actions"><button class="btn-secondary" data-close="poll-modal">Cancel</button><button class="btn-accent-inline" id="poll-submit">Post poll</button></div>
   </div>
@@ -2661,7 +2661,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   <div class="modal-box">
     <div class="modal-header-row"><h2>Edit Friend Nickname</h2><span class="x" data-close="nickname-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="nickname-modal-desc"></p>
-    <div class="field"><label>Nickname</label><input type="text" id="friend-nickname-input" maxlength="32" placeholder="Use their username"></div>
+    <div class="field"><label for="friend-nickname-input">Nickname</label><input type="text" id="friend-nickname-input" maxlength="32" placeholder="Use their username"></div>
     <div class="modal-actions"><button class="btn-secondary" id="clear-friend-nickname">Reset</button><button class="btn-accent-inline" id="save-friend-nickname">Save</button></div>
   </div>
 </div>

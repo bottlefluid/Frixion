@@ -49,6 +49,48 @@ class Buf {
   }
 }
 
+// Two surfaces in the same place flicker. settle() finds every flat face that lies in (or hardly over) a face of another part and
+// puts it a hair higher, the bigger face always under the smaller one. bags: what was built, with .marks (where each part
+// begins). step: how far apart. least: strips narrower than this don't count (the tiles of the ground lie over each other by 0.024). Stops at every yield, so that a place can be made while a game runs.
+// (Only what really lies over each other: two pieces of a tent's cloth that are sewn together stay where they are.)
+function over(p, q, least) {   // do two flat faces lie over each other by more than `least` in every direction?
+  const { g, h } = p, A = p.b.p, B = q.b.p, S = p.t, T = q.t;
+  for (let i = 0; i < S.length; i += 3) tris: for (let j = 0; j < T.length; j += 3) {
+    for (let k = 0; k < 6; k++) {   // along the normal of each of their six edges
+      const F = k < 3 ? A : B, U = k < 3 ? S : T, a = (k < 3 ? i : j) + k % 3, b = (k < 3 ? i : j) + (k + 1) % 3; let x = F[U[a] + h] - F[U[b] + h], y = F[U[b] + g] - F[U[a] + g]; const l = Math.hypot(x, y); if (l < 1e-6) continue; x /= l; y /= l;
+      let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9; for (let e = 0; e < 3; e++) { const s = A[S[i + e] + g] * x + A[S[i + e] + h] * y, t = B[T[j + e] + g] * x + B[T[j + e] + h] * y; if (s < a0) a0 = s; if (s > a1) a1 = s; if (t < b0) b0 = t; if (t > b1) b1 = t; }
+      if (Math.min(a1, b1) - Math.max(a0, b0) < least) continue tris;
+    }
+    return true;
+  }
+  return false;
+}
+export function* settle(bags, step = 0.01, least = 0.004) {
+  const ways = new Map(); let done = 0;
+  for (const b of bags) {
+    const { p: P, n: N, i: I, ni, marks: K } = b; if (!K || !ni) continue; let m = 0, last = [];
+    for (let t = 0; t < ni; t += 3) {
+      if (++done > 12000) { done = 0; yield; } const i0 = I[t], i1 = I[t + 1], i2 = I[t + 2], k = m; while (m + 1 < K.length && K[m + 1] <= i0) m++; if (k !== m) last = [];
+      const a = i0 * 3, c = i1 * 3, e = i2 * 3, ux = P[c] - P[a], uy = P[c + 1] - P[a + 1], uz = P[c + 2] - P[a + 2], vx = P[e] - P[a], vy = P[e + 1] - P[a + 1], vz = P[e + 2] - P[a + 2]; let x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; const l = Math.hypot(x, y, z); if (l < 0.005) continue; x /= l; y /= l; z /= l; let same = 0, off = false; for (const v of [i0, i1, i2]) { const A = N[v * 4], B = N[v * 4 + 1], C = N[v * 4 + 2], q = (x * A + y * B + z * C) / (Math.hypot(A, B, C) || 1); if (q > 0.998) same++; else if (q < 0.7) off = true; } if (off || !same) continue;   // (round things are left out)
+      const d = 0, px = P[a], py = P[a + 1], pz = P[a + 2], ax = Math.abs(x) > 0.6 ? 0 : Math.abs(y) > 0.6 ? 1 : 2, g = ax === 0 ? 1 : 0, h = ax === 2 ? 1 : 2; let f = null; for (const q of last) if (Math.abs(x * (px - q.px) + y * (py - q.py) + z * (pz - q.pz)) < 0.002 && q.x * x + q.y * y + q.z * z > 0.9999) { f = q; break; }
+      if (!f) { f = { b, m, x, y, z, px, py, pz, g, h, t: [], big: l, d, g0: 1e9, g1: -1e9, h0: 1e9, h1: -1e9, s: 0, up: d }; last.push(f); const way = (Math.round(x * 100) * 211 + Math.round(y * 100)) * 211 + Math.round(z * 100), L = ways.get(way); if (L) L.push(f); else ways.set(way, [f]); }
+      for (const v of [a, c, e]) { const q = P[v + g], r = P[v + h]; if (q < f.g0) f.g0 = q; if (q > f.g1) f.g1 = q; if (r < f.h0) f.h0 = r; if (r > f.h1) f.h1 = r; } f.t.push(a, c, e); f.s += l; if (l > f.big) { f.big = l; f.x = x; f.y = y; f.z = z; f.px = px; f.py = py; f.pz = pz; }
+    }
+  }
+  for (const L of ways.values()) {
+    if (L.length < 2) continue;
+    // (one direction for all that look the same way: far from the middle the smallest difference in it would tear a plane apart)
+    L.sort((a, b) => b.big - a.big); const same = []; for (const f of L) { let r = null; for (const q of same) if (f.x * q.x + f.y * q.y + f.z * q.z > 0.9999998) { r = q; break; } if (r) { f.x = r.x; f.y = r.y; f.z = r.z; } else same.push(f); f.d = f.up = f.x * f.px + f.y * f.py + f.z * f.pz; }
+    L.sort((a, b) => (Math.abs(a.d - b.d) < 0.002 ? b.s - a.s : a.d - b.d)); let from = 0;
+    for (let i = 1; i < L.length; i++) {
+      const f = L[i]; while (from < i && L[from].d < f.d - step * 9) from++;
+      for (let j = from; j < i; j++) { const q = L[j]; if (q.up + step > f.up && q.g1 > f.g0 + least && q.g0 < f.g1 - least && q.h1 > f.h0 + least && q.h0 < f.h1 - least && (q.b !== f.b || q.m !== f.m)) { done += 20; if (over(f, q, least)) f.up = q.up + step; } }
+      if ((done += i - from) > 60000) { done = 0; yield; }
+    }
+    for (const f of L) { const o = Math.min(f.up - f.d, step * 9); if (o <= 0) continue; const { b, x, y, z, px, py, pz } = f, P = b.p, e = f.m + 1 < b.marks.length ? b.marks[f.m + 1] : b.nv; for (let v = b.marks[f.m] * 3; v < e * 3; v += 3) if (Math.abs(x * (P[v] - px) + y * (P[v + 1] - py) + z * (P[v + 2] - pz)) < 0.003) { P[v] += x * o; P[v + 1] += y * o; P[v + 2] += z * o; } }
+  }
+}
+
 // ---------------- what is where, in blocks of 2 studs (only for working out shade) ----------------
 const OX = -352, OY = -28, OZ = -352, NX = 352, NY = 128, NZ = 336;
 class Occ {
@@ -167,7 +209,7 @@ export class Kit {
     this.bufs = new Map(); this.solids = new Solids(); this.lamps = []; this.anim = []; this.occ = new Occ(); this.r = rng(12345); this.halos = new Map();   // (halos: for each group of things its glows)
     this.mats = { base: mapMaterial(false), leaf: mapMaterial(true), detail: mapMaterial(false, false, !this.low) };
   }
-  buf(layer, x, z) { const k = `${layer}|${Math.floor(x / CHUNK)}|${Math.floor(z / CHUNK)}`; let b = this.bufs.get(k); if (!b) this.bufs.set(k, (b = new Buf())); return b; }
+  buf(layer, x, z) { const k = `${layer}|${Math.floor(x / CHUNK)}|${Math.floor(z / CHUNK)}`; let b = this.bufs.get(k); if (!b) this.bufs.set(k, (b = new Buf())); if (!b.marks) b.marks = [b.nv]; else if (b.marks[b.marks.length - 1] !== b.nv) b.marks.push(b.nv); return b; }
   // A block. (x, z) is its middle and y its bottom. o: ry, rx, rz (turns), top (colour of the top), studs ('top', 'all'
   // or 'none'), j (how much its colour varies), grad (how dark the foot of its sides is, 0 to 1), sway, emit (glows
   // always), night (glows at night), layer ('base', 'leaf' or 'detail'), solid (false: walk through it), cam (false: the
@@ -373,6 +415,7 @@ void main() { vec4 t = texture2D( map, vUv ); gl_FragColor = vec4( vTint.rgb * t
   animate(fn) { this.anim.push(fn); }               // (dt, t, env) => void, every frame
   // ---- the last step ----
   finish() {
+    for (const it = settle([...this.bufs].filter(([k]) => !k.startsWith('rock')).map(([, b]) => b), 0.02, 0.03); !it.next().done;);
     for (const [k, b] of this.bufs) if (!k.startsWith('detail') && !k.startsWith('rock')) this.bury(b);   // ('rock': the skin of the cave, which has to stay whole)
     this.bake();
     studTex().anisotropy = this.low ? 1 : this.quality === 'high' ? 4 : 2;
@@ -413,11 +456,11 @@ void main() { vec4 t = texture2D( map, vUv ); gl_FragColor = vec4( vTint.rgb * t
   // Leaves out what nobody can see: triangles with something solid right in front of all of them (leaves inside a tree,
   // the inside of the mountain, ground under a building).
   bury(b) {
-    const occ = this.occ, used = new Int32Array(b.nv).fill(-1), P = b.p, N = b.n; let ni = 0, nv = 0;
+    const occ = this.occ, used = new Int32Array(b.nv).fill(-1), P = b.p, N = b.n, K = b.keep; let ni = 0, nv = 0;
     for (let t = 0; t < b.ni; t += 3) {
       const A = [b.i[t], b.i[t + 1], b.i[t + 2]], cx = (P[A[0] * 3] + P[A[1] * 3] + P[A[2] * 3]) / 3, cy = (P[A[0] * 3 + 1] + P[A[1] * 3 + 1] + P[A[2] * 3 + 1]) / 3, cz = (P[A[0] * 3 + 2] + P[A[1] * 3 + 2] + P[A[2] * 3 + 2]) / 3;
       const nx = N[A[0] * 4] / 127, ny = N[A[0] * 4 + 1] / 127, nz = N[A[0] * 4 + 2] / 127, inside = (x, y, z) => occ.hit(x + nx * 0.7, y + ny * 0.7, z + nz * 0.7) && occ.hit(x + nx * 2.1, y + ny * 2.1, z + nz * 2.1);
-      if (inside(cx, cy, cz)) {   // points all over it, about 2 studs apart
+      if (!(K && K.some((v, i) => i % 2 === 0 && A[0] >= v && A[0] < K[i + 1])) && inside(cx, cy, cz)) {   // points all over it, about 2 studs apart. (keep: models whose own shade boxes reach over their outside)
         const [p, q, w] = A.map(v => v * 3), len = (i, j) => Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1], P[i + 2] - P[j + 2]), n = Math.max(2, Math.ceil(Math.max(len(p, q), len(q, w), len(w, p)) / 2.1)); let all = true;
         for (let i = 0; i <= n && all; i++) for (let j = 0; j <= n - i; j++) { const a = i / n, c = j / n, e = 1 - a - c, at = k => { const m = k === 0 ? cx : k === 1 ? cy : cz; return m + (P[p + k] * a + P[q + k] * c + P[w + k] * e - m) * 1.1; }; if (!inside(at(0), at(1), at(2))) { all = false; break; } }
         if (all) continue;

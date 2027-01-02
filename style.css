@@ -36,7 +36,7 @@ input, textarea,
   --premium-grad: linear-gradient(135deg,#f4a4ff,#5865f2);
   --text-normal: #f2f3f5;
   --text-muted: #949ba4;
-  --text-faint: #6d6f78;
+  --text-faint: #8a8d96;
   --text-link: #00a8fc;
   --online: #23a55a;
   --idle: #f0b232;
@@ -94,7 +94,7 @@ body.theme-light {
   --bg-floating: #ffffff; --bg-tertiary: #e3e5e8; --bg-input: #ebedef;
   --bg-modifier-accent: rgba(0,0,0,.12); --bg-modifier-hover: rgba(0,0,0,.04); --bg-modifier-selected: rgba(0,0,0,.07);
   --accent-soft: rgba(88,101,242,.12);
-  --text-normal: #060607; --text-muted: #5c5e66; --text-faint: #87898c; --text-link: #006ce7;
+  --text-normal: #060607; --text-muted: #5c5e66; --text-faint: #73767b; --text-link: #006ce7;
   --divider: rgba(0,0,0,.09); --scrollbar-thumb: rgba(0,0,0,.22);
   --message-hover: rgba(6,6,7,.045); --shadow-color: rgba(0,0,0,.16);
 }
