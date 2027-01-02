@@ -108,7 +108,7 @@ function ends(k) {
   });
   // the north wall, with the clock and tall panels beside it
   k.box(0, 0, -L - 0.5, W * 2 + 2, H, 1, STONE, { of: 'stone' }); fan(-L, 0); k.box(0, H - 1.2, -L + 0.5, W * 2, 1.2, 1.4, TRIM, q); k.box(0, F, -L + 0.3, W * 2, 1.1, 0.6, WOOD, { of: 'wood', solid: false });
-  for (const s of [-1, 1]) for (const x of [13.5, 21.5]) { k.box(s * x, F + 1.1, -L + 0.5, 1.8, H - F - 2.3, 1, STONE, q); k.box(s * x, F + 1.1, -L + 0.6, 2.4, 1, 1.3, TRIM, q); k.box(s * x, H - 2.6, -L + 0.6, 2.4, 1.4, 1.3, TRIM, q); }
+  for (const s of [-1, 1]) for (const x of [13.5, 21.5]) { k.box(s * x, F + 1.1, -L + 0.5, 1.8, H - F - 2.3, 1, STONE, { of: 'stone' }); k.box(s * x, F + 1.1, -L + 0.6, 2.4, 1, 1.3, TRIM, q); k.box(s * x, H - 2.6, -L + 0.6, 2.4, 1.4, 1.3, TRIM, q); }
   for (const s of [-1, 1]) { globe(k, s * 13.5, F + 9, -L + 1, 0); globe(k, s * 21.5, F + 9, -L + 1, 0); }
   // the south wall: three pairs of doors, tall windows above them
   fan(L, PI); k.at(0, 0, L, PI, b => {

@@ -16,7 +16,7 @@ export function createSeats(X) {
   const lv = id => R.lvl(X.me(), id), dirOf = (to, y = g.cam.yaw, p = g.cam.pitch) => to.set(-sin(y) * cos(p), -sin(p), -cos(y) * cos(p)), broken = () => X.faults(), dead = t => t.k === 'seg' || t.k === 'worm' || (t.k === 'gate' && t.fl);
   // where the camera is, in directions of space and around the ship
   function eye(to, s = seat, yaw, pitch) { dirOf(D, yaw, pitch); if (s === 1) return to.copy(D).multiplyScalar(-(168 + boost * 28)).add(A.set(0, 56, 0)); const n = s - 2, q = view.turret[n].t.position; A.set(q.x, q.y, q.z).applyQuaternion(HQ.setFromEuler(HE.set(S.pitch, S.yaw, S.roll || 0, 'YXZ'))); return to.copy(A).addScaledVector(D, -29).add(B.set(0, n ? -12.5 : 12.5, 0).applyQuaternion(HQ)); }
-  const lens = () => { const n = out ? 2 : 0.25; if (g.camera.near !== n || g.camera.fov !== 70) { g.camera.near = n; g.camera.fov = 70; g.camera.updateProjectionMatrix(); } };
+  const lens = () => { const n = out ? 2 : 0.25; if ((g.camera.near !== n && !(g.camera.near === g.camera.userData.near && g.camera.userData.base === n)) || g.camera.fov !== 70) { g.camera.near = n; g.camera.fov = 70; g.camera.updateProjectionMatrix(); } };
   function sit(n) { if (seat === n) return; if (seat) X.near(seat, 0); seat = n; out = false; go = 0; onTv = null; glide = 0; C0.copy(g.camera.position); Q0.copy(g.camera.quaternion); heat = 0; hot = false; lock = null; lockT = 0; firing = 0; if (n > 1 && !mine().includes(gun)) gun = 'pulse'; lens(); }
   // into the picture on the screen, or back out of it. then: when the camera is there
   function into(then, now) { if (!seat || out || onTv) return; onTv = then || (() => {}); if (now || g.still) go = 0.999; g.sfx.play('zoom', { volume: 0.5 }); }

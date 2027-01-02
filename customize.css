@@ -87,7 +87,7 @@ body.is-mobile #cz-avatar { --cza-page: var(--m-chat); --cza-panel: var(--m-card
 .cza .cza-pick:focus-visible { outline: none; }
 .cza-pick:focus-visible .cza-pic { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cza-name, .cza-line { display: block; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cza-name { margin-top: 8px; font-size: 14px; font-weight: 600; line-height: 19px; color: var(--text-normal); }
+.cza-name { white-space: normal; margin-top: 8px; font-size: 14px; font-weight: 600; line-height: 19px; color: var(--text-normal); }
 .cza-line { min-height: 19px; font-size: 13px; line-height: 19px; color: var(--text-muted); }
 .cza-line b { font-weight: 600; color: var(--text-normal); }
 .cza-line .cza-price { vertical-align: top; }

@@ -3620,6 +3620,7 @@ const BATCHES = [
     'Sapphire answers questions about the Main Hall again, and two people who send each other a friend request in the same moment become friends.',
     'Turning the mouse wheel over a number you typed in, like a bet or a gift, no longer changes it.',
     'Buying, betting and opening Frixion ask the server less often, and when something can\'t be saved, the message says why.',
+    'In the 3D games, a leaf, a rail or a pillar right in front of the camera no longer fills the picture.',
     'On a phone held sideways, all mini-games and all Casino games fit on the screen without scrolling, with the bet beside the game.',
     'Live updates start again by themselves after the server was too busy for them, so no chat stays silent until you reload.',
   ] },
@@ -8790,7 +8791,7 @@ function showCustomizeHalf(half, want) {
 function openAvatarHalf(want) {
   const el = $('cz-avatar'), at = want && (want.item || want.tab || want.group) ? want : null;
   if (!customizeLive) el.innerHTML = czNote('Loading your avatar...');
-  if (!customizeMod) customizeMod = import('./customize.js?v=6').then(m => (customizeLive = m));
+  if (!customizeMod) customizeMod = import('./customize.js?v=7').then(m => (customizeLive = m));
   customizeMod.then(m => (czHalf === 'avatar' ? m.open(el, at) : null)).catch(e => {
     if (!customizeLive) customizeMod = null;
     console.error(e);
@@ -34478,7 +34479,7 @@ const GAME_TILES = [
 // tb.mazeClr: one character per level, 1 for cleared) and its Orbs paid the same way.
 let mazeMod = null;
 function openMouseMaze(stage) {
-  if (!mazeMod) mazeMod = import('./games/maze/maze.js?v=10');
+  if (!mazeMod) mazeMod = import('./games/maze/maze.js?v=11');
   mazeMod.then(m => {
     if (currentGameId !== 'maze') return;
     m.open(stage, {

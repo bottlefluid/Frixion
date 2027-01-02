@@ -583,7 +583,7 @@ function showMenu(on) {
     const n = i + 1, open = n <= progress.best + 1, ok = cl[i] === '1';
     return `<button type="button" class="mz-lv${ok ? ' done' : ''}${n === progress.best + 1 ? ' next' : ''}" data-lv="${n}"${open ? '' : ' disabled'}>${n}</button>`;
   }).join('');
-  m.querySelector('.mz-continue').textContent = progress.best >= LEVELS ? 'Play level 1 again' : `Play level ${progress.best + 1}`;
+  m.querySelector('.mz-continue').textContent = progress.best >= LEVELS ? 'Play Level 1 Again' : `Play Level ${progress.best + 1}`;
   m.querySelectorAll('[data-lv]').forEach(b => { b.onclick = () => go(Number(b.dataset.lv)); });
 }
 function go(n) {

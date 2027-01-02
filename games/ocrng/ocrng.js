@@ -16,7 +16,7 @@ import {
 import { createCrawler } from './raid.js';
 import { createXFight } from './xfight.js';
 import { createTurn } from './turn.js';
-import { createFreecam, FREE_ICON, FLOOR, ROOF, REST } from './freecam.js';
+import { createFreecam, clearView, FREE_ICON, FLOOR, ROOF, REST } from './freecam.js';
 import { createAuto, offerGame } from './auto.js';
 import { createCmdFight, ARENA as CMD_ARENA, rocketSparks } from './cmdfight.js';
 import { makeItem, makeShield, makeElytra, makeChestplate, FX as MCFX } from './xboss.js';
@@ -1207,7 +1207,7 @@ function updateCamera(dt, t) {
   cam.position.copy(target).addScaledVector(dir, Math.max(1.2, (c.see = c.dist - c.gap) - 0.35));
   // a little over the land (one height for every 4 studs, so this comes and goes softly) and never under water
   { const q = cam.position, w = waterLevel(q.x, q.y, q.z), g = G.world.ground(q.x, q.z) + 0.6 - q.y; c.up = (c.up || 0) + ((g > 0 && g < 1.5 ? g : 0) - (c.up || 0)) * (1 - Math.exp(-dt * 20)); q.y += c.up; if (w !== null && q.y < w + 0.5) q.y = w + 0.5; }
-  cam.lookAt(target);
+  cam.lookAt(target); if ((waterLevel(cam.position.x, cam.position.y - 2, cam.position.z) ?? -99) < cam.position.y - 2) clearView(cam, walk.ray, cam.position.distanceTo(target));
   if (G.shake && !shakeWanted()) G.shake = 0;
   if (G.shake > 0.01) { cam.position.x += (Math.random() - 0.5) * G.shake; cam.position.y += (Math.random() - 0.5) * G.shake; G.shake *= Math.pow(0.02, dt); }
 }

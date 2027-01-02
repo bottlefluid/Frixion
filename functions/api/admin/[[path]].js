@@ -210,7 +210,7 @@ function holidayDeps(env) {
   let who = '';
   return {
     caller: async (e, token) => { const me = await caller(e, token); who = me.name; return me; },
-    mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, prepareCardCharge, orbsAfter, infinite, SHOP, isRoot: isRootOwner,
+    mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, prepareCardCharge, orbsAfter, infinite, walletPath, hackUserPath, SHOP, isRoot: isRootOwner,
     rankOf: u => authorityRank(env, who, u),
   };
 }
@@ -242,7 +242,7 @@ const voiceDeps = () => ({
 // Red Envelopes in chat (functions/_lib/frixion-envelopes.js)
 const envelopeDeps = () => ({
   caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, authorityRank, resolveEffectiveUser, assertNotBricked, assertNotBlocked,
-  walletPath, prepareCardCharge, prepareRecipientDeposit, profileTransform, incomeLess,
+  walletPath, hackUserPath, prepareCardCharge, prepareRecipientDeposit, profileTransform, incomeLess,
 });
 // The Seasonal Pass and the events' gifts (functions/_lib/frixion-season.js)
 const seasonDeps = () => ({

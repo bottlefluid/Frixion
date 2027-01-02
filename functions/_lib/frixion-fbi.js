@@ -329,7 +329,7 @@ export async function fbiAction(action, ctx) {
     if (!def) fail(400, "That isn't sold here.");
     slow('hackbm', 20);
     for (let i = 0; i < 5; i++) {
-      const { prof, hkDoc, u, hk, rest } = await load(item === 'identityErase' ? [`eggs/${me.name}`] : []);
+      const { prof, hkDoc, u, hk, rest } = await load([deps.walletPath(me.name), ...(item === 'identityErase' ? [`eggs/${me.name}`] : [])]); if (prof) prof.purse = [rest.shift(), hkDoc];
       if (jailedNow(hk, u)) fail(403, "You can't shop here from jail.");
       if (item === 'darkestShades' && hasDarkestShades(hk)) fail(409, 'You already have Darkest Shades.');
       if (item === 'identityErase') {

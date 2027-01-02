@@ -268,8 +268,8 @@ export async function jailShopAction(action, ctx) {
   if (action !== 'jailshop_status' && typeof deps.slowDown === 'function') deps.slowDown('jailshop:' + me.name, 40);
 
   // one read for everything: the profile (to pay), the hack doc (jail + shop), the eggs found (so eggs go out once)
-  const load = async () => {
-    const [prof, hkDoc, eggDoc] = await deps.fsGetMany(env, [`users/${me.name}`, hackPath(me.name), `eggs/${me.name}`]);
+  const load = async pays => {
+    const [prof, hkDoc, eggDoc, wal] = await deps.fsGetMany(env, [`users/${me.name}`, hackPath(me.name), `eggs/${me.name}`, ...(pays ? [deps.walletPath(me.name)] : [])]); if (pays && prof) prof.purse = [wal, hkDoc];
     const u = await resU(me.name, deps.mine(prof, me));
     const hk = normHk(hkDoc && hkDoc.data);
     if (!isObj(hk.jail)) hk.jail = {};
@@ -306,7 +306,7 @@ export async function jailShopAction(action, ctx) {
     const def = has(JAIL_ITEMS, id) ? JAIL_ITEMS[id] : null;
     if (!def) fail(400, 'That isn\'t in the jail shop.');
     for (let i = 0; i < 5; i++) {
-      const st = await load();
+      const st = await load(true);
       if (!st.jailed) fail(403, NOT_JAILED);
       const have = countOf(st.js, id);
       if (have >= (def.max || 1)) {

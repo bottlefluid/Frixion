@@ -238,12 +238,12 @@ function boughtAnswer(deps, u, r, items, final) {
 }
 
 export async function holidayRoute(env, body, deps) {
-  const { caller, mine, fsGetMany, fsCommit, docName, enc, encAny, fail, slowDown, prepareCardCharge, orbsAfter } = deps;
+  const { caller, mine, fsGetMany, fsCommit, docName, enc, encAny, fail, slowDown, prepareCardCharge, orbsAfter, walletPath, hackUserPath } = deps;
   const b = body && typeof body === 'object' ? body : {};
   const me = await caller(env, b.token);
   const action = String(b.action || 'status');
-  const read = async () => {
-    const [prof, builtin, edits] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', 'config/shopOverrides']);
+  const read = async pays => {
+    const [prof, builtin, edits, ...purse] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', 'config/shopOverrides', ...(pays ? [walletPath(me.name), hackUserPath(me.name)] : [])]); if (prof && purse.length) prof.purse = purse;   // (what paying needs)
     return [prof, staffPrices(builtin, edits)];
   };
   // (in the Owner's test nothing is paid or given: the test only remembers what they'd have now)
@@ -270,7 +270,7 @@ export async function holidayRoute(env, body, deps) {
     for (let t = 0; t < 5; t++) {
       const now = clock();
       if (!holidayEventOn(now)) fail(410, 'The event is over.');
-      const [prof, builtin] = await read();
+      const [prof, builtin] = await read(true);
       const u = userOf(prof), h = normHoliday(u.holiday), kind = dealKindOf(id);
       const deal = findDeal(id, now, h.upgrades);
       if (!deal) fail(404, 'That deal is no longer available. Check the new ones.');
@@ -294,7 +294,7 @@ export async function holidayRoute(env, body, deps) {
     for (let t = 0; t < 5; t++) {
       const now = clock(), price = limitedPrice(it, now);
       if (price == null) fail(410, 'That isn\'t for sale right now.');
-      const [prof, builtin] = await read();
+      const [prof, builtin] = await read(true);
       const u = userOf(prof);
       if (listOf(u, ownedFieldOf(deps, it.cat)).includes(it.id)) fail(409, 'You already own this.');
       if (pendingOf(u, deps)(it)) fail(409, 'That one\'s already on its way.');
@@ -315,7 +315,7 @@ export async function holidayRoute(env, body, deps) {
     for (let t = 0; t < 5; t++) {
       const now = clock(), ev = eventAt(now);
       if (!ev || !ev.upgrades) fail(410, 'There aren\'t enough deals to upgrade right now.');   // (no paying for nothing)
-      const [prof, builtin] = await read();
+      const [prof, builtin] = await read(true);
       const u = userOf(prof), h = normHoliday(u.holiday);
       if (h.upgrades[item]) fail(409, 'You already have that upgrade.');
       if (test) {

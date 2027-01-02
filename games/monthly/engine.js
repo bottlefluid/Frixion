@@ -33,7 +33,7 @@ import { freeShared } from '../avatar/f6.js';
 import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, each, tidy, tidied, makeGl, setLevel, shadows, lowRatio, warm, drawOnce, onLost, gaveUp, leave } from '../ocrng/card.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
-import { createFreecam, FLOOR, ROOF, REST } from '../ocrng/freecam.js';
+import { createFreecam, clearView, FLOOR, ROOF, REST } from '../ocrng/freecam.js';
 import { createChat } from '../ocrng/chat.js';
 import { wholeScreen } from '../ocrng/phone.js';
 
@@ -265,7 +265,7 @@ function camera(dt) {
   const g = G, c = g.cam, cam = g.camera, p = g.run, walk = g.world.walk, small = g.p.root.scale.x, far = c.zoom * (g.ride ? g.ride.far || 1.3 : 1); c.dist += (far - c.dist) * (1 - Math.exp(-dt * (g.ride ? 5 : 16))); if (g.spec.camera && g.spec.camera(g, dt)) { shake(dt); return; }
   D.set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch)); AT.set(p.pos.x, p.pos.y + c.up * small + p.camLag, p.pos.z);
   W.set(Math.cos(c.yaw), 0, -Math.sin(c.yaw)); const to = (g.lock || g.spec.side) && c.dist > 4 && !g.ride ? clamp((walk.ray(AT, W, 4) - 0.6) * 0.5, 0, 1.75) : 0; c.side += (to - c.side) * (1 - Math.exp(-dt * 14)); if (c.side > 0.001) AT.addScaledVector(W, c.side);
-  const reach = walk.ray(AT, D, c.dist); c.near = c.near === undefined || reach < c.near ? reach : c.near + (reach - c.near) * (1 - Math.exp(-dt * 6)); cam.position.copy(AT).addScaledVector(D, Math.max(1, Math.min(c.near, c.dist) - 0.4)); if (g.world.land) cam.position.y = Math.max(cam.position.y, g.ground(cam.position.x, cam.position.z) + 0.6); cam.lookAt(AT); const body = cam.position.distanceTo(AT) > 2.7 * small; if (g.p.root.visible !== body) g.p.root.visible = body; shake(dt);
+  const reach = Math.min(c.dist, Math.max(0, walk.ray(AT, D, c.dist + 0.8) - 0.8)); c.near = c.near === undefined || reach < c.near ? reach : c.near + (reach - c.near) * (1 - Math.exp(-dt * 6)); cam.position.copy(AT).addScaledVector(D, Math.max(1, Math.min(c.near, c.dist) - 0.4)); if (g.world.land) cam.position.y = Math.max(cam.position.y, g.ground(cam.position.x, cam.position.z) + 0.6); cam.lookAt(AT); clearView(cam, walk.ray, cam.position.distanceTo(AT)); const body = cam.position.distanceTo(AT) > 2.7 * small; if (g.p.root.visible !== body) g.p.root.visible = body; shake(dt);
 }
 function shake(dt) { const g = G, c = g.cam, cam = g.camera; if (!(c.kp || c.kr)) return; for (let l = Math.min(dt, 0.1); l > 0; l -= 0.008) { const h = Math.min(l, 0.008); c.vp += (-c.kp * 420 - c.vp * 26) * h; c.vr += (-c.kr * 420 - c.vr * 26) * h; c.kp += c.vp * h; c.kr += c.vr * h; } if (Math.abs(c.kp) + Math.abs(c.kr) + Math.abs(c.vp) + Math.abs(c.vr) < 0.002) c.kp = c.kr = c.vp = c.vr = 0; cam.rotateX(c.kp); cam.rotateZ(c.kr); }
 function kick(k) { const g = G, c = g.cam; if (g.still || !g.settings.shake || !shakeWanted()) return; c.vp -= 0.7 * k; c.vr += (Math.random() - 0.5) * 1.4 * k; c.kp ||= 1e-5; }

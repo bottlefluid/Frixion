@@ -9,6 +9,18 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
 export const FLOOR = -1.5, ROOF = 1.5;                       // how far you can look up and down
+// A leaf, a rail or a curtain right in front of the camera would fill the whole picture, so nothing closer than `want` is drawn while you see yourself from further
+// away. Walls stay whole: the camera's corners are looked along first. Every game calls clearView at the end of its own camera, free.view sets it (or puts it back).
+const CV = new THREE.Vector3(), CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [-1, 0], [1, 0], [0, 1]];
+export function clearView(cam, ray, dist) {
+  let want = Math.min(1.6, (dist - 5) * 0.16); if (want < 0.2) return; const t = Math.tan(cam.fov * Math.PI / 360);
+  for (const [x, y] of CORNERS) { CV.set(x * t * cam.aspect, y * t, -1); const l = CV.length(); CV.divideScalar(l).applyQuaternion(cam.quaternion); want = Math.min(want, ray(cam.position, CV, want * l + 0.2) / l - 0.1); if (want < 0.2) return; }
+  cam.userData.want = Math.floor(want * 10) / 10;   // (in steps, so that it changes seldom)
+}
+function setNear(cam, on) {
+  const u = cam.userData, w = on && u.want || 0; u.want = 0; if (u.near && cam.near !== u.near) u.near = 0;   // (a game with its own camera has changed it)
+  if (!w && !u.near) return; if (!u.near) u.base = cam.near; const n = w ? Math.max(w, u.base) : u.base; u.near = w ? n : 0; if (n !== cam.near) { cam.near = n; cam.updateProjectionMatrix(); }
+}
 export const REST = { keys: {}, joy: { x: 0, y: 0 } };       // what your character's keys are meanwhile
 export const FREE_ICON = '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="6.300" r="2.800"/><circle cx="13.600" cy="6.300" r="2.800"/><rect x="3" y="10.600" width="13.200" height="8.800" rx="1.600"/><path d="M16.200 13.700l4.800-2.500v7.600l-4.800-2.500"/></g>';
 
@@ -43,6 +55,7 @@ export function createFreecam({ far = 200, speed = 34, still = () => false, chan
       const e = Math.exp(-dt * 16), run = (1 - e) / 16; pos.addScaledVector(WANT, dt - run).addScaledVector(vel, run); vel.sub(WANT).multiplyScalar(e).add(WANT);
     },
     view(dt, cam, who, clear) {
+      setNear(cam, !F.on && !home);
       if (F.on) {
         if (was.distanceToSquared(who) > 1600) { F.stop(true); return false; }   // (your character is suddenly somewhere else)
         was.copy(who); AT.copy(pos).sub(who); if (AT.length() > far) pos.copy(who).add(AT.setLength(far)); if (clear) pos.y = Math.max(pos.y, clear(pos)); cam.position.copy(pos); cam.lookAt(AIM.copy(pos).add(look(LOOK))); return true;

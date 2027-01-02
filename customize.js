@@ -23,7 +23,7 @@ let cssReady = null;
 function loadCss() {
   if (!cssReady) cssReady = new Promise((ok, bad) => {
     const l = document.createElement('link');
-    l.rel = 'stylesheet'; l.href = 'customize.css?v=2'; l.onload = ok;
+    l.rel = 'stylesheet'; l.href = 'customize.css?v=3'; l.onload = ok;
     l.onerror = () => { cssReady = null; l.remove(); bad(new Error('customize.css did not load')); };
     document.head.appendChild(l);
   });

@@ -585,8 +585,9 @@ export async function deliveryRoute(env, b, deps) {
 async function deliveryOnce(env, b, deps, me, action, now) {
   const { fsGetMany, fsCommit, fail } = deps;
   const reads = [`users/${me.name}`, deps.hackPath(me.name), deliveryIndexPath(me.name)];
-  if (action === 'freeze') reads.push(deps.walletPath(me.name));
-  const [prof, hkDoc, idxDoc, wDoc] = await fsGetMany(env, reads);
+  const pays = action === 'upgrade' || action === 'donate' || action === 'tip';   // (what paying needs is read along with the profile)
+  if (pays || action === 'freeze') reads.push(deps.walletPath(me.name));
+  const [prof, hkDoc, idxDoc, wDoc] = await fsGetMany(env, reads); if (pays && prof) prof.purse = [wDoc, hkDoc];
   const raw = deps.mine(prof, me);
   const u = typeof deps.resolveEffectiveUser === 'function' ? await deps.resolveEffectiveUser(env, me.name, raw) : raw;
   // (the router's authorityRank when given: the same rank the Shop buy paths should use for isInstant)

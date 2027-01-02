@@ -25,7 +25,7 @@ import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun,
 import { Solids } from '../ocrng/solids.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
-import { createFreecam, FLOOR, ROOF, REST } from '../ocrng/freecam.js';
+import { createFreecam, clearView, FLOOR, ROOF, REST } from '../ocrng/freecam.js';
 import { createChat } from '../ocrng/chat.js';
 import { wholeScreen } from '../ocrng/phone.js';
 
@@ -255,7 +255,7 @@ function camera(dt) {
   if (g.lookBack) { if (now() > g.lookBack.until || g.turning) g.lookBack = null; else { const a = Math.atan2(Math.sin(g.lookBack.yaw - c.yaw), Math.cos(g.lookBack.yaw - c.yaw)), k = g.still ? 1 : 1 - Math.exp(-dt * 5); c.yaw += a * k; c.pitch += (0.12 - c.pitch) * k; } }
   D.set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch)); AT.set(p.pos.x, p.pos.y + 4.4 + p.camLag, p.pos.z);
   W.set(Math.cos(c.yaw), 0, -Math.sin(c.yaw)); const to = g.lock && c.dist > 4 ? clamp((walk.ray(AT, W, 4) - 0.6) * 0.5, 0, 1.75) : 0; c.side += (to - c.side) * (1 - Math.exp(-dt * 14)); if (c.side > 0.001) AT.addScaledVector(W, c.side);
-  const reach = walk.ray(AT, D, c.dist); c.near = c.near === undefined || reach < c.near ? reach : c.near + (reach - c.near) * (1 - Math.exp(-dt * 6)); cam.position.copy(AT).addScaledVector(D, Math.max(1, Math.min(c.near, c.dist) - 0.4)); if (cam.position.y < 0.5 && p.pos.y > -1) cam.position.y = 0.5; cam.lookAt(AT);
+  const reach = Math.min(c.dist, Math.max(0, walk.ray(AT, D, c.dist + 0.8) - 0.8)); c.near = c.near === undefined || reach < c.near ? reach : c.near + (reach - c.near) * (1 - Math.exp(-dt * 6)); cam.position.copy(AT).addScaledVector(D, Math.max(1, Math.min(c.near, c.dist) - 0.4)); if (cam.position.y < 0.5 && p.pos.y > -1) cam.position.y = 0.5; cam.lookAt(AT); clearView(cam, walk.ray, cam.position.distanceTo(AT));
   // (a window at the side: the picture moves over, so that you still see yourself)
   const want = g.ui.side && !g.free.on ? g.ui.free : 0;   // (you stand in the middle of what the window leaves free)
   c.shift += (want - c.shift) * (g.still ? 1 : 1 - Math.exp(-dt * 7)); const px = Math.abs(c.shift) < 0.002 ? 0 : Math.round(c.shift * g.w); if (px !== (g.shifted || 0)) { g.shifted = px; if (px) cam.setViewOffset(g.w, g.h, px, 0, g.w, g.h); else cam.clearViewOffset(); }

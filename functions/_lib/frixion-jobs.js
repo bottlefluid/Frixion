@@ -160,7 +160,7 @@ export async function jobsRoute(env, body, deps) {
   const ai = {}, ask = (sys, text, ms) => askJudge(env, sys, text, ms);
   for (let i = 0; i < 6; i++) {
     if (i) await new Promise(done => setTimeout(done, Math.random() * 60 * i));
-    const [prof, doc, wallet, hack, hall] = await fsGetMany(env, [`users/${me.name}`, path, walletPath(me.name), hackUserPath(me.name), hallPath(me.name)]), u = await resolveEffectiveUser(env, me.name, mine(prof, me)), now = now0(), today = utcDay(now);
+    const [prof, doc, wallet, hack, hall] = await fsGetMany(env, [`users/${me.name}`, path, walletPath(me.name), hackUserPath(me.name), hallPath(me.name)]); if (prof) prof.purse = [wallet, hack]; const u = await resolveEffectiveUser(env, me.name, mine(prof, me)), now = now0(), today = utcDay(now);
     assertNotBricked(u, wallet && wallet.data); if (action !== 'state') jailCheck(hack, u, env, me.name, 'work');
     const c = { s: saveOf(doc, me.uid, today), u, prof, hall, now, today, delta: 0, tf: [], writes: [] }; let over = null;
     if (c.s.shift && now > c.s.shift.until + 1500) { over = close(c); if (action === 'answer' || action === 'stop') { ACTS[action] = async () => ({ done: over }); } }   // (the time ran out, with the page open or not)

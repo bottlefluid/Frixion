@@ -21,7 +21,7 @@ export function sharesOf(total, people) {
 const seen = (id, d, me) => ({ id, from: d.from, amount: d.amount, people: d.n, until: d.until, opened: Object.entries(map(d.opened)).map(([name, x]) => ({ name, n: num(x.n), at: num(x.at) })).sort((a, b) => a.at - b.at), mine: num(map(map(d.opened)[me]).n) });
 
 export async function envelopeRoute(env, body, deps) {
-  const { caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, authorityRank, resolveEffectiveUser, assertNotBricked, assertNotBlocked, walletPath, prepareCardCharge, prepareRecipientDeposit, profileTransform, incomeLess } = deps;
+  const { caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, authorityRank, resolveEffectiveUser, assertNotBricked, assertNotBlocked, walletPath, hackUserPath, prepareCardCharge, prepareRecipientDeposit, profileTransform, incomeLess } = deps;
   const b = map(body), action = String(b.action || ''), me = await caller(env, b.token), now = seasonNow(env);
   slowDown('envelope:' + me.name, 40);
   // the documents of a room, with me in them
@@ -37,7 +37,8 @@ export async function envelopeRoute(env, body, deps) {
     if (!Number.isInteger(people) || people < 1 || people > MOST) fail(400, `Pick 1 to ${MOST} people.`);
     if (!Number.isInteger(n) || n < people * LEAST || n > TOP) fail(400, `Put in at least ${LEAST} Orbs for each person.`);
     for (let i = 0; i < 5; i++) {
-      const { prof, docs, u, may, rest: [sea] } = await read(R, [seasonPath(me.name)]), d = docs.get(mainPath(R)), all = R.talk ? (d && d.participants) : d && d.members;
+      const { prof, docs, u, may, rest: [sea, ...purse] } = await read(R, [seasonPath(me.name), walletPath(me.name), hackUserPath(me.name)]), d = docs.get(mainPath(R)), all = R.talk ? (d && d.participants) : d && d.members;
+      if (prof) prof.purse = purse;
       if (!may || !may.has(R.tid ? 'sendMessagesInThreads' : 'sendMessages')) fail(403, 'You can\'t send messages here.');
       const others = (Array.isArray(all) ? all : []).filter(x => x !== me.name).length;
       if (people > others) fail(400, others ? `Only ${others} ${others === 1 ? 'other person is' : 'other people are'} here.` : 'Nobody else is here.');

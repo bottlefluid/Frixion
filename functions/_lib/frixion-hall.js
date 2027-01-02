@@ -127,7 +127,7 @@ export async function hallRoute(env, body, deps) {
   if (more.length && !other) fail(400, 'Pick someone.');
   for (let i = 0; i < 6; i++) {
     if (i) await new Promise(done => setTimeout(done, Math.random() * 60 * i));
-    const [prof, doc, wallet, hack, ...docs] = await fsGetMany(env, [`users/${me.name}`, path, walletPath(me.name), hackUserPath(me.name), ...more]), u = await resolveEffectiveUser(env, me.name, mine(prof, me)), now = Date.now();
+    const [prof, doc, wallet, hack, ...docs] = await fsGetMany(env, [`users/${me.name}`, path, walletPath(me.name), hackUserPath(me.name), ...more]); if (prof) prof.purse = [wallet, hack]; const u = await resolveEffectiveUser(env, me.name, mine(prof, me)), now = Date.now();
     // (cash always finds its way back, whoever may come in)
     if (action !== 'leave') { if (!OPEN && env.HALL_OPEN !== '1' && !isOwner(u)) fail(403, 'You can\'t go in here.'); assertNotBricked(u, wallet && wallet.data); if (action !== 'state') jailCheck(hack, u, env, me.name, 'use the Main Hall'); }
     const c = { s: saveOf(doc, me.uid), u, prof, wallet, now, docs, delta: 0, tf: [], credit: 0, own: null, writes: [] }; c.credit += markLate(c.s, now, loanWeight); const had = c.credit;

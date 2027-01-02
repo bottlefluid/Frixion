@@ -387,9 +387,10 @@ a { color: var(--text-link); text-decoration: none; }
 #user-panel .avatar { width: 32px; height: 32px; }
 #user-panel .who { flex: 1; min-width: 0; cursor: pointer; padding: 4px 6px; border-radius: 4px; }
 #user-panel .who:hover { background: var(--bg-modifier-hover); }
-#user-panel .uname { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display:flex; align-items:center; gap:4px;}
-#user-panel .uname > * { flex-shrink: 0; }   /* (a long name gets shorter, its tags stay whole) */
-#user-panel .uname-t { flex-shrink: 1; min-width: 36px; overflow: hidden; text-overflow: ellipsis; }
+/* The name is whole as long as it fits; a tag without room goes to a second line, which isn't shown. */
+#user-panel .uname { font-size: 14px; font-weight: 600; overflow: hidden; white-space: nowrap; display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 8px 4px; height: 1.4em; line-height: 1.4; }
+#user-panel .uname > * { flex: none; }
+#user-panel .uname-t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #user-panel .utag { font-size: 12px; color: var(--text-muted); }
 #user-panel .icon-btn { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
 #user-panel .icon-btn:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
@@ -3263,7 +3264,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .shop-item-card[data-cat="avatar"] .sic-preview { background: color-mix(in srgb, var(--text-normal) 9%, transparent); }
 .shop-note { font-size: 13px; color: var(--text-muted); margin: 2px 0 10px; }
 .sic-name { width: 100%; justify-content: center; text-align: center; line-height: 1.25; }
-.sic-desc { width: 100%; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sic-desc { width: calc(100% + 8px); margin-inline: -4px; padding-inline: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .sic-btn { min-height: 32px; border-radius: 4px; }
 .shop-empty-state {
   display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 48px 16px; text-align: center;
@@ -4581,7 +4582,7 @@ body.shop-theme-active .fg-window .fg-chip { background: rgba(0,0,0,.3); }
 .fg-window .gg-quest-done { font-weight: 800; color: #8fdc8f; }
 .gag-list { display: flex; flex-direction: column; gap: 6px; }
 .gag-item { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 8px; background: var(--bg-input); }
-.gag-item.builtin { opacity: .7; }
+.gag-item.builtin .gag-item-ic { opacity: .7; }
 .gag-item-ic { font-size: 24px; width: 32px; text-align: center; flex-shrink: 0; }
 .gag-item-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .gag-item-mid small { color: var(--text-muted); font-size: 12px; }

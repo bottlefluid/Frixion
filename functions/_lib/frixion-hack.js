@@ -823,7 +823,7 @@ export async function hackRoute(env, b, deps) {
     const def = CONSOLE_DEFS[tier];
     if (!def) fail(400, 'Choose Console Tier 1, 2, or 3.');
     for (let i = 0; i < 5; i++) {
-      const [prof, hkDoc, eggDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name), `eggs/${me.name}`]);
+      const [prof, hkDoc, eggDoc, walDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name), `eggs/${me.name}`, walletPath(me.name)]); if (prof) prof.purse = [walDoc, hkDoc];
       const u = await resU(me.name, mine(prof, me));
       const hk = loadHk(hkDoc && hkDoc.data);
       assertNotJailed(hk, fail, 'buy Hacker Consoles', now, u, env, me.name, deps);
@@ -1618,8 +1618,8 @@ export async function hackRoute(env, b, deps) {
     for (let i = 0; i < 5; i++) {
       const reads = [`users/${me.name}`, hackUserPath(me.name)];
       if (target !== me.name) reads.push(`users/${target}`, hackUserPath(target));
-      const got = await fsGetMany(env, reads);
-      const prof = got[0];
+      const got = await fsGetMany(env, [...reads, walletPath(me.name)]);
+      const prof = got[0]; if (prof) prof.purse = [got.pop(), got[1]];
       const u = await resU(me.name, mine(prof, me));
       const tu = target === me.name ? u : (got[2] ? await resU(target, got[2].data) : null);
       const myHk = loadHk(got[1] && got[1].data);
@@ -1765,7 +1765,7 @@ export async function hackRoute(env, b, deps) {
     const cost = Object.prototype.hasOwnProperty.call(PROTECTION_COSTS, item) ? PROTECTION_COSTS[item] : sec ? Number(sec.cost) || 0 : 0;
     if (!cost) fail(400, 'Unknown bank security item.');
     for (let i = 0; i < 5; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
+      const [prof, hkDoc, walDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name), walletPath(me.name)]); if (prof) prof.purse = [walDoc, hkDoc];
       const u = await resU(me.name, mine(prof, me));
       const hk = loadHk(hkDoc && hkDoc.data);
       assertNotJailed(hk, fail, 'buy bank security', now, u, env, me.name, deps);
@@ -1861,7 +1861,7 @@ export async function hackRoute(env, b, deps) {
     const targetCardId = String(b.cardId || '').replace(/\D+/g, '');
     if (!/^\d{16}$/.test(targetCardId)) fail(400, 'Invalid card ID.');
     for (let i = 0; i < 5; i++) {
-      const [prof, hkDoc, cDoc, bs] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name), cardPath(targetCardId), 'referralCodes/bank_custom_brands']);
+      const [prof, hkDoc, cDoc, bs, walDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name), cardPath(targetCardId), 'referralCodes/bank_custom_brands', walletPath(me.name)]); if (prof) prof.purse = [walDoc, hkDoc];
       const u = await resU(me.name, mine(prof, me));
       const hk = loadHk(hkDoc && hkDoc.data);
       assertNotJailed(hk, fail, 'replace cards', now, u, env, me.name, deps);
@@ -1871,7 +1871,7 @@ export async function hackRoute(env, b, deps) {
       const insActive = Number(hk.protections.insuranceUntil) > now;
       const fee = insActive ? 0 : CARD_REPLACE_FEE;
       const chg = fee > 0 ? await prepareCardCharge(env, me, prof, u, fee, { card: b.card, cardId: b.payCardId || (b.card ? null : undefined), forbidCardId: oldCard.id, skipWalletWrite: true, label: 'Card Replacement' }) : { selfMainDelta: 0, extraWrites: [] };
-      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u, walDoc);
       const brandsState = { allBrands: { ...BANK_BRANDS, ...((bs && bs.data && bs.data.brands) || {}) } };
       const bDef = brandDefOf(oldCard.brand, brandsState);
       const newPan = luhnPan(bDef.prefix || '4532');

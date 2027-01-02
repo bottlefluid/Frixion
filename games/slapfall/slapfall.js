@@ -26,7 +26,7 @@ import { freeShared } from '../avatar/f6.js';
 import { LEVEL_NAMES, why, isLow, startLevel, levelPicked, begin, begun, each, tidy, makeGl, setLevel, shadows, lowRatio, LOWEST, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
-import { createFreecam, FLOOR, ROOF, REST } from '../ocrng/freecam.js';
+import { createFreecam, clearView, FLOOR, ROOF, REST } from '../ocrng/freecam.js';
 import { createChat } from '../ocrng/chat.js';
 import { wholeScreen } from '../ocrng/phone.js';
 
@@ -814,7 +814,7 @@ function camera(dt) {
   { const from = c.base ?? reach; if (reach < from) { c.base = reach; c.out[1] = 0; } else { c.out[0] = from - reach; c.base = reach + ease(c.out, 11, dt); }   // (out again softly)
     c.pop[0] += Math.max(0, from - c.base - 30 * dt); c.see = Math.min(c.dist, c.base + ease(c.pop, 28, dt)); }   // (what comes between you and the camera at once brings it in within a tenth of a second, not in one frame)
   cam.position.copy(AT).addScaledVector(D, Math.max(1, c.see - 0.4)); const low = walk.land.ground(cam.position.x, cam.position.z) + 0.6 - cam.position.y; c.lift += ((low > 0 && low < 4 ? low : 0) - c.lift) * (1 - Math.exp(-dt * 14)); cam.position.y += c.lift;
-  cam.lookAt(AT);
+  cam.lookAt(AT); clearView(cam, walk.ray, cam.position.distanceTo(AT));
   if (c.kp || c.kr) {   // a hit pushes the camera and it swings back
     for (let left = Math.min(dt, 0.1); left > 0; left -= 0.008) { const h = Math.min(left, 0.008); c.vp += (-c.kp * 420 - c.vp * 26) * h; c.vr += (-c.kr * 420 - c.vr * 26) * h; c.kp += c.vp * h; c.kr += c.vr * h; }
     if (Math.abs(c.kp) + Math.abs(c.kr) + Math.abs(c.vp) + Math.abs(c.vr) < 0.002) c.kp = c.kr = c.vp = c.vr = 0; cam.rotateX(c.kp); cam.rotateZ(c.kr);

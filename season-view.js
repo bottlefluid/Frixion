@@ -378,7 +378,7 @@ function paintPass() {
   stopRun();
   if (!uid()) { P.el.innerHTML = '<div class="shop-empty-state"><b>Sign in first</b><span>Your Seasonal Pass is tied to your account.</span></div>'; return; }
   if (!s) {
-    P.el.innerHTML = F.error() && !F.loading() ? `<div class="shop-empty-state"><b>The Seasonal Pass didn't load</b><span>${esc(F.error())}</span><button type="button" class="btn-accent-inline slim" data-sv="retry">Try again</button></div>`
+    P.el.innerHTML = F.error() && !F.loading() ? `<div class="shop-empty-state"><b>The Seasonal Pass didn't load</b><span>${esc(F.error())}</span><button type="button" class="btn-accent-inline slim" data-sv="retry">Try Again</button></div>`
       : LOADING;
     return;
   }
@@ -717,7 +717,7 @@ export function boxHTML(phase) {
     const items = d.LIMITED_ITEMS.filter(i => i.from === 'gift').map(i => ({ cat: i.cat, id: i.id }));
     return `<section class="ev-box is-christmas is-wait"><div class="ev-box-l">${pileArt(7)}</div><div class="ev-box-r"><h3>Christmas Day gifts</h3><p>On December 25 you earn gifts from quests and games, then open them for Orbs, GubbyCoin, Seasonal Pass XP and items that only come in gifts.</p><div class="ev-wait">${LOCK} Opens in <b data-fx-until="${d.CHRISTMAS_AT}">${F.left(d.CHRISTMAS_AT - F.now())}</b></div>${onlyTiles(items, 'Only in gifts')}</div></section>`;
   }
-  if (!s) return `<section class="ev-box is-wait"><div class="hol-loading">${F.error() && !F.loading() ? `${esc(F.error())} <button type="button" class="btn-accent-inline slim" data-sv="retry">Try again</button>` : '<span class="hol-spin" aria-hidden="true"></span>Loading...'}</div></section>`;
+  if (!s) return `<section class="ev-box is-wait"><div class="hol-loading">${F.error() && !F.loading() ? `${esc(F.error())} <button type="button" class="btn-accent-inline slim" data-sv="retry">Try Again</button>` : '<span class="hol-spin" aria-hidden="true"></span>Loading...'}</div></section>`;
   let out = '';
   // (an event with its own page: with boxes to open, or with a state of its own, like Frixion's birthday)
   const own = (s.box || s.birthday) && F.viewEvent();
@@ -725,7 +725,7 @@ export function boxHTML(phase) {
   if (s.popper) {
     out += `<section class="ev-box is-party is-small"><div class="ev-box-l"><div class="ev-pile is-popper">${POPPER_ART}</div></div><div class="ev-box-r"><h3>Today's party popper</h3><p>One a day until the ball drops. Gives Orbs and Seasonal Pass XP.</p>${s.popper.ready ? '<button type="button" class="sp-btn" data-sv="pop">Pop it</button>' : `<div class="ev-wait">${CHECK} Popped. The next one is ready in <b data-fx-until="${s.popper.nextAt}">${F.left(s.popper.nextAt - F.now())}</b></div>`}</div></section>`;
   }
-  const b = s.box;
+  const b = s.box && s.box.round ? s.box : null;   // (without rounds it belongs to an event with its own page that has just ended: nothing until the new answer is here)
   if (b) {
     const popper = b.kind === 'popper', one = F.boxName(b.kind, 1), many = F.boxName(b.kind, 2), w = b.welcome, r = b.round, g = GAMES[r.game], togo = Math.max(0, r.max - r.got);
     const openBtns = b.have ? `<button type="button" class="sp-btn" data-sv="open" data-kind="${b.kind}" data-n="1">${popper ? 'Pop one' : 'Open one'}</button>${b.have > 1 ? `<button type="button" class="sp-btn is-quiet" data-sv="open" data-kind="${b.kind}" data-n="${Math.min(10, b.have)}">${popper ? 'Pop' : 'Open'} ${Math.min(10, b.have)}</button>` : ''}` : '';
