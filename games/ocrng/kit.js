@@ -164,7 +164,7 @@ export class Kit {
   // shows(c): is the island there to see from c?
   constructor(root, quality = 'medium', away = root, isle = () => true, shows = isle) {
     this.root = root; this.away = away; this.isle = isle; this.shows = shows; this.quality = quality; this.low = isLow(quality);
-    this.bufs = new Map(); this.solids = new Solids(); this.lamps = []; this.anim = []; this.occ = new Occ(); this.r = rng(12345); this.flames = [];
+    this.bufs = new Map(); this.solids = new Solids(); this.lamps = []; this.anim = []; this.occ = new Occ(); this.r = rng(12345); this.halos = new Map();   // (halos: for each group of things its glows)
     this.mats = { base: mapMaterial(false), leaf: mapMaterial(true), detail: mapMaterial(false, false, !this.low) };
   }
   buf(layer, x, z) { const k = `${layer}|${Math.floor(x / CHUNK)}|${Math.floor(z / CHUNK)}`; let b = this.bufs.get(k); if (!b) this.bufs.set(k, (b = new Buf())); return b; }
@@ -336,9 +336,28 @@ export class Kit {
     return this;
   }
   halo(x, y, z, color, size, o = {}) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: o.always ? o.k ?? 0.6 : 0 }));
-    s.scale.set(size, size, 1); s.position.set(x, y, z); this.root.add(s); this.flames.push({ s, size, k: o.k ?? 0.6, always: !!o.always, flicker: o.flicker || 0, ph: x * 1.7 + z });
-    return s;
+    const c = new THREE.Color(color), l = this.halos.get(this.root) || [], h = { position: new THREE.Vector3(x, y, z), look: [c.r, c.g, c.b, size, o.k ?? 0.6, o.always ? 1 : 0, o.flicker || 0] }; this.halos.set(this.root, l); l.push(h); return h;   // (its position can be changed later)
+  }
+  // All of them in one go: each on its own would be a hundred things more to draw at night.
+  glow(root, l) {
+    const g = new THREE.InstancedBufferGeometry(), one = new THREE.PlaneGeometry(1, 1), all = new THREE.InstancedInterleavedBuffer(new Float32Array(l.flatMap(h => [...h.position, ...h.look])), 10);
+    g.index = one.index; g.setAttribute('position', one.attributes.position); g.setAttribute('uv', one.attributes.uv); g.setAttribute('at', new THREE.InterleavedBufferAttribute(all, 3, 0)); g.setAttribute('tint', new THREE.InterleavedBufferAttribute(all, 3, 3)); g.setAttribute('how', new THREE.InterleavedBufferAttribute(all, 4, 6));
+    const m = new THREE.Mesh(g, this.haloMat || (this.haloMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: true, uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), map: { value: glowTex() }, uTime: U.uTime, uNight: U.uNight },
+      vertexShader: `attribute vec3 at, tint; attribute vec4 how; uniform float uTime, uNight; varying vec2 vUv; varying vec4 vTint;
+#include <fog_pars_vertex>
+void main() { float on = mix( uNight, 1.0, how.z ), ph = at.x * 1.7 + at.z, w = 1.0 + how.w * ( sin( uTime * 11.0 + ph ) * 0.5 + sin( uTime * 17.3 + ph * 2.0 ) * 0.5 ); vUv = uv; vTint = vec4( tint, how.y * on * w );
+  vec4 mvPosition = modelViewMatrix * vec4( at, 1.0 ); mvPosition.xy += position.xy * how.x * ( 0.9 + 0.1 * w ) * step( 0.02, on ); gl_Position = projectionMatrix * mvPosition;
+#include <fog_vertex>
+}`,
+      fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying vec4 vTint;
+#include <common>
+#include <fog_pars_fragment>
+void main() { vec4 t = texture2D( map, vUv ); gl_FragColor = vec4( vTint.rgb * t.rgb, vTint.a * t.a );
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+#include <fog_fragment>
+}` })));
+    m.frustumCulled = false; m.matrixAutoUpdate = false; m.userData.always = l.some(h => h.look[5]); m.userData.move = () => { const a = all.array; let moved = false; l.forEach(({ position: p }, i) => { i *= 10; if (a[i] === Math.fround(p.x) && a[i + 1] === Math.fround(p.y) && a[i + 2] === Math.fround(p.z)) return; a[i] = p.x; a[i + 1] = p.y; a[i + 2] = p.z; moved = true; }); if (moved) all.needsUpdate = true; }; root.add(m); return m;
   }
   // Something built from blocks that moves as one piece: make(k) builds it around (0, 0, 0) with everything above. It is
   // one mesh; what comes back can be moved, turned and shown or hidden. o.parent: put it into another one.
@@ -370,7 +389,7 @@ export class Kit {
       const mesh = new THREE.Mesh(g, this.mats[layer === 'leaf' || layer === 'detail' ? layer : 'base']); mesh.position.set(cx, 0, cz); mesh.updateMatrix(); mesh.matrixAutoUpdate = false; mesh.castShadow = !this.low && layer !== 'detail'; mesh.receiveShadow = !this.low; mesh.userData.layer = layer;
       (isle(mesh.position) ? this.root : this.away).add(mesh); this.meshes.push(mesh);
     }
-    this.bufs.clear(); this.occ = null;
+    this.bufs.clear(); this.occ = null; this.glows = [...this.halos].map(([root, l]) => this.glow(root, l)); this.halos.clear();
     return this;
   }
   // The corners in the order they are drawn: what is out in the open and faces outwards first, what is in the shade behind
@@ -439,7 +458,7 @@ export class Kit {
     U.uTime.value = t;
     for (const f of this.anim) f(dt, t, env);
     const n = U.uNight.value;
-    for (const f of this.flames) { const k = f.always ? 1 : n; f.s.visible = k > 0.02; if (!f.s.visible) continue; const w = f.flicker ? 1 + f.flicker * (Math.sin(t * 11 + f.ph) * 0.5 + Math.sin(t * 17.3 + f.ph * 2) * 0.5) : 1; f.s.material.opacity = f.k * k * w; f.s.scale.setScalar(f.size * (0.9 + 0.1 * w)); }
+    for (const m of this.glows) if ((m.visible = m.userData.always || n > 0.02)) m.userData.move();
     const c = env.camPos, here = this.shows(c); if (this.away !== this.root && here !== this.here) { this.here = here; this.root.visible = here; for (const m of this.meshes) if (m.parent === this.away) m.visible = !here; this.cullT = 0; }   // (from the rooms that are nowhere the island isn't there, and the other way round)
     if (!here || (this.cullT = (this.cullT || 0) - dt) > 0) return; this.cullT = 0.1;
     const far = this.quality === 'lowest' ? 70 : this.low ? 100 : this.quality === 'high' ? 240 : 170; U.uFar.value = far;

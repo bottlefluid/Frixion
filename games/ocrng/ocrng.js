@@ -733,7 +733,7 @@ function play() {
     },
   });
   G.xfight = createXFight({
-    scene: G.scene, net: G.net, uid: G.me.uid, arena: G.world.arena, walk: G.world.walk, land: G.world.land, solids: G.world.solids, floor: standAt,
+    scene: G.scene, compile: g => G.renderer.compileAsync(g, G.camera, G.scene), net: G.net, uid: G.me.uid, arena: G.world.arena, walk: G.world.walk, land: G.world.land, solids: G.world.solids, floor: standAt,
     spawn: G.world.spawn, lunge: (x, y, z) => playLunge(Math.max(0, 1 - Math.hypot(x - G.player.pos.x, z - G.player.pos.z) / 90)),
     player: () => G.player, isDead: () => !!G.respawning, others: () => [...G.others.values()].filter(o => o.placed).map(o => ({ uid: o.uid, pos: o.pos })),
     hurtMe, addFx: f => G.fxObjects.push(f), sound, shake: k => { G.shake = Math.max(G.shake || 0, k); },

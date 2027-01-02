@@ -529,7 +529,8 @@ export function createXFight(ctx) {
     // X
     const want = H ? { p: [H.x.pos.x, H.x.pos.y, H.x.pos.z], r: H.x.yaw, a: H.x.act, k: H.x.t, w: H.x.w, up: H.x.up, ring: H.x.data && H.x.data.ring } : s.x;
     if (!want) return;
-    if (!xm) { xm = createMcPerson(scene, { chest: 'white', name: '____X____' }); disp = { x: { pos: v3(want.p), r: want.r, a: want.a, t: 0 } }; }
+    if (!xm) { xm = createMcPerson(scene, { chest: 'white', name: '____X____' }); if (ctx.compile) { const m = xm, show = () => { m.root.visible = true; }; m.root.visible = false; setTimeout(show, 1200); ctx.compile(m.root).then(show, show); }   // (the browser gets his shaders ready on the side, so the game doesn't stand still)
+      disp = { x: { pos: v3(want.p), r: want.r, a: want.a, t: 0 } }; }
     const dx = disp.x, wp = v3(want.p);
     if (H || disp.snap || dx.pos.distanceTo(wp) > 14) { dx.pos.copy(wp); disp.snap = false; } else dx.pos.lerp(wp, 1 - Math.exp(-dt * 14));
     let dr = want.r - dx.r; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); dx.r += dr * Math.min(1, dt * 14);
