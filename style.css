@@ -2386,7 +2386,7 @@ body.theme-light .profile-name-block.has-nameplate .tt-epic { --tt-ink: #c79bff;
 /* tiny hints around Frixion (v4.62) */
 .egg-tip { margin-top: 8px; font-size: 11.5px; color: var(--text-muted); opacity: .6; text-align: center; }
 .codes-card .egg-tip { text-align: left; margin-top: 14px; }
-.fg-window .egg-tip { color: inherit; }
+.fg-window .egg-tip { color: inherit; margin-bottom: 10px; }
 .help-row.egg-tip-row { opacity: .55; font-size: 12px; }
 /* Settings > Easter Eggs, the Owner's list */
 .eg-sum { display: flex; align-items: center; gap: 14px; font-size: 13px; color: var(--text-muted); margin-bottom: 14px; line-height: 1.45; }
@@ -3048,7 +3048,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .ds-sidebar { flex: 1 0 288px; display: flex; justify-content: flex-end; background: var(--bg-secondary); overflow-y: auto; }
 .ds-sidebar-inner { width: 288px; padding: 72px 10px 72px 24px; display: flex; flex-direction: column; gap: 2px; }
 .ds-nav-label {
-  padding: 8px 12px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em;
+  flex: none; padding: 8px 12px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em;
   color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .ds-nav-item {
@@ -3873,7 +3873,7 @@ body.quick-delete-armed #messages .msg-line:hover .msg-hover-actions { display: 
 .fg-window .xm-lvltag{font-size:.76rem;color:var(--text-dim)}
 .fg-window .xm-problem{font-size:1.7rem;font-weight:700;color:var(--text);text-align:center;padding:28px 14px;background:var(--card-bg-2);border:1px solid var(--border);min-height:60px;line-height:1.4}
 .fg-window .xm-row{display:flex;gap:10px;margin-top:16px}
-.fg-window .xm-input{flex:1;padding:13px 14px;background:var(--card-bg-2);border:1px solid var(--border-strong);color:var(--text);font-size:1.1rem}
+.fg-window .xm-input{flex:1;min-width:0;padding:13px 14px;background:var(--card-bg-2);border:1px solid var(--border-strong);color:var(--text);font-size:1.1rem}
 .fg-window .xm-input:focus{outline:none;border-color:var(--accent)}
 .fg-window .xm-submit{padding:0 26px;background:var(--accent);color:var(--on-accent, #fff);border:none;font-weight:700;letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
 .fg-window .xm-submit:hover{background:var(--accent-2)}
@@ -3906,6 +3906,7 @@ body.quick-delete-armed #messages .msg-line:hover .msg-hover-actions { display: 
 @keyframes mgPop{0%{transform:scale(.1);opacity:0}100%{transform:scale(1);opacity:1}}
 @keyframes mgPulse{0%{transform:scale(1)}50%{transform:scale(1.18)}100%{transform:scale(1)}}
 .fg-window .mg-foot{margin-top:14px;text-align:center;color:var(--text-dim);font-size:.8rem}
+.fg-window .mg-foot .mg-restart{display:block;margin:10px auto 0}
 .fg-window .mg-restart{margin-left:10px;padding:5px 12px;background:none;border:1px solid var(--border);color:var(--text);cursor:pointer}
 .fg-window .mg-restart:hover{border-color:var(--accent)}
 .fg-window .mg-over{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.64);border-radius:inherit}
@@ -4242,6 +4243,31 @@ body.theme-light .fg-window .fg-chip b { color: var(--text-normal); }
   .fg-window button { min-height: 40px; }
 }
 @media (max-width: 380px) { .fg-grid { gap: 8px; } .fg-name { font-size: 14px; } }
+
+/* A phone held sideways (or a very low window): every game fits without scrolling. --gh is the room under the title bar.
+   Pictures get exactly that height, boards stand on the left with their texts and buttons beside them. */
+@media (max-height: 560px) and (min-width: 560px) {
+  .fg-window { --gh: calc(100dvh / var(--ui-zoom, 1) - 74px - env(safe-area-inset-bottom, 0px)); }
+  .fg-bar { padding-top: calc(8px + env(safe-area-inset-top, 0px)); padding-bottom: 8px; }
+  .fg-bar, .fg-stage { padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); }
+  .fg-stage { padding-top: 10px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .fg-window :is(.gd-hud, .sn-hud, .st-hud, .bk-hud, .ts-hud, .at-hud) { padding: 6px 14px; line-height: 20px; height: 33px; }
+  .fg-window :is(.gd-canvas, .st-canvas, .bk-canvas, .at-field) { height: calc(var(--gh) - 36px); }
+  .fg-window .ts-field { height: calc(var(--gh) - 110px); }
+  .fg-window :is(.gd-overlay, .sn-overlay, .st-overlay, .bk-overlay, .ts-overlay:not(.bb-overlay), .at-overlay) { top: 32px; }
+  .fg-window :is(.gd-card, .sn-card, .ts-card) { padding: 14px 24px; max-width: 520px; }
+  .fg-window :is(.mg-wrap, .c4-wrap, .mm-wrap, .cs-wrap, .cr-wrap, .sm-wrap, .su-wrap, .dw-wrap) { display: grid; grid-template: repeat(7, auto) 1fr / auto minmax(0, 1fr); column-gap: 22px; padding: 10px; }
+  .fg-window :is(.mg-wrap, .c4-wrap, .mm-wrap, .cs-wrap, .cr-wrap, .sm-wrap, .su-wrap, .dw-wrap) > :not(.mg-over) { grid-column: 2; }
+  .fg-window :is(.mg-wrap, .c4-wrap, .mm-wrap, .cs-wrap, .cr-wrap, .sm-wrap, .su-wrap, .dw-wrap) > :is(.mg-board, .c4-board, .mm-board, .cs-board, .cr-board, .sm-pads, .su-board, .dw-board) { grid-column: 1; grid-row: 1 / -1; align-self: start; max-width: none; width: calc(var(--gh) - 22px); margin: 0; }
+  .fg-window .c4-wrap > .c4-board { width: calc((var(--gh) - 68px) * 7 / 6 + 52px); }
+  .fg-window .dw-wrap > .dw-board { width: auto; }
+  .fg-window .dw-tile { width: calc((var(--gh) - 52px) / 6); height: calc((var(--gh) - 52px) / 6); }
+  .fg-window :is(.dw-head, .su-head) { margin-bottom: 8px; } .fg-window :is(.dw-title, .su-title) { font-size: 1.4rem; }
+  .fg-window .dw-key { height: 40px; } .fg-window .dw-msg, .fg-window .dw-hint { margin-bottom: 4px; }
+  .fg-window .xm-wrap { padding: 12px 16px; } .fg-window .xm-head { margin-bottom: 6px; } .fg-window .xm-title { font-size: 1.4rem; }
+  .fg-window .xm-stats { padding: 4px 0 8px; } .fg-window .xm-playhead { margin-bottom: 8px; } .fg-window .xm-problem { padding: 12px 14px; }
+  .fg-window :is(.xm-row, .xm-actions, .xm-levels) { margin-top: 10px; } .fg-window .xm-lvl { padding: 10px 14px; gap: 3px; }
+}
 
 /* Shop and custom themes paint translucent panels over an animated gradient, so the
    game window (which sits on its own dimmed layer) gets the same opaque gradient

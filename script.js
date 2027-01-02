@@ -3620,6 +3620,8 @@ const BATCHES = [
     'Sapphire answers questions about the Main Hall again, and two people who send each other a friend request in the same moment become friends.',
     'Turning the mouse wheel over a number you typed in, like a bet or a gift, no longer changes it.',
     'Buying, betting and opening Frixion ask the server less often, and when something can\'t be saved, the message says why.',
+    'On a phone held sideways, all mini-games and all Casino games fit on the screen without scrolling, with the bet beside the game.',
+    'Live updates start again by themselves after the server was too busy for them, so no chat stays silent until you reload.',
   ] },
   { date: '2027-01-01', notes: [
     'Sapphire runs on new models and answers better. If one is busy, another one answers.',
@@ -9872,7 +9874,7 @@ function maybeAskPush() {
     if (!myUid || Notification.permission !== 'default' || currentGameId || hd3dGame() || document.querySelector('.modal-overlay:not(.hidden)')) return;
     try { localStorage.setItem('frixion_push_asked', String(Date.now())); } catch (e) {}
     confirmAction({
-      title: 'Turn on notifications?', danger: false, confirmLabel: 'Turn on',
+      title: 'Turn on notifications?', danger: false, confirmLabel: 'Turn On',
       body: 'Get a notification when someone messages you or mentions you, even when Frixion is closed. You can change this any time in Settings, Notifications.',
       onConfirm: async () => {
         const r = await turnOnPush();
@@ -12737,7 +12739,7 @@ async function renderBansList() {
         <div class="ban-meta">${meta}</div>
         ${i.reason ? `<div class="ban-reason"><span>Reason</span>${esc(i.reason)}</div>` : ''}
       </div>
-      <button type="button" class="ban-revoke" data-unban="${esc(uid)}">Revoke ban</button>
+      <button type="button" class="ban-revoke" data-unban="${esc(uid)}">Revoke Ban</button>
     </div>`;
   }).join('');
   list.querySelectorAll('[data-unban]').forEach(b => { b.onclick = async () => {
@@ -13096,7 +13098,7 @@ function renderRoleEditView(root) {
     ${isEveryone ? '<p class="ss-hint dr-everyone-note">This will change the permissions for <b>everyone</b> in this server.</p>' : ''}
     <div class="dr-perm-toolbar">
       <label class="dr-search dr-grow"><span class="sr-only">Search permissions</span><input type="text" id="dr-perm-search" placeholder="Search permissions" value="${esc(rolePermSearch)}" autocomplete="off"><span class="dr-search-icon">${ROLE_ICONS.search}</span></label>
-      <button type="button" class="ds-link-btn" id="dr-clear-perms">Clear permissions</button>
+      <button type="button" class="ds-link-btn" id="dr-clear-perms">Clear Permissions</button>
     </div>
     ${SERVER_PERMISSION_GROUPS.filter(g => shownPermissions(g.key).length).map(g => `
       <div class="dr-perm-group" data-group="${g.key}">
@@ -17531,7 +17533,7 @@ function forgetVoiceFails() {
 function voiceFail(v, why) {
   const bar = $('upload-progress'), row = document.createElement('div');
   row.className = 'voice-fail';
-  row.innerHTML = '<span></span><button type="button" data-again>Try again</button><button type="button" class="danger" data-drop>Delete</button>';
+  row.innerHTML = '<span></span><button type="button" data-again>Try Again</button><button type="button" class="danger" data-drop>Delete</button>';
   row.firstChild.textContent = `Voice message (${voiceClock(v.ms / 1000)}) not sent. ${why}`;
   const gone = () => { row.remove(); bar.classList.toggle('hidden', !bar.firstChild); };
   row.querySelector('[data-again]').onclick = () => { gone(); sendVoiceMessage(v.blob, v.ms, v.mime, v.tgt, v.place, v); };
@@ -19701,7 +19703,7 @@ async function renderAppDownloads(box) {
   if (!rel) {
     appReleaseP = null;   // (asked again next time)
     if (appOS === 'android') {
-      box.innerHTML = '<div class="app-dl-tip">Could not load the download right now.</div><button type="button" class="btn-secondary slim">Try again</button>';
+      box.innerHTML = '<div class="app-dl-tip">Could not load the download right now.</div><button type="button" class="btn-secondary slim">Try Again</button>';
       box.querySelector('button').onclick = () => renderAppDownloads(box);
       return;
     }
@@ -24939,7 +24941,7 @@ function renderBuffs() {
     return `<div class="bf-buff"><div class="bf-buff-head"><b>${d.name}</b><span>${right}</span></div>${d.how ? `<div class="bf-how">${d.how}</div>` : ''}`
       + (d.need ? `<div class="bf-bar"><i style="width:${next ? Math.min(100, Math.floor(s.have / next * 100)) : 100}%"></i></div>` : '')
       + Array.from({ length: d.max }, (_, i) => `<div class="bf-tier${s.t === i + 1 ? ' on' : ''}"><b>${BUFF_ROMAN[i + 1]}</b><span class="bf-tier-what">${d.what(i + 1)}</span><span class="bf-tier-need">${d.need ? `${d.need[i].toLocaleString()} ${d.unit}` : ''}</span>${s.t === i + 1 ? left(s.until) : `<span class="bf-left">${buffLasts(i + 1)}</span>`}</div>`).join('')
-      + (d.id === 'grace' ? '<button type="button" class="bf-go" data-bf-ref>Get your code</button>' : '') + '</div>';
+      + (d.id === 'grace' ? '<button type="button" class="bf-go" data-bf-ref>Get Your Code</button>' : '') + '</div>';
   };
   const extra = {
     giving: ['<ol class="bf-steps"><li>Open someone\'s profile and go to their Wishlist.</li><li>Buy them something. All three buffs start at I.</li><li>Buy something for at least as much before they run out. They go up a tier, with its full time.</li></ol><div class="bf-how">Something cheaper gives part of the time back. At the highest tier nothing changes until it runs out. Canceling a gift ends all three.</div>', ''],
@@ -25119,7 +25121,7 @@ function shopCatBarHTML(key, items) {
   return `<div class="shop-cat-bar" data-shop-cats="${key}"><span class="shop-cat-label">Categories</span>`
     + cats.map(c => shopCatChipHTML(c, f.cats.includes(c.id), counts.get(c.id))).join('')
     + (f.cats.length ? '<button type="button" class="shop-cat-clear" data-cat-clear="1">Clear</button>' : '')
-    + (isOwner ? '<button type="button" class="shop-cat-edit" data-cat-edit="1">Edit categories</button>' : '') + '</div>';
+    + (isOwner ? '<button type="button" class="shop-cat-edit" data-cat-edit="1">Edit Categories</button>' : '') + '</div>';
 }
 function wireShopCatBar(wrap, key, rerender) {
   const bar = wrap.querySelector('.shop-cat-bar[data-shop-cats]');
@@ -25229,7 +25231,7 @@ function renderShopCatsManager() {
       const cur = shopCatTable(key).get(id);
       if (!cur) return;
       confirmAction({
-        title: 'Delete category', body: `Delete "${cur.name}"? Its items stay in the Shop. Items with no other category go in Other.`, confirmLabel: 'Delete',
+        title: 'Delete Category', body: `Delete "${cur.name}"? Its items stay in the Shop. Items with no other category go in Other.`, confirmLabel: 'Delete',
         onConfirm: async () => {
           const next = shopCatClone();
           next.list = next.list.filter(e => !(e.tab === key && e.id === id));
@@ -26937,7 +26939,7 @@ function gagRenderStock() {
     const def = Math.round((GG_STOCK_BY_RARITY[ggRar(it.rarity)] || [1, 3, 0.5])[2] * 100), set = ggStockChances[kind][it.id];
     const now = ggStockOf(it, kind);
     const tools = `<span class="gag-stock-tools"><input class="fld-input gag-stock-add" type="number" min="1" max="9999" step="1" placeholder="5" data-kind="${kind}" data-id="${esc(it.id)}" aria-label="How many to add for ${esc(it.name)}">`
-      + `<button type="button" class="btn-secondary slim" data-stock-add="${kind}:${esc(it.id)}">Add stock</button><button type="button" class="btn-secondary slim" data-stock-zero="${kind}:${esc(it.id)}">Reset to 0</button></span>`;
+      + `<button type="button" class="btn-secondary slim" data-stock-add="${kind}:${esc(it.id)}">Add Stock</button><button type="button" class="btn-secondary slim" data-stock-zero="${kind}:${esc(it.id)}">Reset to 0</button></span>`;
     return `<div class="gag-stock-row"><span class="gag-stock-name">${esc(it.name)}</span><span class="gag-stock-rar">${esc((GG_RARITY[ggRar(it.rarity)] || {}).n || it.rarity)}: ${def}%</span>${tools}`
       + `<span class="gag-stock-in"><input class="fld-input gag-stock-pct" type="number" min="0" max="100" step="any" data-kind="${kind}" data-id="${esc(it.id)}" placeholder="${def}" value="${Number.isFinite(set) ? set : ''}" aria-label="Chance in stock for ${esc(it.name)}">%</span>`
       + `<span class="gag-stock-now">${now ? now + ' in this restock' : 'not in this restock'}</span></div>`;
@@ -28783,7 +28785,7 @@ async function openShopItemEditor(type, id) {
       ? `<div class="field full shop-edit-files"><label>Song audio</label>
            <div class="sef-note">Now playing: <b>${esc(fileName(item.src))}</b>${!custom ? ' (built in)' : ''}. Choose a file to replace it.${!custom ? ' If you replace a built-in song\'s audio, its screen shake and bars switch off, because they were timed to the original recording.' : ''}</div>
            <input type="file" id="shop-edit-audio-file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus" class="music-file-input"></div>
-         <div class="field full shop-edit-banner"><label>Banner (shown behind the name on its Shop card)</label><div id="shop-edit-banner-preview"></div><input type="file" id="shop-edit-banner-file" accept="image/*" class="music-file-input">${!custom && ovr && 'banner' in ovr ? '<button type="button" class="btn-secondary slim" id="shop-edit-banner-restore">Restore original</button>' : ''}</div>
+         <div class="field full shop-edit-banner"><label>Banner (shown behind the name on its Shop card)</label><div id="shop-edit-banner-preview"></div><input type="file" id="shop-edit-banner-file" accept="image/*" class="music-file-input">${!custom && ovr && 'banner' in ovr ? '<button type="button" class="btn-secondary slim" id="shop-edit-banner-restore">Restore Original</button>' : ''}</div>
          <div class="field full shop-edit-files"><label>Animations (up to ${MUSIC_MAX_ANIMATIONS}, played one after another when someone first buys it)</label>
            <div id="shop-edit-anims"></div>
            <button type="button" class="btn-secondary slim" id="shop-edit-anim-add">+ Add animation</button></div>`
@@ -28831,7 +28833,7 @@ async function openShopItemEditor(type, id) {
     $('shop-edit-extra').insertAdjacentHTML('beforeend', `<div class="field full shop-edit-files"><label>Ping audio</label>
         <div class="sef-note">Current audio: <b>${esc(fileName(item.src))}</b>. Choose a file to replace it.</div>
         <input type="file" id="shop-edit-audio-file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus,.webm" class="music-file-input"></div>
-      <div class="field full shop-edit-banner"><label>Banner (optional, shown behind the name on its Shop card)</label><div id="shop-edit-banner-preview"></div><input type="file" id="shop-edit-banner-file" accept="image/*" class="music-file-input">${item.banner ? '<button type="button" class="btn-secondary slim" id="shop-edit-banner-clear">Remove banner</button>' : ''}</div>
+      <div class="field full shop-edit-banner"><label>Banner (optional, shown behind the name on its Shop card)</label><div id="shop-edit-banner-preview"></div><input type="file" id="shop-edit-banner-file" accept="image/*" class="music-file-input">${item.banner ? '<button type="button" class="btn-secondary slim" id="shop-edit-banner-clear">Remove Banner</button>' : ''}</div>
       <label class="shop-edit-check field full"><input type="checkbox" id="shop-edit-disabled"${item.disabled ? ' checked' : ''}> Disabled (hidden from the Shop, can't be bought)</label>`);
     let clearedBanner = false;
     const refresh = () => {
@@ -32544,7 +32546,7 @@ function gdDie(){
     <div class="gd-title">Crashed</div>
     <div class="gd-sub">Attempt ${s.attempts} &middot; Score ${s.score} &middot; Best ${best}</div>
     <div class="gd-reward">${caps>0?('<span class="orb-ic"></span> +'+caps+' Orbs'):'Get further next time to earn Orbs.'}</div>
-    <button class="gd-btn" onclick="gdStart()">Try again</button></div>`; }
+    <button class="gd-btn" onclick="gdStart()">Try Again</button></div>`; }
   if(caps>0) showToast('Liquid Dash: +'+caps+' Orbs!');
 }
 function gdDrawTrail(c, s, col){
@@ -32721,8 +32723,10 @@ function renderSnake(){
 function snakeInit(){
   const cv=document.getElementById('sn-canvas'); if(!cv) return;
   const W=Math.max(300,(cv.parentElement&&cv.parentElement.clientWidth)||640);
-  const cell=Math.max(16, Math.floor(W/26)), cols=Math.floor(W/cell);
-  let rows=Math.max(12, Math.floor(340/cell));
+  // (on a phone held sideways only as high as the screen: style.css's --gh)
+  const stage=document.getElementById('game-stage'), tall=matchMedia('(max-height: 560px) and (min-width: 560px)').matches&&stage ? Math.max(192, stage.clientHeight-56) : 340;
+  const cell=Math.max(16, Math.min(Math.floor(W/26), Math.floor(tall/12))), cols=Math.floor(W/cell);
+  let rows=Math.max(12, Math.floor(tall/cell));
   if((cols&1)&&(rows&1)) rows++;
   sharpCanvas(cv,cols*cell,rows*cell);
   snakeState={ cv, boxW:cv.parentElement.clientWidth, ctx:cv.getContext('2d'), cell, cols, rows, body:[], dir:{x:1,y:0}, nextDir:{x:1,y:0}, food:null, eaten:0, alive:false, started:false, colors:snakeColors(), touch:null, prev:null, stepAt:0, stepMs:130, raf:0, fx:[], eatAt:0, foodAt:0, dyingAt:0 };
@@ -33562,7 +33566,7 @@ function bbOver(){
     bbOverlay(`<div class="ts-card bb-end"><div class="bb-endhead">${top?'New Best':'Game Over'}</div><div class="bb-endscore${s.score>=1e7?' long':''}">${bbNum(s.score)}</div>
       ${top?'':`<div class="bb-endbest">${BB_ICONS.crown}${bbNum(best)}</div>`}
       <div class="bb-endrow"><span>Lines</span><b>${bbNum(s.lines)}</b></div>${s.lines?`<div class="bb-endrow"><span>Orbs</span><b>+${CAP}${fmtOrbs(s.lines)}</b></div>`:''}
-      <button type="button" class="ts-btn" onclick="bbStart()">Play Again</button></div>`);
+      <button type="button" class="ts-btn" onclick="bbStart()">Play again</button></div>`);
   });
 }
 function bbShow(n){ const el=document.getElementById('bb-score'), t=bbNum(n); if(el){ el.textContent=t; el.classList.toggle('long',t.length>6); el.classList.toggle('longer',t.length>8); } }
@@ -37609,7 +37613,7 @@ function ovBuild() {
         '<input class="ov-search" type="text" placeholder="Search friends" autocomplete="off" maxlength="24" aria-label="Search">' +
       '</div>' +
       '<div class="ov-list" id="ov-list"></div>' +
-      '<div class="ov-foot"><span id="ov-foot-kbd"></span><span>closes this</span><button type="button" class="ov-reset" id="ov-reset-layout" title="Move the windows back to their default places">Reset layout</button></div>' +
+      '<div class="ov-foot"><span id="ov-foot-kbd"></span><span>closes this</span><button type="button" class="ov-reset" id="ov-reset-layout" title="Move the windows back to their default places">Reset Layout</button></div>' +
     '</aside>';
   document.body.appendChild(ovRoot);
   ovPanel = ovRoot.querySelector('.ov-panel');

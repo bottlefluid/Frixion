@@ -373,7 +373,7 @@
     // arrives. Signed out nothing can be followed (Supabase refuses, and supabase-js would keep asking), so it waits for a
     // sign-in. The Shop's own lists hardly ever change, so they start once the page has settled.
     const WHOLE = new Set(['config', 'channels']), LATER = /^(custom_emojis|stickers|shop_)/;
-    const feeds = new Map();   // 'table|filter' -> { tbl, filter, place, subs, channel, up, waited, turn, timer }
+    const feeds = new Map();   // 'table|filter' -> { tbl, filter, place, subs, channel, up, waited, turn, timer, wait, heal, sick, spare }
     const follows = path => feeds.has('users|id=eq.' + path.slice(6));   // (your own profile is the one the page follows)
     const signedIn = () => !opts.signedIn || !!opts.signedIn();
     function follow(route, docId, listener) {
@@ -383,7 +383,7 @@
       const place = route.place || '', key = route.tbl + '|' + filter + (place && '|' + place);
       let f = feeds.get(key);
       if (!f) {
-        f = { tbl: route.tbl, filter, place, subs: new Set(), channel: null, up: false, waited: false, turn: 0, timer: null };
+        f = { tbl: route.tbl, filter, place, subs: new Set(), channel: null, up: false, waited: false, turn: 0, timer: null, wait: null, heal: null, sick: 0, spare: '' };
         feeds.set(key, f);
         if (LATER.test(route.tbl) && opts.later !== 0) f.timer = setTimeout(openFeed, (opts.later || 15000) * (1 + Math.random() / 3), f);
         else openFeed(f);
@@ -409,28 +409,46 @@
       f.channel = ch;
       const each = what => p => { for (const l of [...f.subs]) l[what](p); };
       ch.on('postgres_changes', Object.assign({ event: '*', schema: 'public', table: f.tbl }, f.filter ? { filter: f.filter } : {}), each('change'));
-      // What was deleted there comes as a new row of `gone`, to whoever may read the place (SQL 026). Supabase starts all of a
-      // channel's subscriptions or none, and says so afterwards: if it doesn't start them, the changes go on without this one.
-      if (f.place) {
-        let started = false;
-        ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'gone', filter: 'place=eq.' + f.place }, each('gone'));
-        ch.on('system', {}, m => {
-          if (f.channel !== ch || !m || m.extension !== 'postgres_changes') return;
-          if (m.status !== 'error') started = true;
-          else if (!started) { closeFeed(f); f.place = ''; f.waited = true; openFeed(f); }
-        });
-      }
+      // What was deleted there comes as a new row of `gone`, to whoever may read the place (SQL 026).
+      if (f.place) ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'gone', filter: 'place=eq.' + f.place }, each('gone'));
+      // Supabase says yes to the channel first and starts its subscriptions (all or none) a moment later: only from then on
+      // do changes arrive. So what was missed is read then, not at the yes; without a word about it, after 4 seconds.
+      const live = sure => {
+        clearTimeout(f.wait); f.wait = null;
+        if (f.channel !== ch) return;
+        const again = f.up || f.waited;   // (back after a lost connection, or read before the sign-in)
+        f.up = true; f.waited = false; if (sure) f.sick = 0;
+        for (const l of [...f.subs]) l.up(again);
+      };
+      const reopen = () => { if (f.channel !== ch) return; closeFeed(f); f.waited = true; openFeed(f); };
+      let started = false;
+      ch.on('system', {}, m => {
+        if (f.channel !== ch || !m || m.extension !== 'postgres_changes') return;
+        clearTimeout(f.heal);
+        if (m.status !== 'error') {
+          const first = !started; started = true;
+          if (first || f.wait || f.sick || !f.up) live(true);
+          // Running without `gone`: a minute later once more with it, because the first no was probably only a busy moment.
+          if (f.spare && f.second) f.spare = '';
+          else if (f.spare) f.heal = setTimeout(() => { if (f.channel !== ch) return; f.second = true; f.place = f.spare; f.spare = ''; reopen(); }, (db._retry || 3000) * 20);
+          return;
+        }
+        clearTimeout(f.wait); f.wait = null;
+        // Not started: perhaps only because of `gone`, so once without it. If that fails as well (the database is busy, the
+        // sign-in just ran out), the place stays silent until somebody asks again: after 3 seconds, then 6, 12 ... 2 minutes.
+        if (f.place && !started && !f.sick) { f.spare = f.place; f.place = ''; reopen(); return; }
+        if (f.spare) { f.place = f.spare; f.spare = ''; }
+        f.sick = (f.sick || 0) + 1;
+        f.heal = setTimeout(reopen, started ? 15000 : Math.min(120000, (db._retry || 3000) * 2 ** (f.sick - 1)) * (0.8 + Math.random() * 0.4));
+      });
       ch.subscribe((status, err) => {
         if (f.channel !== ch) return;
-        if (status === 'SUBSCRIBED') {
-          const again = f.up || f.waited;   // (back after a lost connection, or read before the sign-in)
-          f.up = true; f.waited = false;
-          for (const l of [...f.subs]) l.up(again);
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') console.warn('fdb: live updates for ' + f.tbl + ' stopped:', status, err && err.message);
+        if (status === 'SUBSCRIBED') { clearTimeout(f.wait); f.wait = setTimeout(live, (db._retry || 3000) * 4 / 3, false); }
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { clearTimeout(f.wait); f.wait = null; console.warn('fdb: live updates for ' + f.tbl + ' stopped:', status, err && err.message); }
       });
     }
     function closeFeed(f) {
-      f.turn++;
+      f.turn++; clearTimeout(f.wait); clearTimeout(f.heal); f.wait = f.heal = null;
       const ch = f.channel;
       f.channel = null; f.up = false;
       if (ch) db._removeChannel(ch);

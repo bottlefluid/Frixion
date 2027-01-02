@@ -281,7 +281,7 @@ async function renderRef() {
   box.innerHTML = `<div class="cz-panel-head"><b>Earn from every bet your friends make</b><button type="button" class="cz-link" id="cz-ref-close">Close</button></div>
     <div class="cz-ref-stats"><div><b>10%</b><span>of the house edge on every bet they place</span></div><div><b>5%</b><span>of every winning bet they make</span></div><div><b>10,000 Orbs</b><span>for every friend who joins, once they've bet 10,000</span></div></div>
     ${!r ? '<p class="cz-panel-text">Could not load your referrals.</p>' : r.code
-      ? `<div class="cz-ref-code">Your code <code class="cz-fair-code">${e(r.code)}</code> <input type="text" readonly value="${e(link)}" class="cz-ref-link" id="cz-ref-link"><button type="button" class="cz-btn" id="cz-ref-copy">Copy link</button></div>
+      ? `<div class="cz-ref-code">Your code <code class="cz-fair-code">${e(r.code)}</code> <input type="text" readonly value="${e(link)}" class="cz-ref-link" id="cz-ref-link"><button type="button" class="cz-btn" id="cz-ref-copy">Copy Link</button></div>
          <p class="cz-panel-text">${r.friends} friend${r.friends === 1 ? '' : 's'} joined with it, and it's earned you ${fmt(r.earned)} Orbs.</p>`
       : `<div class="cz-fair-change"><input type="text" id="cz-ref-new" maxlength="16" placeholder="Make your code (3 to 16 letters and digits)" autocomplete="off"><button type="button" class="cz-btn" id="cz-ref-make">Make code</button></div>`}
     ${r && r.canJoin ? `<div class="cz-fair-change"><input type="text" id="cz-ref-join" maxlength="16" placeholder="A friend's code" autocomplete="off"><button type="button" class="cz-btn" id="cz-ref-join-btn">Use code</button></div>` : ''}
@@ -337,7 +337,7 @@ function frame(id, sideHTML, stageHTML) {
   const g = GAME_BY_ID[id], page = el('cz-page');
   shows(g.name, 'in the Casino');
   page.innerHTML = `<div class="cz-game cz-g-${id}">
-    <div class="cz-game-head"><button type="button" class="cz-back" id="cz-back"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>All games</button>
+    <div class="cz-game-head"><button type="button" class="cz-back" id="cz-back"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>All Games</button>
       <h2>${e(g.name)}</h2><span class="cz-game-blurb">${e(g.blurb)}</span>
       <span class="cz-edge">${id === 'mega' ? '' : `House edge ${EDGE[id] || '3%'}`}<button type="button" class="cz-link cz-fair-link" data-cz-fair>Provably Fair</button></span></div>
     <div class="cz-game-main"><div class="cz-side">${sideHTML}<div class="cz-result" id="cz-result"></div></div><div class="cz-stage" id="cz-stage">${stageHTML}</div></div>
@@ -967,7 +967,7 @@ function roulette() {
   frame('roulette', `<label class="cz-lbl">Chip</label><div class="cz-chips" id="cz-chips">${CHIPS.map(v => `<button type="button" class="cz-chipbtn ${v === chip ? 'on' : ''}" data-chipv="${v}">${chipLabel(v)}</button>`).join('')}</div>
     <div class="cz-stats"><span>On the table<b id="cz-rt-total">0</b></span></div>
     <div class="cz-row2"><button type="button" class="cz-btn2" id="cz-rt-undo">Undo</button><button type="button" class="cz-btn2" id="cz-rt-clear">Clear</button></div>
-    <div class="cz-row2"><button type="button" class="cz-btn2" id="cz-rt-again">Repeat bet</button><button type="button" class="cz-btn2" id="cz-rt-x2">Double</button></div>
+    <div class="cz-row2"><button type="button" class="cz-btn2" id="cz-rt-again">Repeat Bet</button><button type="button" class="cz-btn2" id="cz-rt-x2">Double</button></div>
     <button type="button" class="cz-go" id="cz-go">Spin</button>
     <div class="cz-hint">Click a spot to put a chip on it. Right-click (or hold) takes one off.</div>`,
   `<div class="cz-rt"><div class="cz-wheel-wrap"><svg viewBox="0 0 320 320" class="cz-wheel"><g id="cz-wh">${wheel}</g><g id="cz-ball-orbit"><circle id="cz-ball" class="cz-ball2" cx="${C0}" cy="${C0 - R + 4}" r="7"/></g></svg>
@@ -1685,7 +1685,7 @@ let megaTimer = 0, megaShown = 0;   // megaShown: until when a drawn ticket's re
 function mega() {
   frame('mega', `<div class="cz-stats"><span>Ticket<b>1,000 Orbs</b></span><span>Chance<b>1 in 100</b></span></div>
     <div class="cz-pot"><span>Pot</span><b id="cz-pot">${pot ? pot.toLocaleString() + ' Orbs' : ''}</b><i class="cz-pot-bar"><i id="cz-pot-fill"></i></i></div>
-    <button type="button" class="cz-go" id="cz-go">Buy a ticket</button><div class="cz-hint">One ticket at a time. It's drawn 24 hours after you buy it. Come back then to see the result. Up to 2% of every bet in the Casino goes into the pot, nothing on credit. It stops at 10,000,000 Orbs.</div>`,
+    <button type="button" class="cz-go" id="cz-go">Buy a Ticket</button><div class="cz-hint">One ticket at a time. It's drawn 24 hours after you buy it. Come back then to see the result. Up to 2% of every bet in the Casino goes into the pot, nothing on credit. It stops at 10,000,000 Orbs.</div>`,
   `<div class="cz-mega" id="cz-mega"></div>`);
   const mine = live;
   loadPot(true);

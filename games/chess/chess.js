@@ -462,7 +462,7 @@ function renderQueueFoot() {
   if (!foot) return;
   foot.innerHTML = queue
     ? `<div class="chs-wait"><span class="chs-spin" aria-hidden="true"></span><span class="chs-wait-text">Looking for a game... <b class="chs-wait-time">${fmtElapsed(Date.now() - queue.startedAt)}</b></span><button type="button" class="chs-btn" data-act="unqueue">Cancel</button></div>`
-    : '<button type="button" class="chs-btn chs-main chs-big" data-act="find">Find a game</button>';
+    : '<button type="button" class="chs-btn chs-main chs-big" data-act="find">Find a Game</button>';
   syncOrbs();
 }
 function startQueue() {
@@ -1460,7 +1460,7 @@ function drawActions() {
   const b = (act, label, o = {}) => `<button type="button" class="chs-btn${o.main ? ' chs-main' : ''}" data-act="${act}"${o.off ? ' disabled' : ''}>${label}</button>`;
   let h = '';
   if (g.mode === 'bot') {
-    h = b('undo', 'Undo', { off: !canUndo(g) }) + (g.over ? b('rematch', 'Rematch', { main: true }) : b('resign', 'Resign')) + b('newgame', 'New game');
+    h = b('undo', 'Undo', { off: !canUndo(g) }) + (g.over ? b('rematch', 'Rematch', { main: true }) : b('resign', 'Resign')) + b('newgame', 'New Game');
   } else if (g.doc) {
     const d = g.doc;
     if (d.status === 'bets') h = b('abort', 'Leave');
@@ -1468,7 +1468,7 @@ function drawActions() {
       const n = playedOf(d), mine = d.drawOffer === me();
       h = b('draw', mine ? 'Draw offered' : 'Offer draw', { off: mine || n < 2 }) + (n < 2 ? b('abort', 'Abort') : b('resign', 'Resign'));
     } else {
-      h = b('rematch', g.rematchSent ? 'Rematch sent' : 'Rematch', { main: true, off: !!g.rematchSent || !!g.rematchBusy }) + b('newgame', 'New game');
+      h = b('rematch', g.rematchSent ? 'Rematch sent' : 'Rematch', { main: true, off: !!g.rematchSent || !!g.rematchBusy }) + b('newgame', 'New Game');
     }
   }
   if (h !== ui.actionsHTML) { ui.actionsHTML = h; ui.actions.innerHTML = h; }

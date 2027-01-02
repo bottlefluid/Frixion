@@ -540,7 +540,7 @@ function cardHtml(it) {
 function bodyHtml() {
   if (!S.js) {
     return S.err
-      ? `<div class="fxj-empty"><div>${e(S.err)}</div><button type="button" class="btn-secondary slim" data-fxj="retry">Try again</button></div>`
+      ? `<div class="fxj-empty"><div>${e(S.err)}</div><button type="button" class="btn-secondary slim" data-fxj="retry">Try Again</button></div>`
       : '<div class="fxj-empty">Opening the Commissary...</div>';
   }
   const head = `<div class="fxj-head">

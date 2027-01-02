@@ -464,7 +464,7 @@
     let body;
     if (!st.view && season()) season().view().then(m => { if (!st.view) { st.view = m; draw(); } }, () => {});
     if (!myId()) body = '<div class="shop-empty-state"><b>Sign in first</b><span>The deals are tied to your account.</span></div>';
-    else if (!st.data && st.error) body = `<div class="shop-empty-state"><b>The deals didn't load</b><span>${h(st.error)}</span><button type="button" class="btn-accent-inline slim" data-hol-act="retry">Try again</button></div>`;
+    else if (!st.data && st.error) body = `<div class="shop-empty-state"><b>The deals didn't load</b><span>${h(st.error)}</span><button type="button" class="btn-accent-inline slim" data-hol-act="retry">Try Again</button></div>`;
     else if (!st.data) body = '<div class="hol-loading"><span class="hol-spin" aria-hidden="true"></span>Loading the deals...</div>';
     else body = sectionsNow().map(s => `<section class="hol-sec" data-hol-sec="${s}">${SECTIONS[s]()}</section>`).join('');
     pane.innerHTML = `<div class="hol-wrap"><div data-hol-sec="hero">${heroHTML()}</div>${body}</div>`;

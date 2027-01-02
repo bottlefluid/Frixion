@@ -705,7 +705,7 @@ function deliveryHTML(list, out) {
         ${skipOn ? '<span class="dlv-pill is-on">Skip delivery <b>On</b></span>' : ''}
       </div>
     </div>`;
-  const err = st.loadErr && !v.known ? `<div class="shop-cross-hint dlv-err"><span>${e(st.loadErr)}</span><button type="button" class="shop-rush-switch-btn" data-dlv-retry="1">Try again</button></div>` : '';
+  const err = st.loadErr && !v.known ? `<div class="shop-cross-hint dlv-err"><span>${e(st.loadErr)}</span><button type="button" class="shop-rush-switch-btn" data-dlv-retry="1">Try Again</button></div>` : '';
   const staff = v.canSkip ? `<div class="dlv-card dlv-staff">
       <div class="dlv-switch-row">
         <div><div class="dlv-card-head"><b>Skip delivery</b><span class="dlv-tag">STAFF</span></div><div class="dlv-card-desc">While this is on, everything you buy arrives instantly.</div></div>
