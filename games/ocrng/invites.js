@@ -42,6 +42,7 @@ export function createInvites({ api, game, btn = '', skip = () => false, before,
   return {
     el, hold() { typing = document.activeElement === find; el.remove(); }, fresh: () => { if (all) draw(); },
     into(place) { if (!place || el.parentNode === place) return; place.appendChild(el); if (typing) find.focus(); typing = false; if (!all || Date.now() - at > EVERY) { if (!timer) all = null; load(); } clearInterval(timer); timer = setInterval(() => { if (!el.isConnected) { clearInterval(timer); timer = 0; return; } if (!document.hidden) load(); }, EVERY); setTimeout(() => { if (el.isConnected) load(); }, 1500); },   // (1500: who is online is only known a moment after it's asked for the first time)
+    async send(uid) { if (before) await before(uid); await api.invite(uid, game); sent.set(key(uid), Date.now() + AGAIN); draw(); },   // (by name, without the list: HELLDIVE)
     stop() { clearInterval(timer); el.remove(); },
   };
 }

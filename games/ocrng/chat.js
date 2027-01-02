@@ -88,30 +88,32 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
     off = () => { clock.off('value', tick); stop(); off = null; };
   }
 
-  form.addEventListener('submit', e => {
-    e.preventDefault();
-    let text = input.value.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 150);
+  form.addEventListener('submit', e => { e.preventDefault(); post(input.value); });
+  // One message, typed here or by HELLDIVE (script.js). false: it didn't go out
+  function post(said) {
+    let text = String(said).replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 150);
     // Every message closes the line, like Roblox's chat (the user, 2026-12-29): the keys play again, and / opens it for the next one
     const done = () => { input.value = ''; input.blur(); };
-    if (!text) { done(); return; }
+    if (!text) { done(); return false; }
     // a command if it is one; anything else that starts with / is just said, slash and all
     if (text.startsWith('/')) {
       const [cmd, ...args] = text.slice(1).split(' '), what = cmd.toLowerCase();
       done();
-      if (what === 'help' && help) { api.system(help, '#bdbdbd'); return; }
-      if (what === 'clear') { log.innerHTML = ''; return; }
-      if (cmd && onCommand && onCommand(what, args)) return;
+      if (what === 'help' && help) { api.system(help, '#bdbdbd'); return true; }
+      if (what === 'clear') { log.innerHTML = ''; return true; }
+      if (cmd && onCommand && onCommand(what, args)) return true;
     }
-    if (Date.now() - lastSent < 900 && !isStaff()) { api.system('You are sending messages too fast.', '#ff8a80'); return; }
+    if (Date.now() - lastSent < 900 && !isStaff()) { api.system('You are sending messages too fast.', '#ff8a80'); return false; }
     lastSent = Date.now();
     done();
     // same word filter as the main chat (script.js; Owner and Co-Owner are exempt)
     if (typeof window.applyMessageFilter === 'function') text = window.applyMessageFilter(text).slice(0, 150);
-    if (!ref) { line(`<b style="color:${nameColor(name)}">[${esc(name)}]:</b> <span>${esc(text)}</span>`); if (onMessage) onMessage(uid, name, text); return; }
+    if (!ref) { line(`<b style="color:${nameColor(name)}">[${esc(name)}]:</b> <span>${esc(text)}</span>`); if (onMessage) onMessage(uid, name, text); return true; }
     const r = ref.push({ uid, name, text, t: Date.now() + offset }, err => { if (err) api.system('Your message could not be sent.', '#ff8a80'); });
     r.onDisconnect().remove();
     setTimeout(() => { r.remove().catch(() => {}); r.onDisconnect().cancel(); }, 20000);
-  });
+    return true;
+  }
   input.addEventListener('keydown', e => { if (e.key === 'Escape') { input.value = ''; input.blur(); } e.stopPropagation(); });
   input.addEventListener('focus', () => { box.classList.add('typing'); if (tab !== 'general') show('general'); wake(); });
   input.addEventListener('blur', () => { box.classList.remove('typing'); wake(); });
@@ -126,10 +128,12 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
       const el = line(`<span style="color:${color}">${esc(text)}</span>`, 'sys', ch);
       if (key) again[key] = { el, text, t, n: 1 };
     },
+    send: text => post(text),
     focus() { wake(); input.focus(); },   // (awake first: on a phone the line isn't there while the chat rests)
     get typing() { return document.activeElement === input; },
-    destroy() { if (off) off(); clearTimeout(idleTimer); box.remove(); },
+    destroy() { if (off) off(); clearTimeout(idleTimer); box.remove(); if (window.FxGameChat === api) delete window.FxGameChat; },
   };
+  window.FxGameChat = api;   // (HELLDIVE writes into it)
   if (welcome) api.system(welcome, '#bdbdbd');
   return api;
 }

@@ -63,33 +63,54 @@ function haveOf(u, deps) {
   const coming = pendingOf(u, deps);
   return i => listOf(u, ownedFieldOf(deps, i.cat)).includes(i.id) || coming(i);
 }
-// The built-in prices (shopPrices/builtin, which an Owner's or Co-Owner's app saves) with staff's price edits
-// (config/shopOverrides, "cat__id": { price }), which count as soon as they're saved in the Shop editor. Only for items
-// that are for sale already.
+// ---------- GubbyCoin prices (2027-01-02) ----------
+// An item can have `usd` next to its Orbs price: what it costs in dollars of GubbyCoin, 0.01 to 1,000,000. Without one (or null or
+// 0) it costs Orbs. usdCents: that in whole cents, 0 for Orbs, -1 for something that is no price (then it's sold for neither). Less
+// than a cent is no price: rounded to 0 it would be sold for Orbs. The database refuses the same ones (fx.usd_ok in 030).
+export const USD_MAX = 1000000;
+export const usdCents = v => (v == null ? 0 : v === 0 ? 0 : typeof v === 'number' && v >= 0.01 && v <= USD_MAX ? Math.round(v * 100) : -1);
+// Whole cents as GubbyCoin units (10^16 are one GubbyCoin, which is $653,353.053), rounded half up. script.js has the same.
+export function usdToUnits(cents) { const p = 653353053n; return (BigInt(cents) * 200000000000000000n + p) / (p * 2n); }
+
+// The built-in prices (shopPrices/builtin, which an Owner's or Co-Owner's app saves) with staff's edits (config/shopOverrides,
+// "cat__id": { price, usd, disabled }), which count as soon as they're saved in the Shop editor. A new Orbs price only for
+// items that are for sale already. usd: { cat: { id: cents } } of the built-in items that cost GubbyCoin, -1 for ones that are
+// switched off; it's there even while the list of prices isn't, so nothing falls back to an older Orbs price.
 export function staffPrices(builtin, edits) {
-  const p = builtin && builtin.data && builtin.data.p, e = edits && edits.data;
-  if (!p || typeof p !== 'object' || !e || typeof e !== 'object') return builtin;
-  const out = { ...p };
+  const p = builtin && builtin.data && builtin.data.p, e = edits && edits.data, list = p && typeof p === 'object' ? p : null;
+  if (!e || typeof e !== 'object') return builtin;
+  const out = { ...list }, usd = {};
   for (const [key, v] of Object.entries(e)) {
     const at = key.indexOf('__'), cat = key.slice(0, at), id = key.slice(at + 2);
-    if (at < 1 || !v || typeof v !== 'object' || !own(p, cat) || !own(p[cat], id)) continue;
-    if (!Number.isInteger(v.price) || v.price < 0) continue;
-    if (out[cat] === p[cat]) out[cat] = { ...p[cat] };
+    if (at < 1 || !v || typeof v !== 'object') continue;
+    const cents = v.disabled === true ? -1 : usdCents(v.usd);
+    if (cents) { if (!own(usd, cat)) usd[cat] = {}; usd[cat][id] = cents; }
+    if (!own(list, cat) || !own(list[cat], id) || !Number.isInteger(v.price) || v.price < 0) continue;
+    if (out[cat] === list[cat]) out[cat] = { ...list[cat] };
     out[cat][id] = v.price;
   }
-  return { ...builtin, data: { ...builtin.data, p: out } };
+  return { ...builtin, data: { ...(builtin && builtin.data), ...(list ? { p: out } : {}) }, usd };
 }
+// What staffPrices() says about a built-in item: cents of GubbyCoin, 0 (it costs Orbs) or -1 (switched off)
+export const centsOf = (cat, id, builtin) => (builtin && own(builtin.usd, cat) && own(builtin.usd[cat], id) ? builtin.usd[cat][id] : 0);
 // A deal item's live price: limited items their own price while their event is on; regular Shop items the price in
 // shopPrices/builtin (so staff price edits count), or the catalog's when that list hasn't been saved for the category
-// yet. null when it isn't for sale.
+// yet. null when it isn't for sale, or not for Orbs (it costs GubbyCoin).
 export function livePrice(item, builtin, now = Date.now()) {
   const w = limitedItemById(item && item.id);
   if (w) return w.cat === item.cat ? limitedPrice(w, now) : null;
+  if (centsOf(item.cat, item.id, builtin)) return null;
   const p = builtin && builtin.data && builtin.data.p, list = p && typeof p === 'object' ? p[item.cat] : null;
   if (!list || typeof list !== 'object') return Number.isInteger(item.price) && item.price >= 0 ? item.price : null;
   if (!own(list, item.id) || list[item.id] == null || list[item.id] === '') return null;
   const v = Number(list[item.id]);
   return Number.isInteger(v) && v >= 0 ? v : null;
+}
+// A deal's price for this player. One with something in it that costs GubbyCoin by now can't be used, and says why.
+function quoteOf(deal, u, builtin, now, deps) {
+  const q = dealQuote(deal, { priceOf: i => livePrice(i, builtin, now), owns: haveOf(u, deps), adjust: adjustOf(u) });
+  if (!q.ok && !q.ownedAll && q.items.some(i => i.price == null && !limitedItemById(i.id) && centsOf(i.cat, i.id, builtin) > 0)) q.note = 'Part of this costs GubbyCoin now, so this deal is off.';
+  return q;
 }
 // The player's own discounts on a price: the Blessing of Giving, then the Factory's (never more than the price)
 const adjustOf = u => price => {
@@ -118,7 +139,7 @@ export function holidayStatus(u, builtin, now, deps) {
   const h = normHoliday(u && u.holiday), up = h.upgrades, ev = eventAt(now), on = !!ev;
   const have = haveOf(u, deps), coming = pendingOf(u, deps), adjust = adjustOf(u);
   const deals = kind => (on ? dealsFor(kind, now, up) : []).map(d => {
-    const q = dealQuote(d, { priceOf: i => livePrice(i, builtin, now), owns: have, adjust });
+    const q = quoteOf(d, u, builtin, now, deps);
     const last = Number(h.uses[d.id]) || 0, ready = last ? last + dealCooldownMs(kind, up) : 0;
     return {
       ...d,
@@ -139,12 +160,12 @@ export function holidayStatus(u, builtin, now, deps) {
 }
 
 // What the deals this player can use right now cost, the cheapest first (a quest of the Seasonal Pass only asks for deals if
-// there are enough)
-export function dealsOpen(u, now, deps) {
-  const h = normHoliday(u && u.holiday), owns = haveOf(u, deps), adjust = adjustOf(u), prices = [];
+// there are enough). builtin: staff's edits, if they are known (staffPrices)
+export function dealsOpen(u, now, deps, builtin = null) {
+  const h = normHoliday(u && u.holiday), prices = [];
   for (const kind of ['daily', 'weekly']) for (const d of dealsFor(kind, now, h.upgrades)) {
     if ((Number(h.uses[d.id]) || 0) + dealCooldownMs(kind, h.upgrades) > now) continue;
-    const q = dealQuote(d, { priceOf: i => livePrice(i, null, now), owns, adjust });
+    const q = quoteOf(d, u, builtin, now, deps);
     if (q.ok) prices.push(q.final);
   }
   return prices.sort((a, b) => a - b);
@@ -255,7 +276,7 @@ export async function holidayRoute(env, body, deps) {
       if (!deal) fail(404, 'That deal is no longer available. Check the new ones.');
       const last = Number(h.uses[id]) || 0, readyAt = last ? last + dealCooldownMs(kind, h.upgrades) : 0;
       if (readyAt > now) fail(409, `You can use this deal again in ${waitText(readyAt - now)}.`, { readyAt });
-      const q = dealQuote(deal, { priceOf: i => livePrice(i, builtin, now), owns: haveOf(u, deps), adjust: adjustOf(u) });
+      const q = quoteOf(deal, u, builtin, now, deps);
       if (!q.ok) fail(409, q.note || 'You can\'t use that deal right now.');
       const items = q.buy.map(i => ({ cat: i.cat, id: i.id, name: i.name, share: i.price }));
       const holiday = { upgrades: h.upgrades, uses: { ...pruneUses(h.uses, now), [id]: now } };

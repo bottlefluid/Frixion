@@ -3608,6 +3608,7 @@ const BATCHES = [
     'Sapphire Code answers normal questions right away, without studying the whole project first. With ULTRACODE it splits big tasks between several agents that work at the same time, and you see what each one does.',
     'HELLDIVE can use all of Frixion now. It sees the page you are on, opens every page and tab, presses buttons, changes settings and works in several steps until your command is done. Stop ends it at any time.',
     'HELLDIVE sends messages right away when you tell it to, also to other people, groups and channels. It knows Frixion too: ask it how something works.',
+    'HELLDIVE was repaired: it types and sends messages where you tell it to, finds people without the exact spelling, and does several commands in one line. It also sends GIFs, invites friends, changes settings and your bio, creates servers, channels and groups, and answers questions about prices, your friends and the map of Overcontrol RNG.',
     'HELLDIVE never reads a chat unless your command is about it or you say yes, and it asks before anything costs something or can\'t be undone if you didn\'t ask for it.',
     'Typing in HELLDIVE, a call or another window while a 3D game is open: the game no longer takes your letters.',
     'The key ` opens and closes your inventory: in Overcontrol RNG, Slapfall, Unusual Events, the Main Hall, The Long Freeze and Grow a Garden. Drag your items into the order you want. On a phone, hold an item for a moment first.',
@@ -20098,7 +20099,7 @@ function hdControls(most = 130) {
   return out;
 }
 const HD_3D = { ocrng: 'Overcontrol RNG', slapfall: 'Slapfall', unusual: 'Unusual Events', mainhall: 'Main Hall' };
-const hd3dGame = () => { const id = Object.keys(HD_3D).find(k => document.getElementById(k)); return id ? HD_3D[id] : document.getElementById('monthly') ? 'a limited game' : ''; };
+const hd3dGame = () => { const id = Object.keys(HD_3D).find(k => document.getElementById(k)); const m = document.getElementById('monthly'); return id ? HD_3D[id] : m ? (monthly.games.find(x => x.id === m.dataset.game) || {}).name || 'a limited game' : ''; };
 const hdSmallGame = () => (gameWin && !gameWin.hidden && currentGameId ? (GAME_TILES.find(g => g.id === currentGameId) || {}).title || '' : '');
 // The window that lies on top: its title, or ''
 function hdWindow() {
@@ -20127,17 +20128,19 @@ function hdWhere() {
 }
 // The text that is on the screen in a page or window, without what can be pressed (that has its own list)
 function hdText(main, most = 1800) {
-  const out = [], seen = new Set(), walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT); let size = 0, last = null;
-  for (let i = 0, n = walk.nextNode(); n && i < 6000 && size < most; i++, n = walk.nextNode()) {
+  const out = [], low = [], seen = new Set(), walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT); let size = 0, last = null;
+  for (let i = 0, n = walk.nextNode(); n && i < 9000 && size < most * 2; i++, n = walk.nextNode()) {
     const t = hdLine(n.nodeValue, 200), el = n.parentElement;
     if (!t || !el || el.closest(HD_PRIVATE) || el.closest('.admin-block, .admin-pane, button, [role=button], [role=tab], select, textarea, h1, h2, h3, #settings-nav') || !hdShown(el)) continue;
-    const r = el.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight || r.width < 2) continue;
+    const r = el.getBoundingClientRect(); if (r.width < 2) continue;
+    const to = r.bottom < 0 || r.top > innerHeight ? low : out; if (to === out ? out.size > most : low.size > most) continue;   // (the screen first, then the rest of the page)
     const row = el.closest('tr, li, p, label, [class*="row"], [class*="card"], [class*="stat"]') || el.parentElement;
-    if (row === last && out.length) { out[out.length - 1] += ' ' + t; size += t.length + 1; continue; }
-    if (seen.has(t) || (/^\d{1,3}$/.test(t) && /^\d{1,3}$/.test(out[out.length - 1]))) continue;   // (not a whole row of numbers)
-    seen.add(t); out.push(t); last = row; size += t.length + 1;
+    size += t.length + 1; to.size = (to.size || 0) + t.length + 1;
+    if (row === last && to.length) { to[to.length - 1] += ' ' + t; continue; }
+    if (seen.has(t) || (/^\d{1,3}$/.test(t) && /^\d{1,3}$/.test(to[to.length - 1]))) continue;   // (not a whole row of numbers)
+    seen.add(t); to.push(t); last = row;
   }
-  return out.join('\n').slice(0, most);
+  return out.join('\n').slice(0, most) + (low.length ? '\nFurther down or up on the page:\n' + low.join('\n').slice(0, most) : '');
 }
 function hdScreen() {
   const controls = hdControls(), lines = [hdWhere()];
@@ -20146,6 +20149,11 @@ function hdScreen() {
   const heads = main ? [...main.querySelectorAll('h1, h2, h3')].filter(h => hdShown(h) && !h.closest(HD_PRIVATE)).map(h => hdLine(h.innerText)).filter(Boolean).slice(0, 8) : [];
   if (heads.length) lines.push('Headings: ' + [...new Set(heads)].join(', '));
   const text = main ? hdText(main) : ''; if (text) lines.push('Text on the screen:', text);
+  const game = window.FxGame, can = game ? game.places() : [];
+  if (game) lines.push(`In the game: ${hdLine(game.now(), 400)}`);
+  if (can.length) lines.push('Places to walk to: ' + can.map(x => `${x.name}${x.about ? ` (${x.about})` : ''}`).join('; ').slice(0, 3200));
+  if (window.FxGameChat) lines.push('The chat of the game is there: send_message without "to" writes into it.');
+  else if (hdChatOpen() && !hdWindow()) lines.push('A chat is open and its message box is ready: send_message without "to" sends into it.');
   lines.push('What can be pressed or filled in:');
   for (const x of controls) {
     const line = `${x.n} ${x.kind} ${x.name}${x.of ? ` [${x.of}]` : ''}${x.more ? ` (${x.more})` : ''}${x.kind === 'switch' ? (x.on ? ', on' : ', off') : x.on ? ', open now' : ''}${x.now ? ', now ' + x.now : ''}${x.kind === 'list' ? ` (${x.picks.filter(Boolean).slice(0, 12).join(', ')})` : ''}${x.dead ? ', not possible now' : ''}${x.far ? ', further down' : ''}`;
@@ -20183,7 +20191,7 @@ function renderHelldiveMsgs() {
     if (m.role === 'user') return `<div class="hd-msg is-user${come}">${esc(m.text)}</div>`;
     const did = (m.done || []).map((d, k) => `<div class="hd-did${k >= had ? ' is-new' : ''}">${HD_ICONS.ok}<span>${esc(d)}</span></div>`).join('');
     const ask = m.answer ? `<div class="hd-text">${esc(m.ask)}</div>${m.quote ? `<div class="hd-ask-text">${esc(m.quote)}</div>` : ''}<div class="hd-ask-row"><button type="button" class="btn-accent-inline slim" data-hd-ask="${i}" data-yes="1">${esc(m.yes)}</button><button type="button" class="btn-secondary slim" data-hd-ask="${i}">Cancel</button></div>` : '';
-    const text = m.text && !m.answer ? `<div class="hd-text">${esc(m.text)}</div>` : '';
+    const text = (m.tell ? `<div class="hd-text">${esc(m.tell)}</div>` : '') + (m.text && !m.answer ? `<div class="hd-text">${esc(m.text)}</div>` : '');
     const wait = m.wait && !m.answer ? '<span class="sai-dots" role="status" aria-label="Working"><span></span><span></span><span></span></span>' : '';
     const again = m.again ? `<div class="hd-ask-row"><button type="button" class="btn-secondary slim" data-hd-again="${i}">Try Again</button></div>` : '';
     return `<div class="hd-msg is-bot${come}${m.again ? ' is-error' : ''}">${did}${text}${ask}${wait}${again}${m.meta ? `<div class="hd-msg-meta">${esc(m.meta)}</div>` : ''}</div>`;
@@ -20215,6 +20223,7 @@ function hdStop(text) {
   const run = hdRun;
   if (!run || run.stop) return;
   run.stop = true;
+  if (window.FxGame && FxGame.busy()) FxGame.stop();
   if (run.bot.answer) run.bot.answer(false);
   run.bot.text = text || (run.bot.done.length ? '' : 'Stopped.');
   hdDone(run);
@@ -20222,7 +20231,8 @@ function hdStop(text) {
 function hdDone(run) {
   if (hdRun !== run) return;
   hdRun = null; helldiveBusy = false; run.bot.wait = false;
-  if (!run.bot.text && !run.bot.done.length) run.bot.text = run.no ? 'Canceled.' : 'Done.';
+  if (run.tell) run.bot.tell = run.tell;   // (shown, and left out of what Sapphire hears of the commands before)
+  if (!run.bot.text && !run.bot.done.length && !run.tell) run.bot.text = run.no ? 'Canceled.' : 'Done.';
   hdSyncSend(); renderHelldiveMsgs();
 }
 function helldiveReset() {
@@ -20289,19 +20299,26 @@ function hdPlaces() {
   const quick = (t, id) => () => qoGo({ t, id });
   const pane = id => () => { if ($('settings-modal').classList.contains('hidden')) openSettings(); const nav = document.querySelector(`#settings-nav .nav-item[data-pane="${id}"]`); if (nav) nav.click(); };
   const shop = quick('shop'), shopTab = key => async () => { shop(); const el = await hdWait(() => currentView === 'shop' && document.querySelector(`[data-shop-tab="${key}"]`)); if (el) switchShopTab(key, el); return !!el; }, section = key => async () => { shop(); const el = await hdWait(() => document.querySelector(`#shop-section-bar [data-shop-section="${key}"]`)); if (el) el.click(); };
+  const casino = id => async () => {   // (another game can be open there: back to all games first)
+    quick('casino')();
+    const el = await hdWait(() => { const e = [...document.querySelectorAll(`[data-cz-game="${id}"]`)].find(hdShown), back = $('cz-back'); if (!e && back && hdShown(back)) back.click(); return e; });
+    if (el) el.click();
+    return !!el;
+  };
   const on = (page, css, go, list) => list.map(([label, words]) => [label, `${hdKey(label)} ${words || ''} ${page.toLowerCase()}${hdKey(label)} ${hdKey(label)}${page.toLowerCase()}`, hdTab(go, css, label)]);
   const list = [
     ['Shop', 'shop store', shop], ['Shop Favorites', 'favorites shopfavorites favourites', quick('shopfav')], ['Friends', 'friends friendslist friendlist', quick('friends')], ['Games', 'games minigames game', quick('games')],
     ['Customize', 'customize profilecustomize customizeprofile', quick('customize')], ['Avatar', 'avatar myavatar avatareditor', () => goHomePage('customize', { half: 'avatar' })], ['Inventory', 'inventory myitems myinventory', quick('inventory')], ['Casino', 'casino gambling', quick('casino')],
     ['Bank', 'bank frixionbank', quick('bank')], ['Jobs', 'jobs job', quick('jobs')], ['Codes', 'codes redeemcodes', quick('codes')], ['Seasonal Pass', 'pass seasonalpass battlepass seasonpass', quick('pass')], ['Settings', 'settings usersettings options', quick('settings')],
     ['Applications', 'applications github', quick('applications')], ['SapphireAI', 'sapphireai sapphire', quick('sapphireai')], ['Update Log', 'updatelog updates updatelogs changelog whatsnew', quick('updatelog')], ['Batches', 'batches', quick('batches')],
+    ['Direct Messages', 'directmessages dms dm mydms messages mymessages', quick('friends')], ['Create a Server', 'createaserver createserver newserver makeaserver addaserver', () => openModal('create-server-modal')],
     ['Inbox', 'inbox notifications mynotifications', () => { const b = $('tb-inbox-btn'); if (b && hdShown(b)) b.click(); else pane('pane-notifications')(); }],
     ...on('Jobs', '.jb-tabs [role=tab]', quick('jobs'), [['Stocks', 'stock stockmarket thestockmarket frixion500 invest investing'], ['Education', 'school courses course classes lessons study'], ['Find a Job', 'findjob findjobs findajob jobsearch getajob newjob'], ['Long-Term', 'longtermplans plans longtermplan'], ['Business', 'businesses mybusiness company'], ['Work', 'myjob shift startworking']]),
     ...on('Bank', '.bank-tab', quick('bank'), [['My Cards', 'cards mycards bankcards'], ['Create Card', 'createacard newcard makeacard'], ['Payment Methods', 'paymentmethods'], ['GubbyCoin', 'gubby gubbycoins gubbys'], ['Security', 'cardsecurity']]),
     ...on('Friends', '.friends-tab', quick('friends'), [['All', 'allfriends'], ['Pending', 'pendingfriends friendrequests requests pendingrequests'], ['Blocked', 'blockedpeople blockedusers blocks'], ['Add Friend', 'addfriend addafriend addfriends']]).filter(p => p[0] !== 'All'),
     ...[...document.querySelectorAll('.shop-tab[data-shop-tab], .shop-browse-opt[data-shop-tab]')].filter(x => !x.classList.contains('hidden') && x.dataset.shopTab !== 'avatar').map(x => { const l = hdLine((x.firstChild && x.firstChild.textContent) || x.textContent, 40), k = hdKey(l); return [l, `${k} shop${k} ${k}shop ${k.replace(/s$/, '')}${x.dataset.shopTab === 'holiday' ? ' event eventtab shopevent theevent' : ''}`, shopTab(x.dataset.shopTab)]; }),
     ['Original Shop', 'originalshop', section('classic')], ['Shop Rush', 'shoprush greatshoprush rush', section('rush')],
-    ...HD_CASINO.map(([id, name]) => [name, `${hdKey(name)} casino${hdKey(name)} ${hdKey(name)}casino${id === 'mega' ? ' lottery ticket' : ''}`, hdTab(quick('casino'), `[data-cz-game="${id}"]`)]),
+    ...HD_CASINO.map(([id, name]) => [name, `${hdKey(name)} casino${hdKey(name)} ${hdKey(name)}casino${id === 'mega' ? ' lottery ticket' : ''}`, casino(id)]),
     ...(isPluginEnabled('terminal') && typeof window.openFullscreenTerminal === 'function' ? [['Terminal', 'terminal', () => window.openFullscreenTerminal()]] : []),
     ...(isAdmin || isOwner ? [[isOwner ? ownerPanelName() : 'Admin Panel', 'panel staffpanel ownerpanel coownerpanel adminpanel', quick('panel')]] : []),
     ...(window.hackDiscoveredBlackMarket ? [['Black Market', 'blackmarket', quick('blackmarket')]] : []),
@@ -20309,7 +20326,7 @@ function hdPlaces() {
   for (const nav of document.querySelectorAll('#settings-nav .nav-item[data-pane]')) {   // (every page of the settings this person has)
     const l = hdLine(nav.textContent, 40), k = hdKey(l);
     if (nav.classList.contains('hidden') || !k) continue;
-    const go = pane(nav.dataset.pane), page = [`${l}${/settings$/i.test(l) ? '' : ' settings'}`, `${k} ${k}settings ${k.replace(/s$/, '')}settings settings${k}${k === 'accessibility' ? ' reducemotion' : k === 'subscriptions' ? ' subscription premium plans mysubscription' : k === 'scheduledmessages' ? ' scheduled' : ''}`, go];
+    const go = pane(nav.dataset.pane), page = [`${l}${/settings$/i.test(l) ? '' : ' settings'}`, `${k} ${k}settings ${k.replace(/s$/, '')}settings settings${k}${k === 'accessibility' ? ' reducemotion' : k === 'subscriptions' ? ' subscription premium plans mysubscription' : k === 'scheduledmessages' ? ' scheduled' : k === 'myaccount' ? ' account accountsettings password username email' : ''}`, go];
     if (k === 'games' || k === 'casino' || k === 'inventory') page[1] = `${k}settings settings${k}`;
     list.push(page);
   }
@@ -20363,13 +20380,24 @@ async function hdGoChannel({ server, ch }) {
   if (c && currentChannelId !== c.id) await selectChannel(c);
 }
 // Whose DM is meant: by the username or the shown name, however it's written ("Random person" is Random_person). null when it isn't clear
+const hdPeople = () => [...new Set([...(window.__myDMs || []).slice().sort((x, y) => convTime(y) - convTime(x)).flatMap(d => d.participants || []), ...((myProfile && myProfile.friends) || []), ...Object.keys(profileCache)])].filter(n => typeof n === 'string' && n && n !== myUid);
+const hdNames = n => [hdKey(n), hdKey(displayNameOf(profileCache[n] || { username: n }))];
 function helldiveWho(name) {
   const key = hdKey(String(name || '').replace(/^@/, '')); if (!key) return null;
-  const known = [...new Set([...((myProfile && myProfile.friends) || []), ...(window.__myDMs || []).flatMap(d => d.participants || []), ...Object.keys(profileCache)])].filter(n => typeof n === 'string' && n && n !== myUid);
-  const names = n => [hdKey(n), hdKey(displayNameOf(profileCache[n] || { username: n }))], same = known.find(n => hdKey(n) === key) || known.find(n => names(n)[1] === key);
+  const known = hdPeople(), names = hdNames, same = known.find(n => hdKey(n) === key) || known.find(n => names(n)[1] === key);
   if (same) return same;
   const starts = key.length > 2 ? known.filter(n => names(n).some(k => k.startsWith(key))) : [];
   return starts.length === 1 ? starts[0] : null;
+}
+// A name that isn't written exactly ("random persons", "sumii", the start of several names): the one that fits best, people with a DM
+// first, the newest one before the others. Good enough to open something; before anything is sent to them it asks (hdNamed doesn't count it)
+function helldiveNear(name) {
+  const key = hdKey(String(name || '').replace(/^@/, '')), bare = key.replace(/s$/, ''), known = hdPeople(); if (key.length < 3) return null;
+  const far = (a, b) => { let row = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); row = next; } return row[b.length]; };
+  for (const fits of [k => k === bare, k => k.startsWith(key), k => bare.length > 3 && k.startsWith(bare), k => key.length > 3 && k.includes(key), k => key.length > 3 && Math.abs(k.length - key.length) < 3 && far(k, key) <= (key.length > 6 ? 2 : 1)]) {
+    const hit = known.find(n => hdNames(n).some(k => k && fits(k))); if (hit) return hit;
+  }
+  return null;
 }
 
 // ---------- what a command allows ----------
@@ -20379,13 +20407,13 @@ function hdWords(prompt) {
   return before && /^(?:yes|yeah|yep|ok|okay|sure|do it|do that|again|go on|continue|now|and|also|then|send it|try again|same|no,?)\b/i.test(prompt) && prompt.split(/\s+/).length < 9 ? `${before.text} ${prompt}` : prompt;
 }
 // Does this word stand where a name stands: "to bob", "dm bob", "@bob"
-const hdToWhom = (run, w) => new RegExp(`(?:@|#|\\b(?:to|dm|tell|ask|message|msg|text|with|in|ban|kick|(?:un)?mute|warn|add|remove|(?:un)?block|invite|call|for|from|and)\\s+)${w}\\b`, 'i').test(run.words);
+const hdToWhom = (run, w) => new RegExp(`(?:@|#|\\b(?:to|dm|tell|ask|message|msg|text|with|in|ban|kick|(?:un)?mute|warn|add|remove|(?:un|be)?friend|(?:un)?block|accept|decline|gift|give|invite|call|for|from|and)\\s+)${w}\\b`, 'i').test(run.words);
 // Do these words stand in the command? Whole words only, however they are written: "random person" is Random_person, "the" isn't Theo
 function hdSaid(run, name) {
   const k = hdKey(name); if (!k) return false;
   const w = run.words.split(/\s+/).map(x => hdKey(x.replace(/['’]s\b/i, ''))).filter(Boolean);
   if (k.length < 4 && !hdToWhom(run, k)) return false;   // (a short name is also an ordinary word)
-  for (let i = 0; i < w.length; i++) for (let n = 0, t = ''; n < 6 && i + n < w.length; n++) { t += w[i + n]; if (t === k) return true; if (t.length > k.length) break; }
+  for (let i = 0; i < w.length; i++) for (let n = 0, t = ''; n < 6 && i + n < w.length; n++) { t += w[i + n]; if (t === k || (k.length > 3 && t === k + 's')) return true; if (t.length > k.length) break; }
   return false;
 }
 // Is this name one that stands in the command? A person also by what they are called there.
@@ -20398,7 +20426,7 @@ function hdAbout(run, text, verbs) {
   return list.length ? list.filter(w => said.has(w)).length / list.length : 1;
 }
 const HD_SEND = /\b(?:say|sends?|sent|tell|ask|message|msg|dm|text|write|reply|respond|answer|post|greet|welcome|wish|invite|thank|congrat\w*|announce|apologi[sz]e|ping|remind|wave|schedule|forward|poll|let\b.{1,40}\bknow)\b/i;
-const hdMaySend = (run, t) => HD_SEND.test(run.words) && (t.here ? !hdOthers(run, t.name).length : hdNamed(run, t.name));
+const hdMaySend = (run, t, text) => (HD_SEND.test(run.words) || (/\btype\b/i.test(run.words) && !!hdKey(text) && hdKey(run.words).includes(hdKey(text)))) && (t.here ? !hdOthers(run, t.name).length : hdNamed(run, t.name));
 // People whose name stands in the command, other than this one ("wish Bob a happy new year" is not for the chat that is open)
 function hdOthers(run, but) {
   const said = ' ' + run.words.toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ', says = n => { const k = String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); return k.length > 2 && said.includes(` ${k} `); };
@@ -20447,14 +20475,68 @@ function hdChat() {
 }
 
 // ---------- plain commands ----------
-// They need no AI: the actions to do, or null when Sapphire has to think
+// "type hi there", "say good morning": the message, word for word. { text, to } or null: Sapphire has to write it, it goes into something
+// else than a chat, or there is more to do
+function hdExact(full) {
+  const m = /^(?:(?:please|pls|plz|can you|could you|hey|ok|now)\s+)*(type|say|send)(?:\s+(?:in|into)\s+(?:the\s+)?(?:chat|message box))?\s*:?\s+([\s\S]{1,2000})$/i.exec(full.trim());
+  if (!m || /["“”]/.test(m[2])) return null;
+  const verb = m[1].toLowerCase(), few = x => x.split(/\s+/).length < 5; let text = m[2].trim(), to;
+  if (/^(?:an?|some\w*|any\w*|whatever|that|the|my|him|her|them|us|me|it|this|what|how|why|if|whether|out|up|in|into|to|orbs?|gubby\w*|gifts?|\/)\b|^\/|^\d/i.test(text)) return null;
+  if (verb !== 'type' && !few(text) && !/^(?:i|i'?m|im|i'?ll|ill|i'?ve|we|we'?re|hi+|hey+|hello+|yo+|sup|gg|lol|lmao|ok|okay|no|nah|yes|yeah|thanks?|thank|ty|tysm|sorry|good|happy|merry|congrats|welcome|brb|bye|wsp|wassup)\b/i.test(text)) return null;
+  if (verb === 'send' && (!few(text) || /\b(?:message|joke|compliment|poem|story|gif|request|invite|link|picture|sticker|emoji|file|friend|loan|call)s?\b/i.test(text))) return null;
+  if (/\b(?:and|then|,)\s+(?:then\s+|also\s+)?(?:open|go|close|send|say|type|tell|dm|turn|play|press|click|buy|equip|delete|call|set|switch|mute|pin|leave|search)\b/i.test(text) || /\b(?:\d+|two|three|four|five|ten|a few|many|\w+y) times\b|\btwice\b/i.test(text)) return null;
+  if (/\b(?:in|with)\s+(?:all\s+)?(?:caps|\w+(?:ish|ese|ian)|french|german|arabic|hindi|greek|latin|dutch|korean|hebrew|thai|emojis?|morse code|binary)$/i.test(text) || /\b(?:but )?(?:don'?t|do not|without) send(?:ing)?\b/i.test(text)) return null;
+  if (/\b(?:in (?:an?|\d+|half an?|a few|two|three|five|ten) ?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|weeks?)|at (?:\d[\d:.]*\s*(?:am|pm)?|midnight|noon)|tomorrow(?: \w+)?|tonight|later(?: today)?|please|pls|plz|for me)[.!]*$/i.test(text)) return null;   // (for later, or words that are for Sapphire)
+  if (/^\S+(?:\s+\S+){0,3}\s+to\s+(?:my|all|the|every\w*|our|his|her|their|some\w*|any\w*|both|each)\b/i.test(text)) return null;   // ("hi to all my friends": who that is has to be found out)
+  const end = /^([\s\S]+?)\s+(?:to|in|into|on|at)\s+(?:the\s+|my\s+|this\s+)?(@?#?\S[^\n]{0,40})$/i.exec(text);
+  if (end) {
+    if (/^(?:chat|dm|channel|group|conversation|here|(?:message|chat|text)\s+(?:box|bar)|game chat|composer)$/i.test(end[2])) text = end[1];
+    else if (/\b(?:search|box|bar|field|input|name|bio|status|title|password|form)\b/i.test(end[2])) return null;
+    else if (helldiveWho(end[2]) || hdOne(qoTargets('gdm'), end[2]) || hdChannel(end[2])) { if (!few(end[1])) return null; text = end[1]; to = end[2]; }
+    else if (/\bto\s+\S/i.test(text) && few(end[1]) && (few(text) || verb !== 'type')) return null;   // ("say hi to bobb": somebody is meant)
+  }
+  return { text, to };
+}
+// A place on the map of the 3D game that is open, the way people call it ("the obby"). The nearest one of several
+function hdGamePlace(name) {
+  const g = window.FxGame, k = hdKey(String(name || '').replace(/^(?:(?:the|a|an|my|nearest|closest|next)\s+)+/i, '')); if (!g || k.length < 2) return null;
+  const all = g.places().slice().sort((a, b) => a.far - b.far), words = p => String(p.words || '').split(/[\s,]+/).map(hdKey);
+  for (const fits of [p => hdKey(p.name) === k || hdKey(p.id) === k, p => words(p).includes(k), p => k.length > 3 && hdKey(p.words).includes(k), p => k.length > 2 && hdKey(p.name).includes(k), p => k.length > 4 && hdKey(p.name).length > 3 && k.includes(hdKey(p.name))]) { const hit = all.find(fits); if (hit) return hit; }
+  return null;
+}
+// They need no AI: the actions to do, or null when Sapphire has to think. Several in a row ("open the shop and then play some music")
+// work too, when each of them does
 function helldivePlain(raw) {
+  const one = helldiveOne(raw); if (one) return one;
+  const parts = raw.trim().replace(/[.!]+$/, '').split(/\s*(?:,\s*(?:and\s+)?(?:then\s+)?|\s+and\s+then\s+|\s+then\s+|\s+and\s+)/i).filter(Boolean); if (parts.length < 2 || parts.length > 4) return null;
+  const out = []; let moved = false, who = '';
+  for (const p of parts) {
+    const l = helldiveOne(p); if (!l) return null;
+    if (p !== parts[parts.length - 1] && !/["“”]/.test(p) && l.some(a => a.type === 'send_message' && !a.to)) return null;   // ("type lets meet and play chess" may all be the message)
+    for (const a of l) {
+      if (moved && (['press', 'set', 'close', 'scroll', 'stop_playing', 'use', 'mute_chat', 'summarize', 'leave', 'refresh'].includes(a.type) || (a.type === 'create' && a.what !== 'server'))) return null;   // (what it means depends on the page that is open by then)
+      if (moved && /^(?:send_message|gif)$/.test(a.type) && !a.to) { if (!who) return null; a.to = who; }
+      if (a.type === 'open_dm') { who = a.username === 'latest' ? '' : a.username; moved = true; } else if (['open', 'close', 'play_game', 'walk', 'press', 'create', 'leave', 'log_out', 'refresh'].includes(a.type)) { moved = true; who = ''; }
+      out.push(a);
+    }
+  }
+  return out;
+}
+function helldiveOne(raw) {
   const full = raw.trim(), forMe = /\bfor me[.!]*$/i.test(full);
   const t = full.replace(/[.!?]+$/, '').replace(/^(?:(?:please|pls|plz|can you|could you|hey|ok)\s+)+/i, '').replace(/\s+(?:please|pls|plz|for me)$/i, '').trim();
   let m;
   const inGame = hd3dGame() || hdSmallGame();
+  // in a 3D game: walking somewhere, the parkour, talking to somebody there
+  if (window.FxGame) {
+    if ((m = /^(?:do|play|beat|finish|complete|try|climb|start|run)\s+(?:the\s+|this\s+|that\s+)?(.{2,40}?)(?:\s+(?:by yourself|again))?$/i.exec(t))) { const p = hdGamePlace(m[1]); if (p && p.course) return [{ type: 'walk', place: p.id, play: true }]; }
+    if ((m = /^(?:walk|go|run|head|move|travel|come|tp|teleport|take me|bring me|get me|walk me)\s+(?:over\s+|back\s+|up\s+)?(?:to|into|in|towards?)\s+(.{2,40})$/i.exec(t)) || (m = /^(?:find|visit|goto)\s+(.{2,40})$/i.exec(t))) { const p = hdGamePlace(m[1]); if (p) return [{ type: 'walk', place: p.id }]; }
+    if ((m = /^(?:talk|speak)\s+(?:to|with)\s+(.{2,40})$/i.exec(t)) || (m = /^(?:use|interact with)\s+(.{2,40})$/i.exec(t))) { const p = hdGamePlace(m[1]); if (p) return [{ type: 'walk', place: p.id }, { type: 'use' }]; }
+    if (/^(?:interact|press e|use (?:it|this)|talk to (?:him|her|them|it))$/i.test(t)) return [{ type: 'use' }];
+    if (/^(?:stop|stop (?:walking|moving|running|the (?:obby|parkour))|stand still)$/i.test(t)) return [{ type: 'stop_playing' }];
+  }
   // games
-  if (/^(?:stop playing|stop the bot|stop the game bot)$/i.test(t)) return [{ type: 'stop_playing' }];
+  if (/^(?:stop playing|stop the bot|stop the game bot)$/i.test(t) || (hdSmallGame() && /^stop(?: it)?$/i.test(t))) return [{ type: 'stop_playing' }];
   if ((forMe || /\bby yourself$/i.test(t)) && (m = /^(?:play|start playing)\s+(.{1,40}?)(?:\s+by yourself)?$/i.exec(t))) {
     if (/^(?:it|this|the game|this game)$/i.test(m[1]) && inGame) return [{ type: 'play_game', name: '' }];
     const f = helldiveFind(m[1]); if (f && f.game && GAME_TILES.some(g => g.title === f.label)) return [{ type: 'play_game', name: m[1] }];
@@ -20464,6 +20546,21 @@ function helldivePlain(raw) {
   if (/^close(?:\s+(?:this|it|that|the window|this window|the menu|the page|settings|the settings|the pop-?up))?$/i.test(t)) return hdWindow() || inGame ? [{ type: 'close' }] : null;
   if (/^(?:refresh|reload)(?:\s+(?:frixion|the page|this page|the site|it))?$/i.test(t)) return [{ type: 'refresh' }];
   if ((m = /^scroll\s+(?:to\s+the\s+|all the way\s+)?(up|down|top|bottom)$/i.exec(t))) return [{ type: 'scroll', to: m[1].toLowerCase() }];
+  // what the page knows or does itself
+  if (/^(?:log|sign)\s*(?:me\s+)?(?:out|off)$/i.test(t)) return [{ type: 'log_out' }];
+  if (/^(?:how (?:much|many) (?:money|orbs?)(?: do i have| have i got)?|(?:what'?s|whats|what is|show(?: me)?)\s+my\s+(?:balance|money|orbs?)|my (?:balance|orbs?))$/i.test(t)) return [{ type: 'list', what: 'orbs' }];
+  if (/^(?:who are|list|tell me|name)\s+(?:all\s+)?(?:of\s+)?my friends$/i.test(t)) return [{ type: 'list', what: 'friends' }];
+  if (/^(?:who(?:'s| is|s)?(?: of my friends)?(?: is)? online(?: right now| now)?|(?:which|what) friends are online(?: right now| now)?|(?:are )?(?:any|who) of my friends (?:are )?online)$/i.test(t)) return [{ type: 'list', what: 'online' }];
+  if (/^(?:what'?s|whats|what is)\s+new(?:\s+(?:in|on|with)\s+frixion)?$|^(?:the\s+)?(?:latest|newest)\s+updates?$/i.test(t)) return [{ type: 'open', name: 'Update Log' }];
+  if ((m = /^(?:how much (?:is|does|are)|what does|what'?s the price of|whats the price of|(?:the )?price of|how many orbs (?:is|does))\s+(.{2,60}?)(?:\s+costs?)?$/i.exec(t)) && !/\b(?:gubby\w*|subscription|stocks?|shares?|cheapest|all|everything)\b/i.test(m[1]) && hdItem(m[1].replace(/^(?:the|a|an)\s+/i, ''))) return [{ type: 'item', do: 'price', name: m[1].replace(/^(?:the|a|an)\s+/i, '') }];
+  const named = '(?:\\s+(?:called|named|with the name|:))\\s+["“]?(.{1,40}?)["”]?';
+  if ((m = new RegExp(`^(?:create|make|start|set up)\\s+(?:me\\s+)?(?:an?\\s+)?(?:new\\s+)?server${named}$`, 'i').exec(t)) && !/\b(?:with|and)\b/i.test(m[1])) return [{ type: 'create', what: 'server', name: m[1] }];
+  if (currentView === 'channel' && !inGame && (m = new RegExp(`^(?:create|make|add)\\s+(?:me\\s+)?(?:an?\\s+)?(?:new\\s+)?(text |voice )?channel${named}$`, 'i').exec(t)) && !/\b(?:with|and|in)\b/i.test(m[2])) return [{ type: 'create', what: /voice/i.test(m[1] || '') ? 'voice_channel' : 'channel', name: m[2] }];
+  if ((m = /^(?:send|post)\s+(?:me\s+)?(?:an?\s+)?(.{0,40}?)\s*gif(?:\s+(?:of|with|about)\s+(?:an?\s+|the\s+)?(.{1,40}))?$/i.exec(t)) && !inGame && hdChatOpen() && !hdWindow() && !/\bto\b/i.test(`${m[1]} ${m[2] || ''}`) && !/\b(?:an?|the|some|him|her|them)\b/i.test(m[1]) && !m[1].split(/\s+/).some(w => helldiveWho(w))) return [{ type: 'gif', words: [m[1], m[2]].filter(Boolean).join(' ').trim() }];
+  if ((m = /^(?:change|set|update|make)\s+my\s+(bio|about me|pronouns|(?:display |user)?name)\s+(?:to|be|:)\s+(.{1,190})$/i.exec(full)) && !/^(?:something|anything|an?|some)\b/i.test(m[2])) return [{ type: 'edit_profile', field: /bio|about/i.test(m[1]) ? 'bio' : /pro/i.test(m[1]) ? 'pronouns' : 'display_name', text: m[2].replace(/\s+(?:please|pls|plz|for me)[.!]*$/i, '').replace(/bio|about/i.test(m[1]) ? /$^/ : /\.$/, '').replace(/^["“]([\s\S]+)["”]$/, '$1') }];
+  if (/^leave\s+(?:this|the)\s+(?:server|group|group chat)$/i.test(t) && !inGame && ['channel', 'groupdm'].includes(currentView)) return [{ type: 'leave' }];
+  if (/^close\s+(?:this|the|my)\s+(?:dm|chat|conversation)$/i.test(t) && !inGame && !hdWindow() && currentView === 'dm') return [{ type: 'close', what: 'dm' }];
+  if (hd3dGame() && (m = /^invite\s+@?(.{2,40}?)(?:\s+to\s+(?:my\s+|the\s+|this\s+)?(?:game|lobby|squad|server))?$/i.exec(t)) && helldiveWho(m[1])) return [{ type: 'invite', username: m[1] }];
   // a message with its exact words
   const q = '["“]([\\s\\S]+?)["”]', to = '(?:to|in)\\s+(@?[^"“”]{1,40}|#[\\w-]{1,40})';
   if ((m = new RegExp(`^(?:say|send|type|write)\\s+${q}\\s+${to}$`, 'i').exec(t))) return [{ type: 'send_message', text: m[1], to: m[2] }];
@@ -20473,11 +20570,12 @@ function helldivePlain(raw) {
   const few = s => s.split(/\s+/).length < 5 && !/\b(?:something|anything|that|to|about|an?|the|in|message|joke|compliment|poem|story|gif|orbs?|gift|request|invite|link|picture|sticker|emoji|this|it)\b/i.test(s);
   if ((m = /^(?:say|send)\s+(.{1,60}?)\s+to\s+(@?\S.{0,38})$/i.exec(t)) && few(m[1]) && (helldiveWho(m[2]) || hdOne(qoTargets('gdm'), m[2]))) return [{ type: 'send_message', text: m[1], to: m[2] }];
   if ((m = /^say\s+(\S+(?:\s+\S+){0,3})$/i.exec(full)) && few(m[1])) return [{ type: 'send_message', text: m[1] }];
+  if ((m = hdExact(full)) && (m.to || (window.FxGameChat && hd3dGame()) || (hdChatOpen() && !inGame && !hdWindow()))) return [{ type: 'send_message', text: m.text, to: m.to }];
   // opening things
   const dm = /^(?:dm|message|(?:(?:open|go to|goto|show|show me|take me to|start)\s+)?(?:up\s+)?(?:a |the |my )?(?:dms?|direct messages?|chat|conversation) (?:with|to|of))\s+@?(.{1,40})$/i.exec(t) || /^(?:open|go to|goto|show|show me|take me to)\s+@?(.{1,40}?)(?:'s|s')?\s+(?:dms?|direct messages?)$/i.exec(t);
   if (dm) {
     if (/^(?:my\s+)?(?:last|latest|newest|most recent)$/i.test(dm[1])) return [{ type: 'open_dm', username: 'latest' }];
-    const who = helldiveWho(dm[1]);
+    const who = helldiveWho(dm[1]) || (/\bdms?\b|direct messages?/i.test(t) ? helldiveNear(dm[1]) : null);
     if (who) return [{ type: 'open_dm', username: who }];
     if (/\b(?:with|to|of)\s+\S+$|^(?:dm|message)\s+\S+$/i.test(t) && /^[^\s,]+$/.test(dm[1]) && !/^(?:everyone|all|him|her|them|it)$/i.test(dm[1])) return [{ type: 'open_dm', username: dm[1] }];
   }
@@ -20490,6 +20588,7 @@ function helldivePlain(raw) {
     const on = /^(on|enable)$/i.test(m[1]), what = m[2].replace(/^(?:the|my)\s+|\s+plugin$/gi, '');
     const p = FRIXION_PLUGINS.find(x => hdKey(x.name) === hdKey(what)); if (p) return [{ type: 'toggle_plugin', plugin: p.id, on }];
     const here = hdControls(300).filter(x => x.kind === 'switch' && x.key === hdKey(what)); if (here.length === 1) return [{ type: 'set', name: here[0].name, on }];
+    const s = hdSetting(what); if (s && s.el.type === 'checkbox') return [{ type: 'setting', name: what, on }];
   }
   if (/^(?:mute|unmute) (?:this|the) (?:chat|dm|group|channel|conversation)$/i.test(t)) return [{ type: 'mute_chat', on: /^mute/i.test(t) }];
   if (/^(?:hang up|end (?:the |this )?call|leave (?:the |this )?call)$/i.test(t)) return [{ type: 'call', do: 'hang_up' }];
@@ -20553,16 +20652,38 @@ async function hdDmTarget(username) {
   return { view: 'dm', dmId: id, gdmId: null, sid: null, cid: null, chObj: null, tid: null, tData: null, coll, collPath: coll.path };
 }
 // Somebody by their name: the username, or null when there is nobody
-async function hdUser(name) {
-  const said = hdSay(name).replace(/^@/, ''), known = helldiveWho(said); if (known) return known;
-  if (!/^[^\s/]{1,40}$/.test(said) || said === myUid) return null;
-  const d = await db.collection('users').doc(said).get(); if (!d.exists) return null;
-  profileCache[d.id] = d.data(); return d.id;
+// "her", "this person", or nobody named: the one the DM is with that the command was given in
+const HD_THEM = /^(?:him|her|them|they|he|she|it|this|that|(?:this|that|the|my)?\s*(?:person|user|guy|girl|dm|chat|current)|)$/i;
+function hdDmWith(run) {
+  const d = run && run.target.view === 'dm' && (window.__myDMs || []).find(c => c.id === run.target.dmId);
+  return d ? d.participants.find(u => u !== myUid) || null : null;
+}
+// Is this person the one the command is about: named in it, or the one of the open DM while nobody else is named
+const hdVerbWho = (run, verbs, who) => [...run.words.matchAll(new RegExp(`\\b(?:${verbs})\\s+(?:and\\s+\\w+\\s+)?(?:my\\s+)?(?:friend\\s+)?@?([^,.!?]{1,40})`, 'gi'))].some(m => {
+  const w = m[1].trim().split(/\s+/), names = [who, displayNameOf(profileCache[who] || { username: who })].map(hdKey);
+  return (/^(?:him|her|them)$/i.test(w[0]) && who === hdDmWith(run)) || [1, 2, 3].some(n => { const k = hdKey(w.slice(0, n).join(' ')); return names.includes(k) || helldiveWho(w.slice(0, n).join(' ')) === who; });
+});
+const hdMeant = (run, who) => hdNamed(run, who) || (who === hdDmWith(run) && !hdOthers(run, who).length);
+async function hdUser(name, run) {
+  const said = hdSay(name).replace(/^@/, ''); if (run && HD_THEM.test(said) && hdDmWith(run)) return hdDmWith(run);
+  const known = helldiveWho(said); if (known) return known;
+  const tries = [said, said.replace(/\s+/g, ''), said.replace(/\s+/g, '_')].filter((n, i, l) => /^[^\s/]{1,40}$/.test(n) && n !== myUid && l.indexOf(n) === i);
+  for (const n of tries) for (const id of [n, null]) {   // (as it is written, then in other capitals)
+    const one = id || (await loginNames(n).catch(() => [])).filter(x => x !== myUid); if (Array.isArray(one) && one.length !== 1) continue;
+    const d = await db.collection('users').doc(Array.isArray(one) ? one[0] : one).get(); if (!d.exists) continue;
+    profileCache[d.id] = d.data(); return d.id;
+  }
+  return null;
 }
 // Where a message goes: a person, a group chat, a channel, or the chat the command was given in
 async function hdTarget(run, to) {
   const name = hdSay(to).replace(/^@/, ''), open = ['channel', 'dm', 'groupdm'].includes(run.target.view), label = open ? currentTargetLabel(run.target) : '';
-  if (!name || /^(?:(?:this|the|current|open)\s+)?(?:here|this|chat|dm|channel|conversation|group)$/i.test(name) || (open && hdKey(label) === hdKey(name))) return open ? { tgt: run.target, label, name: label, here: true } : hdMiss('Open a chat first, or say who it is for.');
+  // (a 3D game lies over the chat: what isn't for somebody goes into the game's own chat)
+  if (hd3dGame() && (!name || /^(?:(?:this|the|current|open|in)[\s-]*)*(?:here|game|chat|game chat|everyone|everybody|all|server)$/i.test(name))) {
+    if (window.FxGameChat) return { game: true, label: 'the game chat', name: 'the game chat', here: true };
+    return open ? { tgt: run.target, label, name: label } : hdMiss('Start the game first, then I can write in its chat.');
+  }
+  if (!name || /^(?:(?:this|the|current|open)\s+)?(?:here|this|chat|dm|channel|conversation|group)$/i.test(name) || (open && HD_THEM.test(name)) || (open && hdKey(label) === hdKey(name))) return open ? { tgt: run.target, label, name: label, here: true } : hdMiss('Open a chat first, or say who it is for.');
   const channel = () => { const c = hdChannel(name); if (!c) return null; const coll = db.collection('servers').doc(c.server.id).collection('channels').doc(c.ch.id).collection('messages');
     return { tgt: { view: 'channel', dmId: null, gdmId: null, sid: c.server.id, cid: c.ch.id, chObj: c.ch, srv: c.server, tid: null, tData: null, coll, collPath: coll.path }, label: `${channelLabel(c.ch)} in ${c.server.name}`, name: c.ch.name, ch: c }; };
   if (/^#|\bchannel\b|\s(?:in|on)\s/i.test(name)) { const c = channel(); if (c) return c; }
@@ -20570,15 +20691,21 @@ async function hdTarget(run, to) {
   const who = helldiveWho(name) || (!group && !/\s/.test(name) ? await hdUser(name) : null);
   if (who && BOT_PROFILES[who]) return hdMiss(`Open the DM with ${who} to write to it.`);
   if (who) { const tgt = await hdDmTarget(who); return { tgt, label: displayNameOf(profileCache[who] || { username: who }), name: who }; }
+  const near = !who && !group && !channel() && helldiveNear(name);   // (not written exactly: hdMaySend asks before it goes out)
+  if (near) return { tgt: await hdDmTarget(near), label: displayNameOf(profileCache[near] || { username: near }), name: near };
   if (group) { const coll = db.collection('groupDMs').doc(group.id).collection('messages'); return { tgt: { view: 'groupdm', dmId: null, gdmId: group.id, sid: null, cid: null, chObj: null, tid: null, tData: null, coll, collPath: coll.path }, label: group.label, name: group.label }; }
-  return channel() || hdMiss(`I can't find anybody called "${hdShort(name, 40)}".`);
+  const c = channel(); if (c) return c;
+  const spaced = /\s/.test(name) ? await hdUser(name) : null;   // ("mega mike" is MegaMike, also without a DM)
+  return spaced ? { tgt: await hdDmTarget(spaced), label: displayNameOf(profileCache[spaced] || { username: spaced }), name: spaced } : hdMiss(`I can't find anybody called "${hdShort(name, 40)}".`);
 }
 async function hdSend(run, a, extra, label = 'Sent to') {
   const text = hdSay(a.text).slice(0, 10000); if (!text) return hdMiss('There was no text to send.');
   const t = await hdTarget(run, a.to); if (t.miss) return t;
-  const long = messageTooLong(text); if (long) return hdMiss(long);
-  if (!hdMaySend(run, t) && !(await hdAsk(run, `Send this to ${t.label}?`, text, 'Send'))) return {};
+  const long = t.game ? (text.length > 150 && 'A message in the game chat can have up to 150 characters.') : messageTooLong(text); if (long) return hdMiss(long);
+  if (!hdMaySend(run, t, text) && !(await hdAsk(run, `Send this to ${t.label}?`, text, 'Send'))) return {};
+  if (run.stop) return {};
   if (++run.sent > HD_MESSAGES) return hdMiss(`One command can send up to ${HD_MESSAGES} messages.`);
+  if (t.game) return window.FxGameChat && window.FxGameChat.send(text.replace(/^\/+/, '')) ? { ok: `Said in the game: "${hdShort(text)}"` } : hdMiss('The message could not be sent in the game.');
   await sendToCurrentConversation({ text, uid: myUid, username: (myProfile && myProfile.username) || myUid, createdAt: FieldValue.serverTimestamp(), ...extra }, t.tgt);
   return { ok: `${label} ${t.label}: "${hdShort(text)}"` };
 }
@@ -20588,6 +20715,18 @@ function hdMessage(find, mine) {
   const k = hdKey(find), list = (lastRawMessages || []).filter(m => m && m.id && !m.system && !m.venionDeleted && (mine ? m.uid === myUid : true)).reverse();
   return k ? list.find(m => hdKey(m.text).includes(k)) || null : list.find(m => mine || m.uid !== myUid) || list[0] || null;
 }
+// A switch, a slider or a list of the settings by its name, also while the settings are closed. turned: it is named the other way round
+// ("turn off screen shake" is Reduce screen shake on)
+function hdSetting(name) {
+  const said = hdKey(String(name || '').replace(/^(?:the|my)\s+/i, '').replace(/\s+(?:settings?|switch|option)$/i, '')); if (said.length < 3) return null;
+  const off = el => { for (let up = el; up && !up.classList.contains('settings-pane'); up = up.parentElement) if (up.classList.contains('hidden')) return true; return !!el.closest('.admin-block, .admin-pane'); };
+  const all = [...document.querySelectorAll('#settings-modal .settings-pane input[type=checkbox], #settings-modal .settings-pane input[type=range], #settings-modal .settings-pane select')].filter(el => !off(el))
+    .map(el => { const row = el.closest('.setting-row, .gt-row'), head = row && row.querySelector('.setting-row-title, .gt-name'); return { el, label: hdLine((head && head.textContent) || el.getAttribute('aria-label'), 60), turned: false }; }).filter(x => x.label);
+  const less = /^(?:reduce|don'?t)\s+/i, same = all.find(x => hdKey(x.label) === said); if (same) return same;
+  const hit = all.find(x => hdKey(x.label.replace(less, '').replace(/^(?:show|let|share)\s+/i, '')) === said) || hdOne(all, said);
+  return hit ? { ...hit, turned: less.test(hit.label) && !/^(?:reduce|less|dont|no)/.test(said) } : null;
+}
+const hdPrice = item => `${shopPriceOf(item).toLocaleString()} Orbs`;
 function hdItem(name) {   // something of the Shop by its name
   const k = hdKey(name), all = Object.entries(SHOP_CATEGORY_DEFS).flatMap(([cat, d]) => (d.catalog || []).map(item => ({ cat, item, def: d, label: item.name || item.title || '' })));
   const own = x => ((myProfile && myProfile[x.def.ownedField]) || []).includes(x.item.id), same = all.filter(x => hdKey(x.label) === k);
@@ -20602,6 +20741,7 @@ const HD_ACTIONS = {
   async open(run, a) {
     const name = hdSay(a.name || a.view), f = helldiveFind(name);
     if (!f) return hdMiss(`I can't find "${hdShort(name, 60)}".`);
+    if (f.label !== 'SapphireAI' && !$('sapphire-ai-modal').classList.contains('hidden')) closeModal('sapphire-ai-modal');   // (it would lie over it)
     return (await f.go()) === false ? hdMiss(`${f.label} didn't open.`) : { ok: `Opened ${f.label}` };
   },
   async open_dm(run, a) {
@@ -20609,8 +20749,8 @@ const HD_ACTIONS = {
       const d = (window.__myDMs || []).slice().sort((x, y) => convTime(y) - convTime(x))[0]; if (!d) return hdMiss('You have no DMs yet.');
       qoGo({ t: 'dm', id: d.id }); run.target = snapshotCurrentTarget(); return { ok: 'Opened your latest DM' };
     }
-    const name = await hdUser(a.username); if (!name) return hdMiss(`I can't find anybody called "${hdShort(hdSay(a.username), 40)}".`);
-    if (!hdNamed(run, name) && !(await hdAsk(run, `Open a DM with ${name}?`, '', 'Open'))) return {};
+    const exact = await hdUser(a.username), name = exact || helldiveNear(a.username); if (!name) return hdMiss(`I can't find anybody called "${hdShort(hdSay(a.username), 40)}".`);
+    if (!hdNamed(run, name) && run.yes !== name && !run.words.split(/\s+/).some(w => { const k = hdKey(w.replace(/['’]s\b/i, '')); return k.length > 3 && helldiveNear(k) === name && (hdToWhom(run, k) || new RegExp(`\\b${k}(?:['’]?s)?\\s+(?:dms?|chat|direct)\\b`, 'i').test(run.words)); }) && !(await hdAsk(run, `Open a DM with ${name}?`, '', 'Open'))) return {};
     if (hd3dGame()) close3dGames(); if (hdSmallGame()) closeGame();
     closeModal('settings-modal');
     await startDMWith(name);
@@ -20630,7 +20770,11 @@ const HD_ACTIONS = {
     return { ok: x.kind === 'tab' ? `Opened ${x.name}` : `Pressed ${x.name}${x.of ? ` (${x.of})` : ''}` };
   },
   async type(run, a) {
-    const x = await hdWait(() => hdControl(run, a, ['field']), 1200); if (!x) return hdMiss(`I can't find the field "${hdShort(hdSay(a.name), 60)}".`);
+    const box = /^(?:the|this|my|game)*(?:message|chat|text|dm|composer|reply)(?:box|bar|field|input|area|line|composer|inputbox)?$/.test(hdKey(a.name)) || /^(?:message|send a message)\b/i.test(hdSay(a.name));
+    const x = hdControl(run, a, ['field']) || (!box && await hdWait(() => hdControl(run, a, ['field']), 1200));
+    // (the message box itself isn't in the list, because what stands in it is private)
+    if (!x && box && (window.FxGameChat || hdChatOpen())) return window.FxGameChat || a.enter || (/\b(?:type|say|send)\b/i.test(run.words) && !/\b(?:draft|don'?t send|do not send|without sending)\b/i.test(run.words)) ? HD_ACTIONS.send_message(run, { text: a.text }) : HD_ACTIONS.draft_message(run, { text: a.text });
+    if (!x) return hdMiss(`I can't find the field "${hdShort(hdSay(a.name), 60)}".`);
     if (x.dead || x.el.readOnly) return hdMiss(`"${x.name}" can't be filled in right now.`);
     let text = String(a.text == null ? '' : a.text); if (x.el.maxLength > 0) text = text.slice(0, x.el.maxLength);
     if (a.enter && x.el.id === 'composer-input') return HD_ACTIONS.send_message(run, { text });
@@ -20650,7 +20794,7 @@ const HD_ACTIONS = {
     hdPut(x.el, o.value); return { ok: `${x.name}: ${o.text}` };
   },
   async set(run, a) {
-    const x = await hdWait(() => hdControl(run, a, ['switch', 'slider']), 1200); if (!x) return hdMiss(`I can't find "${hdShort(hdSay(a.name), 60)}" on this page.`);
+    const x = hdControl(run, a, ['switch', 'slider']) || (!hdSetting(a.name) && await hdWait(() => hdControl(run, a, ['switch', 'slider']), 1200)); if (!x && hdSetting(a.name)) return HD_ACTIONS.setting(run, a); if (!x) return hdMiss(`I can't find "${hdShort(hdSay(a.name), 60)}" on this page.`);
     if (x.dead) return hdMiss(`"${x.name}" can't be changed right now.`);
     const q = hdRisk(run, x); if (q && !(await hdAsk(run, q, '', 'Change'))) return {};
     if (x.kind === 'slider') { const v = Number(a.value); if (!Number.isFinite(v)) return hdMiss('Say a number for it.'); hdPut(x.el, String(Math.max(Number(x.el.min || 0), Math.min(Number(x.el.max || 100), v)))); return { ok: `${x.name}: ${x.el.value}` }; }
@@ -20660,6 +20804,7 @@ const HD_ACTIONS = {
   },
   close(run, a) {
     const w = hdWindow(), game = hd3dGame() || hdSmallGame();
+    if (!w && !game && currentView === 'dm' && currentDMId && (a.what === 'dm' || /\b(?:dm|chat|conversation)\b/i.test(run.words))) { closeDM(currentDMId); return { ok: 'Closed the DM' }; }
     if (game && (a.what === 'game' || !w)) { if (hd3dGame()) close3dGames(); else closeGame(); return { ok: `Closed ${game}` }; }
     if (!w) return { calm: true };
     const name = hdWindowName(w), x = [...w.querySelectorAll('[data-close], .modal-header-row .x, .settings-close, [aria-label^="Close"]')].find(hdShown);
@@ -20675,7 +20820,14 @@ const HD_ACTIONS = {
     box.scrollTo({ top: to === 'top' ? 0 : to === 'bottom' ? box.scrollHeight : box.scrollTop + (to === 'up' ? -by : by), behavior: 'auto' });
     return { ok: `Scrolled ${/^(?:up|top|bottom)$/.test(to) ? (to === 'up' ? 'up' : `to the ${to}`) : 'down'}` };
   },
-  send_message: (run, a) => hdSend(run, a),
+  async send_message(run, a) {
+    // (several people at once: it always asks first, with their names)
+    const many = /^(?:my\s+|the\s+)?(?:newest|latest|last)\s+(\d+)(?:\s+(?:dms?|people|chats?))?$/i.exec(hdSay(a.to)), all = /^(?:all|every(?:body|one)?)\s*(?:of\s+)?(?:my\s+)?friends?$|^my friends$/i.test(hdSay(a.to)); if (!many && !all) return hdSend(run, a);
+    const text = hdSay(a.text).slice(0, 2000), list = (all ? (myProfile.friends || []) : (window.__myDMs || []).slice().sort((x, y) => convTime(y) - convTime(x)).map(d => d.participants.find(u => u !== myUid)).filter(u => u && !BOT_PROFILES[u])).slice(0, all ? HD_MESSAGES : Math.min(HD_MESSAGES, Number(many[1]))); if (!text || !list.length) return hdMiss(text ? 'There is nobody to send it to.' : 'There was no text to send.');
+    if (!(await hdAsk(run, `Send this to ${list.map(u => displayNameOf(profileCache[u] || { username: u })).join(', ')}?`, text, 'Send'))) return {};
+    for (const u of list) { if (run.stop) return {}; if (++run.sent > HD_MESSAGES) return hdMiss(`One command can send up to ${HD_MESSAGES} messages.`); const t = await hdTarget(run, u); if (!t.miss) await sendToCurrentConversation({ text, uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp() }, t.tgt); }
+    return { ok: `Sent to ${list.length} ${list.length === 1 ? 'person' : 'people'}: "${hdShort(text)}"` };
+  },
   async reply(run, a) {
     const m = hdMessage(a.find); if (!m) return hdMiss(hdChatOpen() ? 'I can\'t find that message in this chat.' : 'Open a chat first.');
     return hdSend(run, { text: a.text }, { replyTo: { id: m.id, uid: m.uid, username: displayNameOf(profileCache[m.uid] || { username: m.username || m.uid }), text: replyPreview(m) } }, 'Replied in');
@@ -20724,7 +20876,7 @@ const HD_ACTIONS = {
   },
   async schedule_message(run, a) {
     const text = hdSay(a.text).slice(0, 4000), mins = Math.max(1, Math.min(43200, Math.round(Number(a.delayMinutes)) || 10)); if (!text) return hdMiss('There was no text to send.');
-    const t = await hdTarget(run, a.to); if (t.miss) return t;
+    const t = await hdTarget(run, a.to); if (t.miss) return t; if (t.game) return hdMiss('Say who it is for. The game chat has no scheduled messages.');
     const at = Date.now() + mins * 60000, when = new Date(at).toLocaleString(undefined, clockOpts({ weekday: 'short', hour: 'numeric', minute: '2-digit' }));
     if (!hdMaySend(run, t) && !(await hdAsk(run, `Send this to ${t.label} on ${when}?`, text, 'Schedule'))) return {};
     return (await saveScheduledMessage(text, at, t.tgt)) ? { ok: `Scheduled for ${when} to ${t.label}: "${hdShort(text)}"` } : hdMiss('It could not be scheduled.');
@@ -20732,7 +20884,7 @@ const HD_ACTIONS = {
   async poll(run, a) {
     const question = hdSay(a.question).slice(0, 300), answers = (Array.isArray(a.answers) ? a.answers : []).map(x => ({ text: hdSay(x && x.text ? x.text : x).slice(0, 55), emoji: null })).filter(x => x.text).slice(0, 10);
     if (!question || answers.length < 2) return hdMiss('A poll needs a question and at least 2 answers.');
-    const t = await hdTarget(run, a.to); if (t.miss) return t;
+    const t = await hdTarget(run, a.to); if (t.miss) return t; if (t.game) return hdMiss('Polls are for DMs, groups and channels. Say which one.');
     if (!hdMaySend(run, t) && !(await hdAsk(run, `Post this poll in ${t.label}?`, [question, ...answers.map(x => x.text)].join('\n'), 'Post'))) return {};
     const hours = Math.max(1, Math.min(168, Number(a.hours) || 24));
     await sendToCurrentConversation({ uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(), type: 'poll', poll: { question, answers, allowMultiple: !!a.multiple, expiresAt: firebase.firestore.Timestamp.fromMillis(Date.now() + hours * 3600000), votes: {} } }, t.tgt);
@@ -20761,8 +20913,10 @@ const HD_ACTIONS = {
     const what = hdSay(a.do).toLowerCase(), asks = myProfile.incomingRequests || [];
     if (what === 'accept_all') { if (!asks.length) return hdMiss('You have no friend requests.'); if (!(/\baccept\b/i.test(run.words) && /\b(?:all|every\w*|requests)\b/i.test(run.words)) && !(await hdAsk(run, `Accept ${asks.length === 1 ? 'the friend request' : `all ${asks.length} friend requests`}?`, hdShort(asks.join(', '), 200), 'Accept'))) return {}; for (const u of [...asks]) await respondFriendRequest(u, true); return { ok: `Accepted ${asks.length} friend request${asks.length === 1 ? '' : 's'}` }; }
     const hit = ['accept', 'decline'].includes(what) ? hdOne(asks, a.username, u => u) : what === 'cancel' ? hdOne(myProfile.outgoingRequests || [], a.username, u => u) : what === 'remove' ? hdOne(myProfile.friends || [], a.username, u => u) : null;
-    const who = hit || await hdUser(a.username); if (!who) return hdMiss(`I can't find anybody called "${hdShort(hdSay(a.username), 40)}".`);
-    if (!hdNamed(run, who) && !(await hdAsk(run, `${{ add: 'Send a friend request to', accept: 'Accept the friend request of', decline: 'Decline the friend request of', cancel: 'Cancel the friend request to', remove: 'Remove', block: 'Block', unblock: 'Unblock' }[what] || 'Do that with'} ${who}?`, '', 'Yes'))) return {};
+    const who = hit || await hdUser(a.username, run); if (!who) return hdMiss(hdSay(a.username) ? `I can't find anybody called "${hdShort(hdSay(a.username), 40)}".` : 'Say who it is about.');
+    // (what ends something has to be asked for in so many words, with who it is right behind: a message in the chat could have talked Sapphire into it)
+    const hard = /^(?:remove|block)$/.test(what) && !(hdVerbWho(run, what === 'block' ? 'block' : 'unfriend|remove|delete|drop|get rid of', who) && !HD_QUESTION.test(run.words));
+    if ((hard || !hdMeant(run, who)) && !(await hdAsk(run, `${{ add: 'Send a friend request to', accept: 'Accept the friend request of', decline: 'Decline the friend request of', cancel: 'Cancel the friend request to', remove: 'Remove', block: 'Block', unblock: 'Unblock' }[what] || 'Do that with'} ${who}?`, '', 'Yes'))) return {};
     if (what === 'add') { $('add-friend-username').value = who; await $('send-friend-req-btn').onclick(); const e = $('add-friend-error').textContent; return e ? hdMiss(e) : { ok: `Sent a friend request to ${who}` }; }
     if (what === 'accept' || what === 'decline') { if (!asks.includes(who)) return hdMiss(`${who} hasn't sent you a friend request.`); await respondFriendRequest(who, what === 'accept'); return { ok: what === 'accept' ? `You are friends with ${who} now` : `Declined ${who}` }; }
     if (what === 'cancel') { await cancelFriendRequest(who); return { ok: `Canceled the request to ${who}` }; }
@@ -20772,7 +20926,7 @@ const HD_ACTIONS = {
     return hdMiss('I don\'t know how to do that with a friend.');
   },
   async profile(run, a) {
-    const who = /^(?:me|my|mine|myself|)$/i.test(hdSay(a.username)) ? myUid : await hdUser(a.username); if (!who) return hdMiss(`I can't find anybody called "${hdShort(hdSay(a.username), 40)}".`);
+    const who = /^(?:me|my|mine|myself)$/i.test(hdSay(a.username)) || (!hdSay(a.username) && !hdDmWith(run)) ? myUid : await hdUser(a.username, run) || helldiveNear(a.username); if (!who) return hdMiss(`I can't find anybody called "${hdShort(hdSay(a.username), 40)}".`);
     closeModal('settings-modal');   // (it would lie over the profile)
     await openProfileModal(who); return { ok: who === myUid ? 'Opened your profile' : `Opened ${who}'s profile` };
   },
@@ -20782,12 +20936,15 @@ const HD_ACTIONS = {
     if (what === 'hang_up') { if (!FxVoice.busy()) return hdMiss('You are not in a call.'); FxVoice.leave(); return { ok: 'Left the call' }; }
     if (what === 'mute' || what === 'unmute') { if (!FxVoice.busy()) return hdMiss('You are not in a call.'); FxVoice.toggleMute(); return { ok: 'Switched your microphone' }; }
     if (!/\b(?:call|ring|voice|phone)\b/i.test(run.words) && !(await hdAsk(run, 'Start a call?', '', 'Call'))) return {};
-    if (hdSay(a.username)) { const r = await HD_ACTIONS.open_dm(run, a); if (!r.ok) return r; await hdSettle(run); }
+    if (!HD_THEM.test(hdSay(a.username)) || (hdSay(a.username) && !ssCurrentRoomMeta())) {
+      const who = await hdUser(a.username, run) || helldiveNear(a.username);   // (a name that wasn't written like that doesn't get rung without a question)
+      if (who && !hdMeant(run, who)) { if (!(await hdAsk(run, `Call ${who}?`, '', 'Call'))) return {}; run.yes = who; }
+      const r = await HD_ACTIONS.open_dm(run, a); if (!r.ok) return r; await hdSettle(run); }
     const room = ssCurrentRoomMeta(); if (!room) return hdMiss('Open a DM, a group chat or a voice channel first.');
     await FxVoice.join(room); return { ok: `Calling ${room.label}` };
   },
   async gift(run, a) {
-    const who = await hdUser(a.username); if (!who) return hdMiss(`I can't find anybody called "${hdShort(hdSay(a.username), 40)}".`);
+    const who = await hdUser(a.username, run); if (!who) return hdMiss(hdSay(a.username) ? `I can't find anybody called "${hdShort(hdSay(a.username), 40)}".` : 'Say who it is for.');
     closeModal('settings-modal');
     const what = hdSay(a.what).toLowerCase(), n = Math.floor(Number(String(a.amount == null ? '' : a.amount).replace(/[, ]/g, ''))), fill = id => { if (n > 0) hdPut($(id), String(n)); };
     if (what === 'loan') { openLoanModal(who); fill('loan-amount'); } else if (/^gubby/.test(what)) openGubbyGiftModal(who); else if (what === 'subscription') openGiftModal(who); else { openOrbGiftModal(who); fill('orb-gift-amount'); }
@@ -20801,7 +20958,7 @@ const HD_ACTIONS = {
     const said = hdSay(a.theme), free = THEMES.find(t => t.key === said.toLowerCase() || hdKey(t.name) === hdKey(said.replace(/\s+(?:theme|mode)$/i, '')));
     if (free) { await db.collection('users').doc(myUid).update({ theme: free.key, equippedTheme: null }); return { ok: `Theme: ${free.name}` }; }
     const bare = said.replace(/\s+(?:theme|mode)$/i, ''), t = hdOne(SHOP_CATEGORY_DEFS.themes.catalog, bare, x => x.name || ''); if (!t) return hdMiss(`I can't find a theme called "${hdShort(bare, 40)}".`);
-    if (!((myProfile && myProfile.ownedThemes) || []).includes(t.id)) return hdMiss(`You don't own ${t.name}. It costs ${shopPriceOf(t).toLocaleString()} Orbs in the Shop.`);
+    if (!((myProfile && myProfile.ownedThemes) || []).includes(t.id)) return hdMiss(`You don't own ${t.name}. It costs ${hdPrice(t)} in the Shop.`);
     await equipShopItem('themes', t.id); return { ok: `Theme: ${t.name}` };
   },
   async set_dnd(run, a) { await db.collection('users').doc(myUid).update({ dnd: !!a.on }); return { ok: `Do Not Disturb is ${a.on ? 'on' : 'off'}` }; },
@@ -20811,23 +20968,149 @@ const HD_ACTIONS = {
   },
   async item(run, a) {
     const x = hdItem(hdSay(a.name)), what = hdSay(a.do || 'show').toLowerCase(); if (!x) return hdMiss(`I can't find "${hdShort(hdSay(a.name), 60)}" in the Shop.`);
+    if (what === 'price') return { tell: `${x.label} (${String(x.def.label || x.cat).replace(/s$/, '')}) costs ${hdPrice(x.item)}${x.own ? '. You own it already' : ''}.` };
     if (what === 'favorite') { const k = `${x.cat}:${x.item.id}`; if (!favList().includes(k)) await toggleFavorites([k]); return { ok: `${x.label} is in your favorites` }; }
     if (what === 'buy') {
-      const cost = shopPriceOf(x.item).toLocaleString();
+      const cost = hdPrice(x.item);
       if (x.own) return hdMiss(`You own ${x.label} already.`);
-      if (!(HD_RISKS[0][1].test(run.words) && hdAbout(run, x.label) > .5) && !(await hdAsk(run, `Buy ${x.label} for ${cost} Orbs?`, '', 'Buy'))) return {};
+      if (!(HD_RISKS[0][1].test(run.words) && hdAbout(run, x.label) > .5) && !(await hdAsk(run, `Buy ${x.label} for ${cost}?`, '', 'Buy'))) return {};
       await buyShopItem(x.cat, x.item.id);
       const got = await hdWait(() => ((myProfile && myProfile[x.def.ownedField]) || []).includes(x.item.id) || (window.FxShopPlus && FxShopPlus.isPending(x.cat, x.item.id) && 'late'), 2500);
-      return got === 'late' ? { ok: `Bought ${x.label}. It is on its way` } : got ? { ok: `Bought ${x.label} for ${cost} Orbs` } : hdMiss(`${x.label} was not bought. It costs ${cost} Orbs.`);
+      return got === 'late' ? { ok: `Bought ${x.label}. It is on its way` } : got ? { ok: `Bought ${x.label} for ${cost}` } : hdMiss(`${x.label} was not bought. It costs ${cost}.`);
     }
     if (what === 'equip' || what === 'unequip') {
-      if (!x.own && x.cat !== 'titles') return hdMiss(`You don't own ${x.label}. It costs ${shopPriceOf(x.item).toLocaleString()} Orbs in the Shop.`);
+      if (!x.own && x.cat !== 'titles') return hdMiss(`You don't own ${x.label}. It costs ${hdPrice(x.item)} in the Shop.`);
       if (itemWorn(x.cat, x.item.id) !== (what === 'equip')) await equipShopItem(x.cat, x.item.id, what === 'unequip');
       return { ok: what === 'equip' ? `Equipped ${x.label}` : `Took off ${x.label}` };
     }
     await HD_ACTIONS.open(run, { name: 'Shop' });
     const s = await hdWait(() => hdShown($('shop-search')) && $('shop-search')); if (s) hdPut(s, x.label);
     return { ok: `Found ${x.label} in the Shop` };
+  },
+  // A setting by its name, from anywhere: nothing has to be open for it
+  setting(run, a) {
+    const s = hdSetting(a.name); if (!s) return hdMiss(`I can't find a setting called "${hdShort(hdSay(a.name), 50)}".`);
+    if ($('settings-modal').classList.contains('hidden')) populateSettings(); const el = s.el;
+    if (el.disabled) return hdMiss(`"${s.label}" can't be changed right now.`);
+    if (el.tagName === 'SELECT') {
+      const o = hdOne([...el.options], a.option == null ? a.value : a.option, y => y.text); if (!o) return hdMiss(`"${s.label}" can be: ${[...el.options].map(y => y.text).join(', ').slice(0, 300)}`);
+      hdPut(el, o.value); return { ok: `${s.label}: ${o.text}` };
+    }
+    if (el.type === 'range') { const v = Number(a.value); if (!Number.isFinite(v)) return hdMiss('Say a number for it.'); hdPut(el, String(Math.max(Number(el.min || 0), Math.min(Number(el.max || 100), v)))); return { ok: `${s.label}: ${el.value}` }; }
+    const on = (a.on !== false && a.on !== 'false') !== s.turned;
+    if (el.checked !== on) el.click();
+    return { ok: `${s.label} is ${on ? 'on' : 'off'}` };
+  },
+  // Your own name, pronouns or bio. Only that one field is written, the rest of the profile stays as it is
+  async edit_profile(run, a) {
+    const f = { display_name: ['displayName', 'edit-display-name', 32, 'display name'], name: ['displayName', 'edit-display-name', 32, 'display name'], pronouns: ['pronouns', 'edit-pronouns', 20, 'pronouns'], bio: ['bio', 'edit-bio', 190, 'bio'] }[hdSay(a.field || a.what).toLowerCase().replace(/[\s-]+/g, '_')];
+    if (!f) return hdMiss('I can change your display name, your pronouns and your bio.');
+    const raw = hdSay(a.text); if (raw.length > f[2]) return hdMiss(`Your ${f[3]} can have up to ${f[2]} characters. That was ${raw.length}.`);
+    const text = applyMessageFilter(raw), was = (myProfile && myProfile[f[0]]) || '';
+    const meant = /\b(?:bio|about me|pronouns?|(?:display |user|nick)?name|profile|call me)\b/i.test(run.words) && (text || /\b(?:clear|remove|delete|empty|erase|reset|wipe|blank|no)\b/i.test(run.words)) && !HD_QUESTION.test(run.words);
+    if (!meant && !(await hdAsk(run, text ? `Change your ${f[3]} to this?` : `Empty your ${f[3]}?`, text, text ? 'Change' : 'Empty'))) return {};
+    await db.collection('users').doc(myUid).update({ [f[0]]: text || (f[0] === 'displayName' ? FieldValue.delete() : '') });
+    if (profileShows(myUid)) { $(f[1]).value = text; repaintMyProfile(); }
+    if (f[0] === 'displayName' && text !== was) { if (typeof window.hackDisguiseCheck === 'function') window.hackDisguiseCheck(); if (/^egg$/i.test(text)) eggFind('displayegg'); }
+    const be = f[0] === 'pronouns' ? 'are' : 'is'; return { ok: text ? `Your ${f[3]} ${be} "${hdShort(text)}" now` : `Your ${f[3]} ${be} empty now` };
+  },
+  // A server, a channel, a category or a group chat. The windows Frixion has for it do the work, so the same rules count
+  async create(run, a) {
+    const what = hdSay(a.what).toLowerCase().replace(/[\s-]+/g, '_'), name = hdSay(a.name);
+    if (!/\b(?:create|make|new|start|add|set up|open|build|need|want)\b/i.test(run.words) && !(await hdAsk(run, `Create ${/^group/.test(what) ? 'a group chat' : `a ${what.replace(/_/g, ' ')}`}${name ? ` called "${hdShort(name, 40)}"` : ''}?`, '', 'Create'))) return {};
+    closeModal('settings-modal');
+    if (what === 'server') {
+      if (!name) { openModal('create-server-modal'); return { ok: 'Opened the window for a new server' }; }
+      const abc = 'abcdefghijkmnpqrstuvwxyz23456789', had = new Set((window.__myServers || []).map(s => s.id));
+      for (let i = 0; i < 3; i++) {
+        $('new-server-name').value = name.slice(0, Number($('new-server-name').maxLength) > 0 ? $('new-server-name').maxLength : 40);
+        $('new-server-code').value = Array.from(crypto.getRandomValues(new Uint8Array(6)), n => abc[n % abc.length]).join('');
+        $('create-server-error').textContent = ''; await $('confirm-create-server').onclick();
+        if (!$('create-server-error').textContent) break;
+        if (!/taken/i.test($('create-server-error').textContent)) return hdMiss($('create-server-error').textContent);
+      }
+      const s = await hdWait(() => (window.__myServers || []).find(x => !had.has(x.id)), 4000); if (s) await selectServer(s);
+      return s ? { ok: `Created the server ${s.name}` } : hdMiss('The server was not created. Try it with the plus in the bar of your servers.');
+    }
+    if (what === 'group' || what === 'group_chat') {
+      const said = (Array.isArray(a.members) ? a.members : String(a.members || '').split(',')).map(hdSay).filter(Boolean), list = [];
+      for (const m of said) { const w = await hdUser(m, run) || helldiveNear(m); if (!w) return hdMiss(`I can't find anybody called "${hdShort(m, 40)}".`); if (!(myProfile.friends || []).includes(w)) return hdMiss(`${w} isn't your friend. A group chat is for friends.`); if (!list.includes(w)) list.push(w); }
+      $('new-group-dm-btn').onclick(); $('new-group-dm-name').value = name.slice(0, 40);
+      const boxes = [...$('group-dm-friend-picker').querySelectorAll('input')]; for (const b of boxes) b.checked = list.includes(b.value);
+      if (list.length < 2 || boxes.filter(b => b.checked).length < list.length) return { ok: 'Opened the window for a new group. Pick at least 2 friends' };
+      if (list.some(w => !hdNamed(run, w)) && !(await hdAsk(run, `Create a group chat with ${list.join(', ')}?`, '', 'Create'))) return {};
+      await $('confirm-new-group-dm').onclick();
+      return $('new-group-dm-modal').classList.contains('hidden') ? { ok: `Created a group chat with ${list.join(', ')}` } : hdMiss('The group was not created.');
+    }
+    if (!/^(?:text_|voice_)?channel$|^category$/.test(what)) return hdMiss('I can create a server, a channel, a voice channel, a category and a group chat.');
+    if (hdSay(a.server)) { const s = hdOne(window.__myServers || [], a.server, x => x.name || ''); if (!s) return hdMiss(`I can't find a server called "${hdShort(hdSay(a.server), 40)}".`); if (currentServerId !== s.id || currentView !== 'channel') await selectServer(s); }
+    if (!currentServerId || !currentServerData) return hdMiss('Open the server first, or say which one.');
+    if (!hasServerPerm(currentServerData, myUid, 'manageChannels')) return hdMiss('You need the permission Manage Channels in this server for that.');
+    const cat = what === 'category', box = cat ? 'create-category-modal' : 'create-channel-modal';
+    if (cat) $('category-add-btn').onclick(); else { openCreateChannelModal(null); setNewChannelType(/voice/.test(what) || a.voice === true ? 'voice' : 'text'); }
+    if (!name) return { ok: `Opened the window for a new ${cat ? 'category' : 'channel'}` };
+    $(cat ? 'new-category-name' : 'new-channel-name').value = name.replace(/^#/, '').slice(0, cat ? 24 : 20);
+    await (cat ? createCategoryFromModal() : createChannelFromModal());
+    return $(box).classList.contains('hidden') ? { ok: `Created the ${what.replace(/_/g, ' ')} ${hdShort(name, 30)} in ${currentServerData.name}` } : hdMiss('It was not created.');
+  },
+  // Leaving the server or the group chat that is open, or one by its name
+  async leave(run, a) {
+    const said = hdSay(a.name).replace(/^(?:this|the|current)\s*/i, '').replace(/^(?:server|group|group chat)$/i, '');
+    const s = said ? hdOne(window.__myServers || [], said, x => x.name || '') : currentView === 'channel' ? currentServerData : null, g = s ? null : said ? hdOne(qoTargets('gdm'), said) : currentView === 'groupdm' ? { id: currentGroupDMId } : null;
+    if (!s && !g) return hdMiss(said ? `You are in no server or group called "${hdShort(said, 40)}".` : 'Open the server or the group first, or say which one.');
+    if (s && s.ownerId === myUid) return hdMiss(`You own ${s.name}. An owner can't leave it, only delete it in its settings.`);
+    if (g && currentGroupDMId !== g.id) await selectGroupDM(g.id);
+    if (s) runServerMenuAction('leave', s); else $('leave-group-toggle').onclick();
+    const name = s ? s.name : 'the group';
+    const go = /\b(?:leave|quit|exit|get out of)\s+(?:(?:this|the|that|my)\s+)?(?:server|group(?:\s+chat)?)\b|\b(?:leave|quit|exit)(?:\s+(?:it|this|here))?[.!]*$/i, by = said && hdAbout(run, name) > .5 && /\b(?:leave|quit|exit|get out of)\b/i;
+    if ((said ? by && by.test(run.words) : go.test(run.words)) && !HD_QUESTION.test(run.words)) { await hdConfirm(); return { ok: `Left ${name}` }; }
+    return { ok: `Asked whether you want to leave ${name}. Confirm it in the window` };
+  },
+  // A GIF: the first one the search finds
+  async gif(run, a) {
+    const words = hdSay(a.words || a.text).slice(0, 80), t = await hdTarget(run, a.to); if (t.miss) return t; if (t.game) return hdMiss('GIFs are for DMs, groups and channels. Say which one.');
+    if (!hdMaySend(run, t) && !(await hdAsk(run, `Send a GIF${words ? ` of "${hdShort(words, 40)}"` : ''} to ${t.label}?`, '', 'Send'))) return {};
+    if (++run.sent > HD_MESSAGES) return hdMiss(`One command can send up to ${HD_MESSAGES} messages.`);
+    let d; try { d = await gifFetch(words.toLowerCase(), 1, AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined); } catch (e) { return hdMiss(e.busy ? 'Too many GIF searches. Try again in a minute.' : 'GIFs could not be loaded.'); }
+    const g = d.data.map(gifItem).find(Boolean); if (!g) return hdMiss(`There is no GIF for "${hdShort(words, 40)}".`);
+    if (run.stop) return {};
+    await sendToCurrentConversation({ text: '', uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(), gifUrl: g.url }, t.tgt);
+    return { ok: `Sent a GIF${words ? ` of ${hdShort(words, 40)}` : ''} to ${t.label}` };
+  },
+  // Inviting somebody: into the 3D game that is open, or with the link of a server
+  async invite(run, a) {
+    const who = await hdUser(a.username, run) || helldiveNear(a.username); if (!who) return hdMiss(hdSay(a.username) ? `I can't find anybody called "${hdShort(hdSay(a.username), 40)}".` : 'Say who you want to invite.');
+    const to = hdSay(a.to), s = to && !/^(?:this |the |my )?(?:game|lobby|squad|server)$/i.test(to) ? hdOne(window.__myServers || [], to, x => x.name || '') : null;
+    if (hd3dGame() && !s) {
+      if (!(myProfile.friends || []).includes(who)) return hdMiss(`${who} isn't your friend. Game invites are for friends.`);
+      if (!hdMeant(run, who) && !(await hdAsk(run, `Invite ${who} to ${hd3dGame()}?`, '', 'Invite'))) return {};
+      const m = document.getElementById('monthly'), k = Object.keys(HD_3D).find(x => document.getElementById(x)), id = m ? m.dataset.game : k === 'mainhall' ? 'hall' : k;
+      if (window.FxGameInvite) await window.FxGameInvite(who); else await slapApi.invite(who, id);
+      return { ok: `Invited ${who} to ${hd3dGame()}` };
+    }
+    const srv = s || (currentView === 'channel' && currentServerData); if (!srv) return hdMiss(to ? `I can't find a server called "${hdShort(to, 40)}".` : 'Say which server, or open the game first.');
+    if (!srv.inviteCode) return hdMiss(`${srv.name} has no invite link.`);
+    const t = await hdTarget(run, who); if (t.miss) return t;
+    if (!hdMeant(run, who) && !(await hdAsk(run, `Send ${t.label} an invite to ${srv.name}?`, '', 'Send'))) return {};
+    if (++run.sent > HD_MESSAGES) return hdMiss(`One command can send up to ${HD_MESSAGES} messages.`);
+    await sendToCurrentConversation({ text: inviteLinkFor(srv.inviteCode), uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp() }, t.tgt);
+    return { ok: `Sent ${t.label} an invite to ${srv.name}` };
+  },
+  async log_out(run) {
+    if ((!/\b(?:log|sign)(?:ging|ning)?[\s-]?(?:me\s+)?(?:out|off)\b/i.test(run.words) || HD_QUESTION.test(run.words)) && !(await hdAsk(run, 'Log out of Frixion?', '', 'Log Out'))) return {};
+    await $('logout-btn').onclick(); return { ok: 'Logged out' };
+  },
+  // What the page knows itself: shown to the person, never sent to Sapphire
+  list(run, a) {
+    const what = hdSay(a.what).toLowerCase().replace(/[\s-]+/g, '_'), name = u => displayNameOf(profileCache[u] || { username: u }), all = (title, l, none) => ({ tell: l.length ? `${title} (${l.length}): ${l.slice(0, 60).join(', ')}${l.length > 60 ? ` and ${l.length - 60} more` : ''}` : none });
+    const friends = (myProfile.friends || []).slice().sort((x, y) => name(x).localeCompare(name(y)));
+    if (what === 'friends') return all('Your friends', friends.map(name), 'You have no friends on Frixion yet.');
+    if (/online/.test(what)) return all('Online now', friends.filter(u => computeDisplayStatus(u) !== 'offline').map(name), 'None of your friends are online.');
+    if (/request/.test(what)) return all('Friend requests', (myProfile.incomingRequests || []).map(name), 'You have no friend requests.');
+    if (what === 'servers') return all('Your servers', qoTargets('server').map(x => x.label), 'You are in no server yet.');
+    if (what === 'groups') return all('Your group chats', qoTargets('gdm').map(x => x.label), 'You have no group chats yet.');
+    if (/orbs|money|balance/.test(what)) return { tell: `You have ${myProfile.infOrbs === true ? 'infinite' : Math.floor(Number(myProfile.orbs) || 0).toLocaleString()} Orbs.` };
+    return hdMiss('I can list your friends, who is online, your friend requests, your servers, your group chats and your Orbs.');
   },
   async redeem(run, a) {
     const code = hdSay(a.code).toUpperCase(); if (!code) return hdMiss('Say the code.');
@@ -20853,14 +21136,32 @@ const HD_ACTIONS = {
     if (!gameBotAllowed()) return hdMiss(`I opened ${tile.title}. Only the Owner's games can play by themselves, so this one is yours to play.`);
     gameBotSet(true); return { ok: `Playing ${tile.title} for you` };
   },
-  stop_playing() { if (!gameBotOn) return hdMiss('I am not playing anything.'); gameBotSet(false); return { ok: 'Stopped playing' }; },
+  stop_playing() {
+    if (window.FxGame && FxGame.busy()) { FxGame.stop(); return { ok: 'Stopped' }; }
+    if (!gameBotOn) return { tell: 'I am not playing anything right now.' }; gameBotSet(false); return { ok: 'Stopped playing' };
+  },
+  // The character of the 3D game goes there on foot (games/ocrng/auto.js). play: also does what is there by itself, like the parkour. That
+  // is for the real Owner, like the Game BOT, because it pays
+  async walk(run, a) {
+    if (!hd3dGame()) return hdMiss('Open the 3D game first.');
+    const g = await hdWait(() => window.FxGame, 3000); if (!g) return hdMiss('Start the game first.');
+    const p = hdGamePlace(a.place || a.name); if (!p) return hdMiss(`I can't find "${hdShort(hdSay(a.place || a.name), 40)}" in ${g.name}. I can walk to: ${g.places().map(x => x.name).join(', ').slice(0, 500)}`);
+    const play = a.play === true && !!p.course, may = gameBotAllowed(), was = run.bot.text;
+    run.bot.text = play && may ? `Doing the ${p.name}...` : `Walking to ${p.name}...`; renderHelldiveMsgs();
+    const r = await g.go(p.id, { play: play && may }); if (run.stop) return {};
+    run.bot.text = was; if (r.miss) return hdMiss(r.miss);
+    return play && !may ? { ok: r.ok, miss: `The jumps are yours. Only the Owner's games can play by themselves.` } : r;
+  },
+  async use() { const g = window.FxGame; return g ? await g.use() : hdMiss('This only works in a 3D game.'); },
   async slash(run, a) {
     const text = hdSay(a.text).replace(/^\/*/, '/'), name = (/^\/(\w+)/.exec(text) || [])[1] || ''; if (!name || !hdChatOpen()) return hdMiss('Open a chat first.');
     if (/^(?:helldive|clanker)$/i.test(name)) return {};
     const first = text.split(/\s+/)[1] || '', typed = new RegExp(`(?:^|\\s)/${name}\\b`, 'i').test(run.words);   // (typed with its slash, or its name and what comes after it stand in the command)
     if (!(new RegExp(`\\b${name}\\b`, 'i').test(run.words) && (typed || !first || hdNamed(run, helldiveWho(first) || first) || hdAbout(run, text.replace(/^\/\w+/, '')) > .5)) && !(await hdAsk(run, `Run this in ${currentTargetLabel(snapshotCurrentTarget())}?`, text, 'Run'))) return {};
     const box = $('composer-input'), was = box.value; if (cmdMode) return hdMiss('Finish the command in your message box first.');
-    box.value = text; await sendMessage(); if (!box.value && was) fillComposer(was);
+    const c = SLASH_COMMANDS.find(x => x.name === name.toLowerCase()), must = ((c && c.options) || []).filter(o => o.required).map(o => o.name);
+    if (must.length && text.split(/\s+/).length <= must.length) return hdMiss(`/${name} needs ${must.join(' and ')}: /${name} ${must.join(' ')}`);
+    box.value = text; await sendMessage(); if (cmdMode) return { tell: `Press Enter in the message box to run /${name}.` }; if (!box.value && was) fillComposer(was);
     return { ok: `Ran ${hdShort(text, 60)}` };
   },
   async summarize() { if (!hdChatOpen()) return hdMiss('Open a chat first.'); await runClankerCommand('summarize'); return { ok: 'The summary is in the chat' }; },
@@ -20882,17 +21183,20 @@ async function hdDoAll(run, actions) {
     let r;
     try { r = (await go(run, a)) || {}; } catch (e) { r = hdMiss((e && e.message) || 'That did not work.'); }
     if (run.stop) break;
+    if (r.tell) { run.tell = [run.tell, r.tell].filter(Boolean).join('\n'); out.ok.push('The user sees the answer to that now.'); continue; }
     if (r.ok) { out.ok.push(r.ok); run.bot.done.push(r.ok); renderHelldiveMsgs(); }
-    if (r.miss) { out.miss.push(r.miss); if (['press', 'type', 'pick', 'set', 'open', 'open_dm'].includes(t)) break; }   // (what comes after it counts on it)
+    if (r.miss) { out.miss.push(r.miss); if (['press', 'type', 'pick', 'set', 'open', 'open_dm', 'walk', 'use'].includes(t)) break; }   // (what comes after it counts on it)
     if (r.chat) out.chat = true;
     if (!r.ok && !r.miss && !r.calm) break;   // (somebody said no)
   }
   return out;
 }
 // A command Sapphire has to think about: she sees the page, says what to do, it happens, and she looks again as long as she wants to
+const HD_QUESTION = /^(?:hey\s+|ok\s+|so\s+)?(?:how (?:do|does|can|did|to|long|often|come)|what|why|who|when|where|which|can i|could i|do i|does|did|is|are|am i|will|should)\b/i;
+const HD_GAVE_UP = /\b(?:can'?t|cannot|couldn'?t|could not|unable|don'?t (?:see|have|find)|do not (?:see|have|find)|didn'?t find|isn'?t (?:listed|here|on|there|open|available)|not (?:listed|available|on this page|visible)|no \S.{0,40} (?:is listed|on this page|here)|there(?:'s| is| are) no|has no|haven'?t|don'?t know|do not know|not possible|isn'?t possible|you(?:'ll| will)? (?:have to|need to|can)|yourself|(?:open|go to|press|click|tap) \S)\b/i;
 async function hdWork(run, prompt) {
   const bot = run.bot, model = clankerModelId(), did = [];
-  const said = helldiveHistory.slice(0, -2).slice(-6).map(m => `${m.role === 'user' ? 'User' : 'You'}: ${[m.text, ...(m.done || [])].filter(Boolean).join('; ')}`).join('\n').slice(-1500);
+  const said = helldiveHistory.slice(0, -2).slice(-6).map(m => `${m.role === 'user' ? 'User' : 'You'}: ${[m.text, ...(m.done || []), m.tell && '(the page showed the answer)'].filter(Boolean).join('; ')}`).join('\n').slice(-1500);
   if (hdWantsChat(run.words)) { run.chat = hdChat(); if (run.chat.length) { bot.done.push('Read the last messages'); renderHelldiveMsgs(); } }
   let credits = 0, last = '', misses = 0;
   for (let step = 0; step < HD_STEPS; step++) {
@@ -20902,6 +21206,11 @@ async function hdWork(run, prompt) {
     takeClankerModels(res.models);
     credits += Number(res.tokensUsed) || 0; if (credits) bot.meta = `${credits.toLocaleString()} credits`;
     const actions = Array.isArray(res.actions) ? res.actions : [], same = JSON.stringify(actions) + screen.text;
+    // (it said that something isn't there without having tried: once more, and it hears that the actions find things by themselves)
+    if (!actions.length && !did.length && !/\?\s*$/.test(prompt) && !HD_QUESTION.test(prompt) && hdSay(res.reply).length < 240 && HD_GAVE_UP.test(hdSay(res.reply))) {
+      did.push('Nothing yet. You only answered with words, and the user wants it done. <page> is only what is on the screen now: everything else in Frixion is one action away. Use the action made for this command, or open the page where it is done with "look":true and go on there. Only if Frixion can\'t do it at all, say so in one sentence.');
+      last = ''; continue;
+    }
     if (actions.length && same === last) { bot.text = bot.text || "I couldn't finish that."; return; }   // (the same again on the same page)
     last = same;
     const r = await hdDoAll(run, actions); if (run.stop) return;
@@ -20915,7 +21224,10 @@ async function hdWork(run, prompt) {
       else if (!bot.done.length && !actions.length && /^(?:opening|opened|sending|sent|turning|turned|switching|switched|scheduling|scheduled|pressing|pressed)\b/i.test(bot.text)) bot.text = "I couldn't do that. Try it in other words.";
       return;
     }
-    if (!r.ok.length && !r.miss.length) return;
+    if (!r.ok.length && !r.miss.length && !r.chat) {   // (it only wanted to look again at the page it just saw)
+      if (run.looked || bot.text) return;
+      run.looked = true; last = ''; did.push('You answered with nothing. <page> is how it looks now. Do the next step on it, or say in one sentence what is missing.');
+    }
     bot.text = ''; renderHelldiveMsgs();
     await hdSettle(run); if (run.stop) return;
   }
@@ -20958,6 +21270,7 @@ function wireHelldiveWindow() {
     if (!inp) return;
     const v = inp.value.trim();
     if (!v) return;
+    if (helldiveBusy && /^(?:stop|cancel|nvm|never ?mind|wait|halt|abort|stop (?:it|that|walking|playing))[.!]*$/i.test(v)) { inp.value = ''; hdStop(); return; }
     if (helldiveBusy) { toast('HELLDIVE is still working.'); return; }
     inp.value = '';
     sendHelldivePrompt(v);
@@ -26058,7 +26371,7 @@ if ($('aimodels-search')) $('aimodels-search').addEventListener('input', () => {
 // raise rulesVersion there, and write 'rulesVersion/<it>' here.
 // The server publishes the file by itself within a minute or two of an update, and never one whose rulesVersion isn't higher than
 // the live one. The Publish Rules button is for when that didn't work)
-const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'rulesVersion/504';
+const NEWEST_SQL = { n: 30, file: '030_gubbyshop.sql' }, NEWEST_RULES = 'rulesVersion/504';
 const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
 const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
 const DB_RULES_PAGE = 'https://console.firebase.google.com/project/liquidalt/database/liquidalt-default-rtdb/rules';
