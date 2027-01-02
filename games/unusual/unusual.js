@@ -20,7 +20,7 @@ import { createCloset, createHand, isHeld, useTime } from './hand.js';
 import { createSound } from './sound.js';
 import { createNet } from './net.js';
 import { createUi, POPS } from './ui.js';
-import { createPops, popsWanted, setPops, typingOver } from '../ocrng/pops.js';
+import { createPops, popsWanted, setPops, typingOver, shakeWanted } from '../ocrng/pops.js';
 import { createPerson, createRunner, createTrack, dress, cleanLook, RUN, JUMP, R, H, STEP } from '../slapfall/player.js';
 import { GRAVITY } from '../slapfall/rules.js';
 import { createAuto, runner, offerGame } from '../ocrng/auto.js';
@@ -384,7 +384,7 @@ function camera(dt) {
   const reach = walk.ray(AT, D, c.dist); c.near = c.near === undefined || reach < c.near ? reach : c.near + (reach - c.near) * (1 - Math.exp(-dt * 6)); cam.position.copy(AT).addScaledVector(D, Math.max(1, Math.min(c.near, c.dist) - 0.4)); if (cam.position.y < 0.5 && p.pos.y > -1) cam.position.y = 0.5; cam.lookAt(AT);
   if (c.kp || c.kr) { for (let left = Math.min(dt, 0.1); left > 0; left -= 0.008) { const h = Math.min(left, 0.008); c.vp += (-c.kp * 420 - c.vp * 26) * h; c.vr += (-c.kr * 420 - c.vr * 26) * h; c.kp += c.vp * h; c.kr += c.vr * h; } if (Math.abs(c.kp) + Math.abs(c.kr) + Math.abs(c.vp) + Math.abs(c.vr) < 0.002) c.kp = c.kr = c.vp = c.vr = 0; cam.rotateX(c.kp); cam.rotateZ(c.kr); }
 }
-function kick(k) { const g = G, c = g.cam; if (g.still || !g.settings.shake) return; c.vp -= 0.7 * k; c.vr += (Math.random() - 0.5) * 1.4 * k; c.kp ||= 1e-5; }
+function kick(k) { const g = G, c = g.cam; if (g.still || !g.settings.shake || !shakeWanted()) return; c.vp -= 0.7 * k; c.vr += (Math.random() - 0.5) * 1.4 * k; c.kp ||= 1e-5; }
 
 // ---------------- the loop ----------------
 const IN = { x: 0, z: 0, jump: false, press: false, face: null };

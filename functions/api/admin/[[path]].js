@@ -98,6 +98,8 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 class Fail extends Error { constructor(status, message, extra = null) { super(message); this.status = status; this.extra = extra; } }
 const fail = (status, message, extra = null) => { throw new Fail(status, message, extra); };
 
+// What a request sends, always as an object: anything else (nothing, null, a number, a list) counts as empty instead of as an error.
+const bodyOf = request => request.json().then(b => (b && typeof b === 'object' && !Array.isArray(b) ? b : {}), () => ({}));
 export async function onRequest(context) {
   const { request, env, params } = context;
   // (keep `this` bound: calling a detached context.waitUntil throws "Illegal invocation" on Cloudflare)
@@ -109,42 +111,42 @@ export async function onRequest(context) {
     if (route === 'info' && request.method === 'GET') return json(await info(env));
     if (!env.FIREBASE_SERVICE_ACCOUNT && !env.FIRESTORE_BEARER) fail(503, 'Owner tools aren\'t set up on this site.');
     // (bodies come as text/plain, so other sites can call these without a preflight)
-    if (route === 'one-time-password' && request.method === 'POST') return json(await oneTimePassword(env, await request.json().catch(() => ({}))));
-    if (route === 'redeem' && request.method === 'POST') return json(await redeem(env, request, await request.json().catch(() => ({}))));
-    if (route === 'login-names' && request.method === 'POST') return json(await loginNames(env, request, await request.json().catch(() => ({}))));
+    if (route === 'one-time-password' && request.method === 'POST') return json(await oneTimePassword(env, await bodyOf(request)));
+    if (route === 'redeem' && request.method === 'POST') return json(await redeem(env, request, await bodyOf(request)));
+    if (route === 'login-names' && request.method === 'POST') return json(await loginNames(env, request, await bodyOf(request)));
     if (route === 'guest' && request.method === 'POST') return json(await guestLogin(env, request));
-    if (route === 'set-owner' && request.method === 'POST') return json(await setOwnerRole(env, await request.json().catch(() => ({}))));
+    if (route === 'set-owner' && request.method === 'POST') return json(await setOwnerRole(env, await bodyOf(request)));
     if (route === 'ip' && request.method === 'GET') {   // (every opened Frixion asks this once, so it's also when newer rules get noticed)
       waitUntil(rulesAuto(env, request, rulesDeps()).catch(e => console.error('rules:', e)));
       return json(await ipCheck(env, request));
     }
-    if (route === 'seen' && request.method === 'POST') return json(await ipSeen(env, request, await request.json().catch(() => ({}))));
-    if (route === 'claims' && request.method === 'POST') return json(await setClaims(env, await request.json().catch(() => ({}))));
-    if (route === 'earn' && request.method === 'POST') return json(await earn(env, await request.json().catch(() => ({}))));
+    if (route === 'seen' && request.method === 'POST') return json(await ipSeen(env, request, await bodyOf(request)));
+    if (route === 'claims' && request.method === 'POST') return json(await setClaims(env, await bodyOf(request)));
+    if (route === 'earn' && request.method === 'POST') return json(await earn(env, await bodyOf(request)));
     if (route === 'buy' && request.method === 'POST') {   // (Shop Bundles, #151: { bundle } instead of { cat, id })
-      const b = await request.json().catch(() => ({}));
+      const b = await bodyOf(request);
       return json(await (b && b.bundle != null ? buyBundle(env, b) : buy(env, b)));
     }
-    if (route === 'buyall' && request.method === 'POST') return json(await buyAll(env, await request.json().catch(() => ({}))));
-    if (route === 'giftshop' && request.method === 'POST') return json(await giftShop(env, await request.json().catch(() => ({}))));
-    if (route === 'fork' && request.method === 'POST') return json(await forkChat(env, await request.json().catch(() => ({}))));
-    if (route === 'buyshop' && request.method === 'POST') return json(await buyShop(env, await request.json().catch(() => ({}))));
-    if (route === 'banner' && request.method === 'POST') return json(await setBanner(env, await request.json().catch(() => ({}))));
-    if (route === 'loan' && request.method === 'POST') return json(await loanRoute(env, await request.json().catch(() => ({}))));
-    if (route === 'referral' && request.method === 'POST') return json(await referralRoute(env, await request.json().catch(() => ({}))));
+    if (route === 'buyall' && request.method === 'POST') return json(await buyAll(env, await bodyOf(request)));
+    if (route === 'giftshop' && request.method === 'POST') return json(await giftShop(env, await bodyOf(request)));
+    if (route === 'fork' && request.method === 'POST') return json(await forkChat(env, await bodyOf(request)));
+    if (route === 'buyshop' && request.method === 'POST') return json(await buyShop(env, await bodyOf(request)));
+    if (route === 'banner' && request.method === 'POST') return json(await setBanner(env, await bodyOf(request)));
+    if (route === 'loan' && request.method === 'POST') return json(await loanRoute(env, await bodyOf(request)));
+    if (route === 'referral' && request.method === 'POST') return json(await referralRoute(env, await bodyOf(request)));
     if (route === 'code' && request.method === 'POST') {
-      const b = await request.json().catch(() => ({}));
+      const b = await bodyOf(request);
       if (b && b.gift === true) fail(409, 'Reload Frixion to gift a subscription.');   // (Premium gifts for infinite Orbs, until 2026-12-29)
       return json(await redeemCode(env, b));
     }
-    if (route === 'egg' && request.method === 'POST') return json(await findEgg(env, await request.json().catch(() => ({}))));
-    if (route === 'purge' && request.method === 'POST') return json(await purgeMessages(env, await request.json().catch(() => ({}))));
-    if (route === 'terminate' && request.method === 'POST') return json(await terminateAccount(env, await request.json().catch(() => ({}))));
-    if (route === 'buffs' && request.method === 'POST') return json(await buffsRoute(env, await request.json().catch(() => ({}))));
-    if (route === 'casino' && request.method === 'POST') return json(await casino(env, await request.json().catch(() => ({}))));
-    if (route === 'bank' && request.method === 'POST') return json(await bankRoute(env, await request.json().catch(() => ({}))));
+    if (route === 'egg' && request.method === 'POST') return json(await findEgg(env, await bodyOf(request)));
+    if (route === 'purge' && request.method === 'POST') return json(await purgeMessages(env, await bodyOf(request)));
+    if (route === 'terminate' && request.method === 'POST') return json(await terminateAccount(env, await bodyOf(request)));
+    if (route === 'buffs' && request.method === 'POST') return json(await buffsRoute(env, await bodyOf(request)));
+    if (route === 'casino' && request.method === 'POST') return json(await casino(env, await bodyOf(request)));
+    if (route === 'bank' && request.method === 'POST') return json(await bankRoute(env, await bodyOf(request)));
     if (route === 'hack' && request.method === 'POST') {
-      const b = await request.json().catch(() => ({}));
+      const b = await bodyOf(request);
       return json(await hackRoute(env, b, {
         caller, mine, fsGetMany, fsCommit, setDocWrite, docName, enc, fail, slowDown,
         prepareCardCharge, prepareRecipientDeposit, ensureBankWallet, loadBankBrands, brandDefOf, eggEarned,
@@ -155,34 +157,34 @@ export async function onRequest(context) {
       }));
     }
     if (route === 'ai' && request.method === 'POST') {
-      const res = await aiRoute(env, await request.json().catch(() => ({})), { request, waitUntil });
+      const res = await aiRoute(env, await bodyOf(request), { request, waitUntil });
       return res instanceof Response ? res : json(res);
     }
-    if (route === 'github' && request.method === 'POST') return json(await githubRoute(env, await request.json().catch(() => ({})), { request }));
+    if (route === 'github' && request.method === 'POST') return json(await githubRoute(env, await bodyOf(request), { request }));
     if (route === 'github/callback' && request.method === 'GET') return await githubOAuthCallback(env, request);
-    if (route === 'unlink' && request.method === 'POST') return json(await unlink(env, await request.json().catch(() => ({}))));
-    if (route === 'gagtrade' && request.method === 'POST') return json(await gardenTrade(env, await request.json().catch(() => ({}))));
+    if (route === 'unlink' && request.method === 'POST') return json(await unlink(env, await bodyOf(request)));
+    if (route === 'gagtrade' && request.method === 'POST') return json(await gardenTrade(env, await bodyOf(request)));
     if (route === 'chess' && request.method === 'POST') {   // (v4.85, #126: online chess, functions/_lib/frixion-chess.js)
-      return json(await chessRoute(env, await request.json().catch(() => ({})), chessDeps(env)));
+      return json(await chessRoute(env, await bodyOf(request), chessDeps(env)));
     }
     // #128: the Shop's Delivery tab and Transactions Freezer, and its Holiday Items and Events tab (deps are built here,
     // per request: SHOP, cardPath and the rest are defined further down)
-    if (route === 'delivery' && request.method === 'POST') return json(await deliveryRoute(env, await request.json().catch(() => ({})), deliveryDeps()));
-    if (route === 'holiday' && request.method === 'POST') return json(await holidayRoute(env, await request.json().catch(() => ({})), holidayDeps(env)));
-    if (route === 'season' && request.method === 'POST') return json(await seasonRoute(env, await request.json().catch(() => ({})), (await readStaffEdits(env), seasonDeps())));
-    if (route === 'envelope' && request.method === 'POST') return json(await envelopeRoute(env, await request.json().catch(() => ({})), envelopeDeps()));
-    if (route === 'recap' && request.method === 'POST') return json(await recapRoute(env, await request.json().catch(() => ({})), recapDeps(env)));
-    if (route === 'slapfall' && request.method === 'POST') return json(await slapfallRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
-    if (route === 'venion' && request.method === 'POST') return json(await venionRoute(env, await request.json().catch(() => ({})), venionDeps()));
+    if (route === 'delivery' && request.method === 'POST') return json(await deliveryRoute(env, await bodyOf(request), deliveryDeps()));
+    if (route === 'holiday' && request.method === 'POST') return json(await holidayRoute(env, await bodyOf(request), holidayDeps(env)));
+    if (route === 'season' && request.method === 'POST') return json(await seasonRoute(env, await bodyOf(request), (await readStaffEdits(env), seasonDeps())));
+    if (route === 'envelope' && request.method === 'POST') return json(await envelopeRoute(env, await bodyOf(request), envelopeDeps()));
+    if (route === 'recap' && request.method === 'POST') return json(await recapRoute(env, await bodyOf(request), recapDeps(env)));
+    if (route === 'slapfall' && request.method === 'POST') return json(await slapfallRoute(env, await bodyOf(request), slapfallDeps()));
+    if (route === 'venion' && request.method === 'POST') return json(await venionRoute(env, await bodyOf(request), venionDeps()));
     if (route === 'rules-auto' && request.method === 'POST') return json(await rulesAuto(env, request, rulesDeps()));
-    if (route === 'rules' && request.method === 'POST') return json(await rulesRoute(env, request, await request.json().catch(() => ({})), rulesDeps()));
-    if (route === 'hall' && request.method === 'POST') return json(await hallRoute(env, await request.json().catch(() => ({})), hallDeps()));
-    if (route === 'jobs' && request.method === 'POST') return json(await jobsRoute(env, await request.json().catch(() => ({})), jobsDeps()));
-    if (route === 'monthly' && request.method === 'POST') return json(await monthlyRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
-    if (route === 'game-invite' && request.method === 'POST') return json(await inviteRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
-    if (route === 'unusual' && request.method === 'POST') return json(await unusualRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
-    if (route === 'ocrng' && request.method === 'POST') return json(await ocrngRoute(env, await request.json().catch(() => ({})), { ...slapfallDeps(), dbCall: (name, args) => callDb(env, name, args) }));
-    if (route === 'voice' && request.method === 'POST') return json(await voiceRoute(env, await request.json().catch(() => ({})), voiceDeps()));
+    if (route === 'rules' && request.method === 'POST') return json(await rulesRoute(env, request, await bodyOf(request), rulesDeps()));
+    if (route === 'hall' && request.method === 'POST') return json(await hallRoute(env, await bodyOf(request), hallDeps()));
+    if (route === 'jobs' && request.method === 'POST') return json(await jobsRoute(env, await bodyOf(request), jobsDeps()));
+    if (route === 'monthly' && request.method === 'POST') return json(await monthlyRoute(env, await bodyOf(request), slapfallDeps()));
+    if (route === 'game-invite' && request.method === 'POST') return json(await inviteRoute(env, await bodyOf(request), slapfallDeps()));
+    if (route === 'unusual' && request.method === 'POST') return json(await unusualRoute(env, await bodyOf(request), slapfallDeps()));
+    if (route === 'ocrng' && request.method === 'POST') return json(await ocrngRoute(env, await bodyOf(request), { ...slapfallDeps(), dbCall: (name, args) => callDb(env, name, args) }));
+    if (route === 'voice' && request.method === 'POST') return json(await voiceRoute(env, await bodyOf(request), voiceDeps()));
     if (route === 'season-log' && request.method === 'GET') return seasonLog(env);
     if (route === 'season-items' && request.method === 'GET') return seasonItems(env, new URL(request.url).searchParams.get('m'));
     if (route.startsWith('hook/')) return json(await webhookPost(env, request, route.split('/').slice(1)));   // (from functions/api/webhooks)
@@ -924,12 +926,15 @@ const orbsAfter = (done, i) => { const t = done && done.writeResults && done.wri
 
 // Who is asking: their ID token, and the username on it (n, which /claims put there from the profile) or else their
 // accounts/ entry. Every route then reads the profile, which has to name this sign-in back.
+// Which account a sign-in belongs to never changes, so it's remembered for a minute: one read less before every request.
+const CALLERS = new Map(), CALLER_KEPT = 60000;
 async function caller(env, token) {
-  const claims = await verifyIdToken(env, token);
-  let name = typeof claims.n === 'string' && USERNAME.test(claims.n) ? claims.n : null;
+  const claims = await verifyIdToken(env, token), kept = CALLERS.get(claims.sub);
+  let name = typeof claims.n === 'string' && USERNAME.test(claims.n) ? claims.n : kept && Date.now() - kept.at < CALLER_KEPT ? kept.name : null;
   if (!name) {
     const acct = await fsGet(env, `accounts/${claims.sub}`);
     name = acct && typeof acct.username === 'string' && USERNAME.test(acct.username) ? acct.username : null;
+    if (CALLERS.size > 2000) CALLERS.clear(); if (name) CALLERS.set(claims.sub, { name, at: Date.now() }); else CALLERS.delete(claims.sub);
   }
   if (!name) fail(403, 'That sign-in isn\'t a Frixion account.');
   return { uid: claims.sub, name };
@@ -5173,7 +5178,7 @@ async function fsQueryArrayContains(env, coll, field, value, limit = 200, strict
 async function terminateAccount(env, { token, username }) {
   const me = await caller(env, token);
   const target = String(username || '').trim();
-  if (!target || /[/`\\]/.test(target) || target.includes('..')) fail(400, 'Invalid username.');
+  if (!target || target.length > 100 || /[/`\\]/.test(target) || target.includes('..')) fail(400, 'Invalid username.');
   if (target === me.name) fail(400, 'You cannot delete your own account from here.');
 
   const [myProfDoc, targetProfDoc, mark] = await fsGetMany(env, [`users/${me.name}`, `users/${target}`, goneMarkPath(target)]);
@@ -5209,7 +5214,7 @@ async function terminateAccount(env, { token, username }) {
   let authDeleted = true;
   for (const row of await eq('accounts', 'username')) {
     const r = await authCall(env, 'accounts:delete', { localId: row.id }).catch(() => null);
-    if (r && (r.ok || /USER_NOT_FOUND/.test(await r.text().catch(() => '')))) await commit([goes(`accounts/${row.id}`)]);
+    if (r && (r.ok || /USER_NOT_FOUND/.test(await r.text().catch(() => '')))) { CALLERS.delete(row.id); await commit([goes(`accounts/${row.id}`)]); }
     else authDeleted = false;
   }
 
@@ -5847,7 +5852,7 @@ async function completePuterHandoff(env, request, b) {
     throw e;
   }
   const [hDoc] = initDocs;
-  if (!hDoc || !hDoc.data) fail(410, 'This Puter sign-in link has expired or was cancelled. Click Connect Puter in Frixion to try again.');
+  if (!hDoc || !hDoc.data) fail(410, 'This Puter sign-in link has expired or was canceled. Click Connect Puter in Frixion to try again.');
   if (hDoc.data.status !== 'pending') fail(410, 'This Puter sign-in link has already been used.');
   if (Number(hDoc.data.expiresAt || 0) < Date.now()) fail(410, 'This Puter sign-in link has expired. Click Connect Puter in Frixion to try again.');
 
@@ -5855,7 +5860,7 @@ async function completePuterHandoff(env, request, b) {
   const info = await verifyPuterToken(env, rawTok);
 
   const targetUser = String(hDoc.data.username || '');
-  if (!USERNAME.test(targetUser)) fail(410, 'This Puter sign-in link has expired or was cancelled.');
+  if (!USERNAME.test(targetUser)) fail(410, 'This Puter sign-in link has expired or was canceled.');
   const pPath = aiPuterPath(targetUser);
   for (let i = 0; i < 4; i++) {
     let docs;
@@ -7298,7 +7303,7 @@ async function githubOAuthCallback(env, request) {
     const code = u.searchParams.get('code') || '';
     const stateNonce = u.searchParams.get('state') || '';
     if (!code || !/^[a-f0-9]{16,64}$/i.test(stateNonce)) {
-      return html('GitHub Link Failed', '<h2>GitHub link cancelled or invalid.</h2><p>You can close this window.</p>');
+      return html('GitHub Link Failed', '<h2>GitHub link canceled or invalid.</h2><p>You can close this window.</p>');
     }
     const [stDoc] = await fsGetMany(env, [aiGhStatePath(stateNonce)]);
     const st = stDoc && stDoc.data;

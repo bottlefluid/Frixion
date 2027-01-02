@@ -24,7 +24,7 @@ const SEC = {
   absoluteZero: {
     name: 'Absolute Zero Transactions Freezer', cost: 150000, tag: 'MANUAL · PERMANENT',
     desc: "Cancel orders on their way with no cooldown, and freeze any of your cards for hours, days, months, years or forever. Frozen cards can't pay, be hacked or be robbed.",
-    done: 'You now have Absolute Zero. Cancelling orders has no cooldown, and you can freeze your cards.',
+    done: 'You now have Absolute Zero. Canceling orders has no cooldown, and you can freeze your cards.',
   },
   flashbang: {
     name: 'Flashbang Trigger', cost: 80000, tag: 'PASSIVE · PERMANENT',
@@ -547,7 +547,7 @@ async function cancelOrders(cards) {
     cs.chosen.clear();
     if (n) {
       const one = n === 1 && Array.isArray(res.cancelledItems) && res.cancelledItems[0] && res.cancelledItems[0].name;
-      say(`Cancelled ${one ? String(one) : n === 1 ? '1 order' : `${n} orders`}${back > 0 ? ` and got ${fmt(back)} Orbs back` : ''}.`, 'success');
+      say(`Canceled ${one ? String(one) : n === 1 ? '1 order' : `${n} orders`}${back > 0 ? ` and got ${fmt(back)} Orbs back` : ''}.`, 'success');
       // money back on a card shows with the next bank summary (the Orbs balance updates by itself)
       const toCards = Array.isArray(res.refunds) ? res.refunds.some(x => x && x.to && x.to !== 'orbs') : cards === 'all' || cards.some(s => s !== 'orbs');
       if (toCards && typeof window.bankRefresh === 'function') window.bankRefresh();

@@ -985,3 +985,11 @@ body.ocrng-open { overflow: hidden; }
 #ocrng.oc-free :is(.oc-abilities, .oc-lockmark, .oc-crosshair) { visibility: hidden; }
 #ocrng.oc-free .oc-abilities * { visibility: hidden; }
 #ocrng .oc-panel[data-panel="invite"] .oc-panel-box { width: min(480px, 100%); height: auto !important; max-height: min(640px, 100%); border: 1.5px solid var(--line); } .oc-panel .inv { --inv-line: rgba(255, 255, 255, .16); --inv-round: 2px; }
+/* Epilepsy mode: no white flash, no glitch, no spinning rays, nothing that shakes or blinks. The cutscenes still show who it is. */
+html[data-epilepsy] #ocrng :is(.cut-flash, .cut-star) { display: none; }
+html[data-epilepsy] #ocrng.oc-eqflash::before { display: none; }
+html[data-epilepsy] #ocrng.oc-glitching .oc-canvas { animation: none; }
+html[data-epilepsy] #ocrng :is(.cut-rays, .oc-tier.t-null, .oc-hearts.low i, .oc-caret, .oc-rt-name.rainbow:not(.cut-name), .oc-rotate-phone, .oc-load-mark *), html[data-epilepsy] #ocrng .oc-fb-msg .dots::after { animation: none !important; }
+html[data-epilepsy] #ocrng .cut-orb { animation: ocCutOut .6s ease 2.4s forwards; } html[data-epilepsy] #ocrng .cut-orb.w { margin-left: calc(-20vmin / var(--ui-zoom, 1)); } html[data-epilepsy] #ocrng .cut-orb.b { margin-left: calc(14vmin / var(--ui-zoom, 1)); }
+html[data-epilepsy] #ocrng .oc-rt-name.cut-name { animation-name: ocFade; }
+@media (prefers-reduced-motion: reduce) { #ocrng.oc-glitching .oc-canvas, .oc-hearts.low i, .oc-caret, .oc-rt-name.rainbow:not(.cut-name) { animation: none !important; } .cut-flash { display: none; } }

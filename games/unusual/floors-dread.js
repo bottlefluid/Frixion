@@ -31,6 +31,7 @@ function rides(r, secs) {   // which part of the field, when, from where
 }
 export function corn(k, { r, secs, still, spare }) {
   const { w: W, z0, one, n } = FIELD, D = -z0 + one * n + 5, low = k.low, soil = '#5a4632', S = { of: 'ribs', two: '#463524', size: 2.75 }, zOf = j => z0 - PASS * (j + 0.5); k.ground(-W, z0 - one * n, W, z0, 0, soil, S); k.ground(-W, z0, W, 0.4, 0, '#5f7040', { of: 'grass', two: '#6f8048' }); for (const q of [[-260, -330, -W, 80], [W, -330, 260, 80], [-W, -330, W, z0 - one * n], [-W, 0.4, W, 80]]) k.ground(...q, 0, '#4f5f36', { of: 'grass', two: '#5d6e3e', seg: 16, solid: false });
+  k.solid(0, -1, z0 - one * n - 2.5, W * 2, 1, 5.4, { cam: false });   // (the strip of grass in front of the far fence holds you too)
   pen(k, W, D); for (const s of [-1, 1]) for (let i = 0; i < 3; i++) k.at(s * (W + 22), 0, z0 - 8 - i * 44, s * PI / 2, q => { q.box(0, 0.02, 0, 18, 0.04, 34, '#5a4632', { of: 'stone', solid: false, cut: 0 }); });
   k.at(0, 0, -D - 0.4, 0, q => fence(q, W * 2, { posts: 12, c: '#8a7a62' })); for (const s of [-1, 1]) k.at(s * (W + 14) / 2, 0, 0.2, PI, q => fence(q, W - 14, { posts: 5, c: '#8a7a62' })); for (let i = 0; i < 7; i++) k.ball(sin(i * 1.7) * 1.4, -0.16, -2.4 - i * 2, 7, 0.22, 3.6, '#7a6248', { of: 'stone' });
   // the farm in the distance: a dark house with one light on, a water tower, hills, a big moon

@@ -3575,7 +3575,7 @@ body.shop-theme-active .server-menu {
 #composer-input:disabled { cursor: not-allowed; opacity: .6; }
 .ss-textarea { width: 100%; resize: vertical; min-height: 72px; font: inherit; }
 .ss-nav-mod { margin-top: 12px; }
-.cs-slow-val { margin-left: 8px; color: var(--accent); text-transform: none; }
+.cs-slow-val { margin-left: 8px; color: var(--text-normal); text-transform: none; }
 .cs-range { width: 100%; accent-color: var(--accent); margin-top: 8px; }
 .cs-private-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .cs-private-title { font-weight: 600; color: var(--text-normal); }
@@ -4918,6 +4918,11 @@ html[data-no-shake] .wordle-row.shake { animation: none !important; }
    RULE FOR ANY AI MODEL / DEVELOPER: Settings > Accessibility > "Epilepsy mode" sets html[data-epilepsy].
    Anything that flashes, flickers, strobes or pulses brightly, today or added later, must be switched
    off here. Add your selector to the list below. */
+html[data-epilepsy] #ck-cursor.ck-blink,
+html[data-epilepsy] .vr-dot,
+html[data-epilepsy] .fgs-run i,
+html[data-epilepsy] .banner-anim,
+html[data-epilepsy] .sai-streaming-cursor::after,
 html[data-epilepsy] body.shop-anim-hue::before,
 html[data-epilepsy] body.shop-anim-holo::before,
 html[data-epilepsy] body.shop-anim-aurora::before,
@@ -4968,6 +4973,7 @@ html[data-epilepsy] .fx-equinox .fx-letters,
 html[data-epilepsy] .fx-bg-equinox.is-playing .smp-eq i,
 html[data-epilepsy] .fx-echo,
 html[data-epilepsy] .ss-live-dot { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { body.shop-anim-hue::before, body.shop-anim-holo::before, body.shop-anim-aurora::before, body.shop-anim-blackhole::after, .vr-dot { animation: none !important; } }
 html[data-epilepsy] #terminate-screen .term-flash,
 html[data-epilepsy] #terminate-screen .term-static,
 html[data-epilepsy] #music-bars { display: none !important; }
@@ -6632,7 +6638,7 @@ body.theme-light .ss-side-live {
   opacity: 0; overflow: hidden; flex-shrink: 0; cursor: pointer; position: relative; z-index: 2;
   transition: opacity .12s ease, width .12s ease, background .12s ease, color .12s ease;
 }
-.dm-row:hover .dm-close-btn, .dm-row:focus-within .dm-close-btn { width: 22px; opacity: .78; margin-left: 2px; }
+.dm-row:hover .dm-close-btn, .dm-row:is(:focus-visible, :has(:focus-visible)) .dm-close-btn { width: 22px; opacity: .78; margin-left: 2px; }
 .dm-row .dm-close-btn:hover { opacity: 1; background: rgba(255,255,255,.12); color: var(--text-normal); }
 .dm-row.has-nameplate .dm-close-btn { color: rgba(255,255,255,.85); }
 .dm-row.has-nameplate .dm-close-btn:hover { background: rgba(0,0,0,.35); color: #fff; }
@@ -6648,7 +6654,7 @@ body.is-mobile .dm-row .dm-close-btn:active { opacity: 1; background: rgba(255,2
   background: transparent; color: var(--text-faint); opacity: 0; overflow: hidden; flex-shrink: 0; cursor: pointer; position: relative; z-index: 2;
   transition: opacity .12s ease, width .12s ease, background .12s ease, color .12s ease;
 }
-.dm-row:hover .dm-pin-btn, .dm-row:focus-within .dm-pin-btn, .dm-row.pinned .dm-pin-btn { width: 22px; opacity: .78; margin-left: 2px; }
+.dm-row:hover .dm-pin-btn, .dm-row:is(:focus-visible, :has(:focus-visible)) .dm-pin-btn, .dm-row.pinned .dm-pin-btn { width: 22px; opacity: .78; margin-left: 2px; }
 .dm-row .dm-pin-btn.on { color: var(--accent); opacity: 1; }
 .dm-row .dm-pin-btn:hover { opacity: 1; background: rgba(255,255,255,.12); color: var(--text-normal); }
 .dm-row .dm-pin-btn.on:hover { color: var(--accent); }
@@ -9267,6 +9273,12 @@ body.is-mobile #buffs-foot button { width: 100%; }
   background: none; border: none; color: var(--accent); font-size: 11.5px; font-weight: 700; cursor: pointer;
 }
 .sic-more.on { display: inline-block; }
+.msg-media:focus-visible, .mt-scrub:focus-visible, [role="button"]:not(button):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* fingers need more room than a mouse: small buttons on phones can be hit a little next to them */
+body.is-mobile :is(.sic-more, .shop-sec-more-link, .privacy-secret-btn, .egg-chip, .eg-obtain-btn, .appicon-chip, .pbadge, .dm-close-btn, .shop-sec-btn, .gg-trade-fill, .price-kind button):not(.hidden) { position: relative; }
+body.is-mobile .dm-close-btn { overflow: visible; }
+body.is-mobile :is(.sic-fav, .sic-more, .shop-sec-more-link, .privacy-secret-btn, .eg-obtain-btn, .dm-close-btn)::after { content: ""; position: absolute; inset: -9px; }
+body.is-mobile :is(.egg-chip, .appicon-chip, .pbadge, .shop-sec-btn, .gg-trade-fill, .price-kind button)::after { content: ""; position: absolute; inset: -8px -2px; }
 .sic-more:hover { text-decoration: underline; }
 .shop-desc-box { max-width: 480px; width: 100%; }
 .shop-desc-text { max-height: calc(60vh / var(--ui-zoom, 1)); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; font-size: 14px; color: var(--text-normal); }

@@ -72,6 +72,8 @@ function askRules(ctx, url) {
   try { ctx.waitUntil(asked); } catch (_) {}
 }
 
+// What a request sends, always as an object: anything else (nothing, null, a number, a list) counts as empty instead of as an error.
+const bodyOf = request => request.json().then(b => (b && typeof b === 'object' && !Array.isArray(b) ? b : {}), () => ({}));
 export async function onRequest(ctx) {
   const { request, env, params } = ctx;
   ENV = env;
@@ -83,7 +85,7 @@ export async function onRequest(ctx) {
     if (!env.DISCORD_BOT_TOKEN) fail(503, 'The Discord bridge is not set up on this site yet.');
     if (route === 'pull' && request.method === 'GET') return json(await pull(env, url));
     if (request.method === 'POST') {
-      const body = await request.json().catch(() => ({}));   // sent as text/plain, so other sites can call it without a preflight
+      const body = await bodyOf(request);   // sent as text/plain, so other sites can call it without a preflight
       if (route === 'send') return json(await send(env, body, url.origin));
       if (route === 'sync') return json(await sync(env, body));
       if (route === 'verify') return json(await verify(env, body));

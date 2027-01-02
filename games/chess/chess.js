@@ -1570,7 +1570,7 @@ function sentenceFor(g) {
     case 'material': return 'Draw. Neither side can checkmate.';
     case 'agreement': return 'Draw by agreement.';
     case 'abort': return 'Game cancelled.';
-    case 'bets': return 'Game cancelled. Time ran out to choose bets.';
+    case 'bets': return 'Game canceled. Time ran out to choose bets.';
     case 'gone': return win ? `${lead(win)} won. ${other(win) === g.myColor ? 'Your' : `${name(other(win))}'s`} account was deleted.` : 'Game over.';
     case 'length': return 'Draw. The game went too long.';
     default: return result === '1/2-1/2' ? 'Draw.' : win ? `${lead(win)} won.` : 'Game over.';
@@ -2024,7 +2024,7 @@ function applyDoc(d, src, force) {
   }
   if (d.status === 'challenge') { if (!g.doc) showLobby({ highlight: g.id }); return; }
   if (d.status === 'declined' || d.status === 'cancelled') {
-    if (!g.doc) { toast(d.status === 'declined' ? 'That challenge was declined.' : 'That challenge was cancelled.'); showLobby(); }
+    if (!g.doc) { toast(d.status === 'declined' ? 'That challenge was declined.' : 'That challenge was canceled.'); showLobby(); }
     return;
   }
   if (d.status !== 'bets' && d.status !== 'active' && d.status !== 'over') return;

@@ -20,7 +20,7 @@ export const GOAL = [
 ];
 export const MOST = SLOTS * GOAL.length;
 export const TREASURE = {
-  coin: { name: 'The First Coin', text: 'Corner Savings opened with it. It was in the safe for ninety years.' }, compass: { name: 'The Captain\'s Compass', text: 'It points to the harbour, wherever you are.' }, stamp: { name: 'The Blue Stamp', text: 'One was printed upside down. This is that one.' },
+  coin: { name: 'The First Coin', text: 'Corner Savings opened with it. It was in the safe for ninety years.' }, compass: { name: 'The Captain\'s Compass', text: 'It points to the harbor, wherever you are.' }, stamp: { name: 'The Blue Stamp', text: 'One was printed upside down. This is that one.' },
   carp: { name: 'The Golden Carp', text: 'It brings luck. It hasn\'t so far.' }, lantern: { name: 'Boy with a Lantern', text: 'Oil on canvas, painted by nobody knows whom.' }, star: { name: 'The Meridian Star', text: 'A diamond as big as a fist.' },
   crown: { name: 'The Night Crown', text: 'It was on its way to a museum.' }, die: { name: 'The Master Die', text: 'Every coin in the country was struck from it.' }, heart: { name: 'The Frozen Heart', text: 'A red stone in ice that doesn\'t melt.' }, globe: { name: 'The Founders\' Globe', text: 'Solid gold. Every country is still where it was in 1790.' },
 };

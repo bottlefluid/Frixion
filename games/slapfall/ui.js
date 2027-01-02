@@ -13,7 +13,7 @@
 //   room: { of, beaten } | null (in BOT MODE: whose, and how many bots you slapped),
 //   settings: { sound: 0..1, music: 0..1, shake, camera: 0.2..3, graphics: 'lowest' | 'low' | 'medium' | 'high', names, shiftLock } }      (times in ms)
 // Menus open with their buttons only, never with a number key (the Owner's word, 2027-01-01). While one is open it keeps Esc and Tab. You can still walk and jump (slapfall.js).
-import { goOut, typingOver } from '../ocrng/pops.js';
+import { goOut, typingOver, shakeWanted } from '../ocrng/pops.js';
 import { sorted, keep, own as reordered, forget, sortable } from '../ocrng/order.js';
 import { LEVELS, LEVEL_NAMES } from '../ocrng/card.js';
 import { FREE_ICON } from '../ocrng/freecam.js';
@@ -271,7 +271,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
       const s = { sound: .8, music: .5, shake: true, camera: 1, graphics: 'medium', names: true, shiftLock: true, ...S.settings }, row = (name, c) => `<div class="sfu-row"><span>${name}</span>${c}</div>`, pct = v => `<output>${Math.round(v * 100)}%</output>`;
       return { body: `<div class="sfu-rows">${row('Sound', slide('set:sound', 0, 1, .05, s.sound, 'Sound') + pct(s.sound))}${row('Music', slide('set:music', 0, 1, .05, s.music, 'Music') + pct(s.music))}${row('Camera Speed', slide('set:camera', .2, 3, .1, s.camera, 'Camera Speed') + pct(s.camera))}
         ${row('Graphics', `<div class="sfu-pick" role="radiogroup" aria-label="Graphics">${LEVELS.map(v => `<button type="button" role="radio" aria-checked="${s.graphics === v}" data-do="graphics" data-v="${v}">${LEVEL_NAMES[v]}</button>`).join('')}</div>`)}
-        ${row('Screen Shake', flip(s.shake, 'set', 'Screen Shake', 'shake'))}${row('Show Names', flip(s.names, 'set', 'Show Names', 'names'))}${row('Shift Lock', flip(s.shiftLock, 'set', 'Shift Lock', 'shiftLock'))}${row('Menu Animations', flip(s.pops, 'set', 'Menu Animations', 'pops'))}</div>` };
+        ${shakeWanted() ? row('Screen Shake', flip(s.shake, 'set', 'Screen Shake', 'shake')) : ''}${row('Show Names', flip(s.names, 'set', 'Show Names', 'names'))}${row('Shift Lock', flip(s.shiftLock, 'set', 'Shift Lock', 'shiftLock'))}${row('Menu Animations', flip(s.pops, 'set', 'Menu Animations', 'pops'))}</div>` };
     },
     daily() {
       const d = S.daily || { day: 0, ready: false, nextAt: 0 }, done = d.ready || d.day || !S.daily ? d.day : DAILY.length, C = [['#C8452F', '#7F2618'], ['#2F8F86', '#195650'], ['#D9A02B', '#8D6110'], ['#6E8B45', '#435828'], ['#33446E', '#17213A']];

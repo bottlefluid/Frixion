@@ -14,6 +14,8 @@
 //   hud    there all the time: only enter() moves it. off: a selector that also counts as hidden. t: another duration (ms)
 // Nothing moves with the switch off, in Epilepsy mode or with reduced motion; then everything is there at once, as before.
 const KEY = 'frixion.games.pops', HIDE = '.hidden, [hidden]', LOOK = { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] };
+// Settings > Accessibility > Reduce screen shake (or Epilepsy mode) is on: then no game shakes the picture.
+export const shakeWanted = () => { try { return !window.shakeAllowed || !!window.shakeAllowed(); } catch (e) { return true; } };
 export function popsWanted() { try { return localStorage.getItem(KEY) !== '0'; } catch (e) { return true; } }
 const still = () => document.documentElement.hasAttribute('data-epilepsy') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const popsOn = () => popsWanted() && !still();

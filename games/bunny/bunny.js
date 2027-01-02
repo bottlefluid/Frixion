@@ -10,7 +10,7 @@
 // ============================================================
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { LEVEL_NAMES, why, LOWEST, startLevel, levelPicked, begin, begun, each, tidy, makeGl, lowRatio, warm, onLost, gaveUp, leave, plain } from '../ocrng/card.js';
-import { createPops, popsWanted, setPops, typingOver } from '../ocrng/pops.js';
+import { createPops, popsWanted, setPops, typingOver, shakeWanted } from '../ocrng/pops.js';
 import { createTurn } from '../ocrng/turn.js';
 import { wholeScreen } from '../ocrng/phone.js';
 import { createWorld, SUN } from './scene.js';
@@ -153,7 +153,7 @@ function panel(kind) {
   const g = G, s = g.settings, el = $q('.bn-box'), round = kind === 'pause'; g.box = kind; el.classList.remove('hidden');
   el.innerHTML = `<div class="bn-sheet" role="dialog" aria-label="${round ? 'Pause menu' : 'Settings'}"><div class="bn-sheet-top"><h3>${round ? 'The round goes on' : 'Settings'}</h3>${round ? '' : `<button type="button" class="bn-x" data-bn="box-close" aria-label="Close">${X}</button>`}</div>${round ? '<div class="bn-two"><button type="button" class="bn-play" data-bn="on">Keep playing</button><button type="button" class="bn-do" data-bn="quit">End round</button></div>' : ''}
   <label class="bn-set"><span>Sound</span><input type="range" min="0" max="100" value="${floor(s.sound * 100)}" data-set="sound"></label><label class="bn-set"><span>Camera speed</span><input type="range" min="30" max="200" value="${floor(s.camera * 100)}" data-set="camera"></label>
-  <div class="bn-set"><span>Screen shake</span><button type="button" class="bn-switch" role="switch" aria-checked="${s.shake}" aria-label="Screen shake" data-bn="shake"><i></i></button></div><div class="bn-set"><span>Menu animations</span><button type="button" class="bn-switch" role="switch" aria-checked="${popsWanted()}" aria-label="Menu animations" data-bn="pops"><i></i></button></div>${round ? '' : `<div class="bn-set is-wide"><span>Graphics</span><div class="bn-seg">${LEVELS.map(l => `<button type="button" data-level="${l}" aria-pressed="${s.graphics === l}">${LEVEL_NAMES[l]}</button>`).join('')}</div></div>`}</div>`;
+  ${shakeWanted() ? `<div class="bn-set"><span>Screen shake</span><button type="button" class="bn-switch" role="switch" aria-checked="${s.shake}" aria-label="Screen shake" data-bn="shake"><i></i></button></div>` : ''}<div class="bn-set"><span>Menu animations</span><button type="button" class="bn-switch" role="switch" aria-checked="${popsWanted()}" aria-label="Menu animations" data-bn="pops"><i></i></button></div>${round ? '' : `<div class="bn-set is-wide"><span>Graphics</span><div class="bn-seg">${LEVELS.map(l => `<button type="button" data-level="${l}" aria-pressed="${s.graphics === l}">${LEVEL_NAMES[l]}</button>`).join('')}</div></div>`}</div>`;
 }
 function unpanel() { const g = G; g.box = null; $q('.bn-box').classList.add('hidden'); if (g.mode === 'round') grab(); }
 function clicks(e) {
@@ -212,7 +212,7 @@ function trigger(dt) {
   let n = 0; while (g.cool <= 0 && h.ammo > 0 && n < 5) { h.ammo--; n++; g.cool += a.gap; shot(h, a, n === 1); } if (n) { g.press = 0; show(); }
 }
 function shot(h, a, loud) {
-  const g = G, cam = g.world.camera, aim = h.held.s.aim > .75 && !h.held.g.noAim, k = g.still || !g.settings.shake ? .35 : 1; if (loud) { h.held.shoot(h.ammo === 0); g.sfx.play(h.id); } g.kick.up += a.up * RAD * (aim ? .7 : 1) * k * (.85 + random() * .3); g.kick.side += (random() - .5) * a.up * RAD * .7 * k; g.shots = (g.shots || 0) + 1;
+  const g = G, cam = g.world.camera, aim = h.held.s.aim > .75 && !h.held.g.noAim, k = g.still || !g.settings.shake || !shakeWanted() ? .35 : 1; if (loud) { h.held.shoot(h.ammo === 0); g.sfx.play(h.id); } g.kick.up += a.up * RAD * (aim ? .7 : 1) * k * (.85 + random() * .3); g.kick.side += (random() - .5) * a.up * RAD * .7 * k; g.shots = (g.shots || 0) + 1;
   const wide = spread(a, aim); cam.updateMatrixWorld(); O.copy(cam.position); g.bloom = min(1, g.bloom + (a.auto ? .16 : .5)); const muzzle = muzzleAt(h);
   if (a.blast) { DIR.set(0, 0, -1).applyQuaternion(cam.quaternion); const hit = g.rabbits.ray(O, DIR, 120, .05), w = g.field.ray(O, DIR, 120), t = hit && hit.t < w.t ? hit.t : w.t; g.bits.rocket(h.held.parts.rocket, muzzle, P2.copy(O).addScaledVector(DIR, t).clone(), p => boom(p, a)); g.rabbits.scare(g.p.x, g.p.z, 7); return; }
   for (let i = 0; i < (a.shots || 1); i++) { const r = Math.sqrt(random()) * wide, f = random() * PI * 2; DIR.set(cos(f) * tan(r), sin(f) * tan(r), -1).normalize().applyQuaternion(cam.quaternion); bullet(a, DIR, muzzle, i); }
@@ -236,7 +236,7 @@ function boom(p, a) {
   const g = G; g.bits.boom(p, 1); const d = hypot(p.x - g.p.x, p.z - g.p.z); g.sfx.play('boom', { ...from(p), volume: clamp(1.25 - d / 60, .35, 1) }); shake(clamp(2.4 - d * .09, .3, 2.2)); let any = false;
   for (const b of g.rabbits.list) { if (!b.on || b.up < -.3) continue; const q = hypot(b.x - p.x, b.z - p.z); if (q < a.blast) { any = true; hurt(b, a.dmg * (1 - q / a.blast) + 30, P2.set(b.x - p.x, 0, b.z - p.z).normalize().clone(), V3(b.x, b.y + .3, b.z)); } } if (any) mark(true); g.rabbits.scare(p.x, p.z, 14);
 }
-function shake(k) { const g = G, c = g.kick; if (g.still || !g.settings.shake) return; c.vp -= .32 * k; c.vr += (random() - .5) * .6 * k; }
+function shake(k) { const g = G, c = g.kick; if (g.still || !g.settings.shake || !shakeWanted()) return; c.vp -= .32 * k; c.vr += (random() - .5) * .6 * k; }
 const SCOPE = {
   mil: `<svg viewBox="-100 -100 200 200"><path d="M-100 0H-46M46 0H100M0 100V46M0 -100V-46" stroke="#000" stroke-width="2.200"/><path d="M-46 0H46M0 -46V46" stroke="#000" stroke-width=".42"/>${[-4, -3, -2, -1, 1, 2, 3, 4].map(i => `<ellipse cx="${i * 9.500}" cy="0" rx=".85" ry=".6"/><ellipse cy="${i * 9.500}" cx="0" ry=".85" rx=".6"/>`).join('')}</svg>`,
   pgo: `<svg viewBox="-100 -100 200 200"><path d="M-52 0H52M0 -14V60" stroke="#000" stroke-width=".6"/>${[-5, -4, -3, -2, -1, 1, 2, 3, 4, 5].map(i => `<path d="M${i * 9.500} 0v${i % 5 ? 3 : 5}" stroke="#000" stroke-width=".6"/>`).join('')}${[1, 2, 3, 4].map(i => `<path d="M-${11 - i * 1.500} ${i * 13}H${11 - i * 1.500}" stroke="#000" stroke-width=".6"/><text x="13" y="${i * 13 + 1.800}">${i + 1}</text>`).join('')}<path d="M-78 44H-44M-78 30C-66 38 -56 41 -44 42" fill="none" stroke="#000" stroke-width=".6"/>${[2, 3, 4, 5].map((n, i) => `<text x="${-78 + i * 9}" y="${27 + i * 3.600}">${n}</text>`).join('')}</svg>`,
@@ -300,7 +300,7 @@ function look(dt, t = 0) {
   }
   // recoil: a push up that comes back most of the way, and shakes
   const k = g.kick, y0 = g.cam.yaw, p0 = g.cam.pitch, r = 1 - exp(-dt * 24), up = k.up * r, si = k.side * r; g.turn.tick(dt, g.cam, -1.45, 1.4); k.up -= up; k.side -= si; g.cam.pitch = clamp(g.cam.pitch - up, -1.45, 1.4); g.cam.yaw += si; k.back = (k.back || 0) + up * .72; const b = k.back * (1 - exp(-dt * (g.fire ? 2.2 : 6))); k.back -= b; g.cam.pitch += b;
-  for (let left = dt; left > 0; left -= .008) { const h = min(left, .008); k.vp += (-k.p * 420 - k.vp * 26) * h; k.vr += (-k.r * 420 - k.vr * 26) * h; k.p += k.vp * h; k.r += k.vr * h; } g.dip = near(g.dip || 0, 0, 9, dt); const h = g.guns.get(g.gun), a = ARMS[g.gun], held = h.held, bob = g.still || !g.settings.shake ? 0 : min(1, g.speed / 6) * (g.p.air ? 0 : 1); g.bob = near(g.bob || 0, bob, 8, dt); const st = g.p.step * PI;
+  for (let left = dt; left > 0; left -= .008) { const h = min(left, .008); k.vp += (-k.p * 420 - k.vp * 26) * h; k.vr += (-k.r * 420 - k.vr * 26) * h; k.p += k.vp * h; k.r += k.vr * h; } g.dip = near(g.dip || 0, 0, 9, dt); const h = g.guns.get(g.gun), a = ARMS[g.gun], held = h.held, bob = g.still || !g.settings.shake || !shakeWanted() ? 0 : min(1, g.speed / 6) * (g.p.air ? 0 : 1); g.bob = near(g.bob || 0, bob, 8, dt); const st = g.p.step * PI;
   E.set(-g.cam.pitch + k.p, g.cam.yaw, k.r); MENU.q.setFromEuler(E); MENU.p.set(g.p.x, g.p.y + TALL - g.dip + abs(sin(st)) * .035 * g.bob, g.p.z); c.position.copy(MENU.p); c.quaternion.copy(MENU.q);
   const aim = g.aiming && !g.box && !held.busy && !g.running && g.begun ? 1 : 0, eye = held.g.noAim ? aim : soft(clamp(held.s.aim, 0, 1)); let f = 70 + (a.zoom - 70) * (held.g.noAim ? (g.zoomK = near(g.zoomK || 0, eye, 9, dt)) : a.scope ? (held.s.aim > .86 ? 1 : eye * .3) : eye); if (g.running) g.wideK = near(g.wideK || 0, 5, 7, dt); else g.wideK = near(g.wideK || 0, 0, 7, dt); f += g.wideK;
   if (u < 1 && g.from) { c.position.lerpVectors(g.from.p, MENU.p, u); c.position.y += sin(u * PI) * .8; c.quaternion.slerpQuaternions(g.from.q, MENU.q, u); f = g.from.f + (f - g.from.f) * u; } lens(c, f); n.position.copy(c.position); n.quaternion.copy(c.quaternion); lens(n, GUNFOV);

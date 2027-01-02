@@ -20,7 +20,7 @@ import { createFx } from './fx.js';
 import { createCannon } from './cannon.js';
 import { gloveModel } from './gloves.js';
 import { createUi, POPS } from './ui.js';
-import { createPops, popsWanted, setPops, typingOver } from '../ocrng/pops.js';
+import { createPops, popsWanted, setPops, typingOver, shakeWanted } from '../ocrng/pops.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
 import { LEVEL_NAMES, why, isLow, startLevel, levelPicked, begin, begun, each, tidy, makeGl, setLevel, shadows, lowRatio, LOWEST, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
@@ -820,7 +820,7 @@ function camera(dt) {
     if (Math.abs(c.kp) + Math.abs(c.kr) + Math.abs(c.vp) + Math.abs(c.vr) < 0.002) c.kp = c.kr = c.vp = c.vr = 0; cam.rotateX(c.kp); cam.rotateZ(c.kr);
   }
 }
-function kick(dx, dz, k) { const g = G, c = g.cam; if (g.still || !g.settings.shake) return; const side = dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw), ahead = -dx * Math.sin(c.yaw) - dz * Math.cos(c.yaw); c.vp -= (0.55 + 0.35 * Math.abs(ahead)) * k; c.vr -= side * 1.1 * k; c.kp ||= 1e-5; }
+function kick(dx, dz, k) { const g = G, c = g.cam; if (g.still || !g.settings.shake || !shakeWanted()) return; const side = dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw), ahead = -dx * Math.sin(c.yaw) - dz * Math.cos(c.yaw); c.vp -= (0.55 + 0.35 * Math.abs(ahead)) * k; c.vr -= side * 1.1 * k; c.kp ||= 1e-5; }
 
 // ---------------- the loop ----------------
 const ENV = { camPos: null, focus: null, now: 0 }, IN = { x: 0, z: 0, jump: false, press: false, face: null };

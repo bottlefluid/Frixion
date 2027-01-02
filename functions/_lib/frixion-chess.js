@@ -323,7 +323,7 @@ export async function chessRoute(env, b, deps) {
     { const sd = sideOf(d, me.name); if (sd && d.auth && d.auth[sd] && u.authUid !== d.auth[sd]) fail(404, 'Game not found.'); }
     let fields = null, extra = [], fin = null, late = null;
     if (action === 'accept' || action === 'decline' || action === 'cancel') {
-      if (d.status !== 'challenge') fail(409, d.status === 'cancelled' ? 'They cancelled that challenge.' : 'That challenge was already answered.');
+      if (d.status !== 'challenge') fail(409, d.status === 'cancelled' ? 'They canceled that challenge.' : 'That challenge was already answered.');
       if (now - (Number(d.at) || 0) >= CHALLENGE_MS) fail(409, 'That challenge expired.');
       if (action === 'cancel') {
         if (d.from !== me.name) fail(403, 'Only the sender can cancel it.');

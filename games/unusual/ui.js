@@ -4,6 +4,7 @@ import { LEVELS, LEVEL_NAMES } from '../ocrng/card.js';
 import { FREE_ICON } from '../ocrng/freecam.js';
 import { createInvites } from '../ocrng/invites.js';
 import { ITEMS, ITEM, SHOP, FLOORS, FX, DO, FOR, bonusOf, stop, signOf } from './rules.js';
+import { shakeWanted } from '../ocrng/pops.js';
 
 const svg = (d, box = 40) => `<svg viewBox="0 0 ${box} ${box}" aria-hidden="true">${d}</svg>`, R = (x, y, w, h, c, r = 0) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${c}"/>`, O = (x, y, r, c, q = r) => `<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${q}" fill="${c}"/>`, D = (d, c, s = 0, l = '') => `<path d="${d}" fill="${s ? 'none' : c}"${s ? ` stroke="${c}" stroke-width="${s}" stroke-linecap="round" stroke-linejoin="round"` : ''} ${l}/>`;
 const CAP = svg(`${Array.from({ length: 14 }, (_, i) => O(20 + Math.cos(i / 14 * 6.283) * 15.5, 20 + Math.sin(i / 14 * 6.283) * 15.5, 3.4, '#b8362e')).join('')}${O(20, 20, 16, '#d8443a')}${O(20, 20, 10.5, '#fff3e0')}${D('M24.500 15.500a6.500 6.500 0 1 0 0 9', '#d8443a', 3.2)}`);
@@ -60,7 +61,7 @@ export function createUi(g, UI) {
       return `${a.length ? `<h3>To hold</h3><div class="ue-list">${a.map(thing).join('')}</div>` : ''}${b.length ? `<h3>Always on</h3><div class="ue-list">${b.map(i => card(i, `<span class="ue-own">${i.kind === 'ride' ? 'Until you die' : ''}</span>`)).join('')}</div>` : ''}${l.length ? '' : '<p class="ue-hint">You have no items.</p>'}<dl class="ue-stats">${stat('Floors survived', g.save.floors)}${stat('Most in a row', g.save.best)}${stat('Bottlecaps earned', g.save.total)}</dl>`;
     }],
     invite: ['Invite friends', () => '<div data-invites></div>'],
-    settings: ['Settings', () => `${slider('sound', 'Sounds', 0, 1, 0.05)}${slider('camera', 'Camera speed', 0.2, 3, 0.1)}<div class="ue-set"><span>Graphics</span><div class="ue-seg" role="radiogroup">${LEVELS.map(v => `<button type="button" role="radio" aria-checked="${g.settings.graphics === v}" data-gfx="${v}">${LEVEL_NAMES[v]}</button>`).join('')}</div></div>${flip('shake', 'Screen shake')}${flip('names', 'Names over players')}${flip('pops', 'Menu animations')}${g.touch ? '' : flip('shiftLock', 'Shift Lock')}`],
+    settings: ['Settings', () => `${slider('sound', 'Sounds', 0, 1, 0.05)}${slider('camera', 'Camera speed', 0.2, 3, 0.1)}<div class="ue-set"><span>Graphics</span><div class="ue-seg" role="radiogroup">${LEVELS.map(v => `<button type="button" role="radio" aria-checked="${g.settings.graphics === v}" data-gfx="${v}">${LEVEL_NAMES[v]}</button>`).join('')}</div></div>${shakeWanted() ? flip('shake', 'Screen shake') : ''}${flip('names', 'Names over players')}${flip('pops', 'Menu animations')}${g.touch ? '' : flip('shiftLock', 'Shift Lock')}`],
   };
   // ---------------- the Owner's panel ----------------
   const V = { tab: 'me', secs: 60, who: null, name: '', amount: '', reset: null, busy: false }, chip = (attr, text, on, more = '') => `<button type="button" class="ue-chip${on ? ' on' : ''}" ${attr}${V.busy ? ' disabled' : ''}>${text}${more}</button>`;

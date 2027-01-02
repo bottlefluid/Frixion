@@ -54,6 +54,7 @@ export function createEquinoxCinematic(scene, center, from) {
   const shock = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, side: THREE.DoubleSide, depthWrite: false }));
   shock.rotation.x = -Math.PI / 2; shock.position.y = 0.5; shock.scale.setScalar(0.001); g.add(shock);
   const flash = glowSprite('#ffffff', 0.001, 1); flash.position.y = 3; g.add(flash);
+  const calm = document.documentElement.hasAttribute('data-epilepsy');   // (Epilepsy mode: no white picture)
   let t = 0, theta = 0;
   const camFrom = from.clone(), top = new THREE.Vector3(0, 40, 6), close = new THREE.Vector3(0, 9, 17);
   return {
@@ -79,7 +80,7 @@ export function createEquinoxCinematic(scene, center, from) {
         star.scale.setScalar(4 + e * 70); star.rotation.z = m * 0.35; star.material.opacity = 1 - Math.max(0, m - 2) / 1.6;
         star2.scale.setScalar(2 + e * 52); star2.rotation.z = Math.PI / 8 - m * 0.25; star2.material.opacity = (1 - Math.max(0, m - 2) / 1.6) * 0.8;
         shock.scale.setScalar(1 + m * 60); shock.material.opacity = Math.max(0, 1 - m / 1.4);
-        flash.scale.setScalar(Math.max(0.001, Math.sin(Math.min(1, m / 0.7) * Math.PI) * 60)); flash.material.opacity = Math.max(0, 1 - m / 0.9);
+        flash.scale.setScalar(Math.max(0.001, Math.sin(Math.min(1, m / 0.7) * Math.PI) * 60)); flash.material.opacity = Math.max(0, 1 - m / 0.9) * (calm ? 0.15 : 1);
       }
       return t < EQUINOX_LENGTH;
     },

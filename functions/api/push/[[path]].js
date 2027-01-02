@@ -35,6 +35,8 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 class Fail extends Error { constructor(status, message) { super(message); this.status = status; } }
 const fail = (status, message) => { throw new Fail(status, message); };
 
+// What a request sends, always as an object: anything else (nothing, null, a number, a list) counts as empty instead of as an error.
+const bodyOf = request => request.json().then(b => (b && typeof b === 'object' && !Array.isArray(b) ? b : {}), () => ({}));
 export async function onRequest({ request, env, params }) {
   ENV = env;
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
@@ -43,7 +45,7 @@ export async function onRequest({ request, env, params }) {
     if (route === 'info' && request.method === 'GET') return json(await info(env));
     if (!env.VAPID_PRIVATE_KEY) fail(503, 'Push notifications aren\'t set up on this site yet.');
     if (route === 'send' && request.method === 'POST') {
-      const body = await request.json().catch(() => ({}));   // sent as text/plain, so other sites can call it without a preflight
+      const body = await bodyOf(request);   // sent as text/plain, so other sites can call it without a preflight
       return json(await send(env, body, new URL(request.url).origin));
     }
     return json({ error: 'Not found.' }, 404);
@@ -140,7 +142,7 @@ const rankOf = u => (u.owner === true ? 3 : u.coowner === true ? 2 : u.op === tr
 async function batchRead(env, paths, fields) {
   const names = paths.map(p => fsName(env, p));
   const r = await dbFetch(env, `${fsBase(env)}:batchGet`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ documents: names, mask: { fieldPaths: fields } }) }).catch(() => null);
+    body: JSON.stringify(fields ? { documents: names, mask: { fieldPaths: fields } } : { documents: names }) }).catch(() => null);
   if (!r || !r.ok) return null;
   const got = new Map();
   for (const x of (await r.json().catch(() => [])) || []) if (x.found) got.set(x.found.name, decFields(x.found.fields));
@@ -162,12 +164,9 @@ function pingAnywayOk(env, sender, senderRank, path) {
 }
 // (noView: those of them who can't see the channel. Only Frixion's Owner and Co-Owners, who see every channel, stay in.)
 async function notDisturbing(env, uids, sender, senderRank, bypassDnd = false, noView = new Set()) {
-  const [profiles, blocks] = await Promise.all([
-    batchRead(env, uids.map(u => `users/${u}`), ['dnd', 'owner', 'coowner', 'op']),
-    batchRead(env, uids.map(u => `users/${u}/meta/blocks`), ['list']),
-  ]);
+  const both = await batchRead(env, [...uids.map(u => `users/${u}`), ...uids.map(u => `users/${u}/meta/blocks`)], ['dnd', 'owner', 'coowner', 'op', 'list']), blocks = both && both.slice(uids.length);
   return uids.filter((u, i) => {
-    const p = profiles && profiles[i];
+    const p = both && both[i];
     if (noView.has(u) && rankOf(p || {}) < 2) return false;
     if (!bypassDnd && p && p.dnd === true) return false;
     const list = blocks && blocks[i] && Array.isArray(blocks[i].list) ? blocks[i].list : [];
@@ -264,16 +263,17 @@ async function send(env, { kind, id, sid, cid, tid, mid, uid, part, after }, ori
     path = tid ? `servers/${sid}/threads/${tid}/messages/${mid}` : `servers/${sid}/channels/${cid}/messages/${mid}`;
   } else fail(400, 'Something is missing.');
 
-  const m = await fsGet(env, path);
+  // the message, who wrote it and where it stands, in one read
+  const got = await batchRead(env, [path, `users/${uid}`, ...(convo ? [convo] : [`servers/${sid}`, `servers/${sid}/channels/${cid}`, ...(tid ? [`servers/${sid}/threads/${tid}`] : [])])]);
+  if (!got) fail(502, 'Could not read Frixion.');
+  const [m, sender, c, channel, thread = null] = got, server = c;
   if (!m) fail(404, 'That message no longer exists.');
   if (m.uid !== uid || (m.system && m.system !== 'call') || m.ext) return { ok: true, skipped: 'not theirs' };
   if (!m.createdAt || Math.abs(Date.now() - m.createdAt) > 2 * 60000) return { ok: true, skipped: 'old' };
 
-  const sender = await fsGet(env, `users/${uid}`, ['username', 'displayName', 'avatarUrl', 'owner', 'coowner', 'op']);
   const body = preview(m), icon = iconOf(sender, origin);
   let to = [], note, mute, noView = new Set();
   if (kind === 'dm' || kind === 'gdm') {
-    const c = await fsGet(env, convo, ['participants', 'name']);
     if (!c || !(c.participants || []).includes(uid)) return { ok: true, skipped: 'not in it' };
     to = c.participants.filter(p => p !== uid);
     mute = `${kind}:${id}`;
@@ -281,11 +281,6 @@ async function send(env, { kind, id, sid, cid, tid, mid, uid, part, after }, ori
       ? { title: nameOf(sender, uid), body, icon, tag: mute, open: { type: 'dm', id, other: uid } }
       : { title: c.name || 'Group message', body: `${nameOf(sender, uid)}: ${body}`, icon, tag: mute, open: { type: 'gdm', id } };
   } else {
-    const [server, channel, thread] = await Promise.all([
-      fsGet(env, `servers/${sid}`, ['name', 'members', 'nicknames', 'ownerId', 'roles', 'memberRoles']),
-      fsGet(env, `servers/${sid}/channels/${cid}`, ['name', 'overwrites', 'visibleToRoles']),
-      tid ? fsGet(env, `servers/${sid}/threads/${tid}`, ['name', 'channelId', 'private', 'members']) : null,
-    ]);
     if (!server || !channel || !(server.members || []).includes(uid)) return { ok: true, skipped: 'not in it' };
     if (tid && (!thread || thread.channelId !== cid)) return { ok: true, skipped: 'another channel' };
     // (a message sent with /raw mentions nobody: its text is shown exactly as typed)
@@ -310,13 +305,13 @@ async function send(env, { kind, id, sid, cid, tid, mid, uid, part, after }, ori
     note = { title: `${nick || nameOf(sender, uid)} (${where}, ${server.name || 'server'})`, body, icon, tag: `msg:${mid}`, open: { type: 'ch', sid, cid, tid: tid || null } };
   }
   if (!to.length) return { ok: true, sent: 0 };
-  // Do Not Disturb (v4.60, bypassed by /ping pingAnyway), and blocks (v4.61): nobody who turned it on, or blocked the sender, gets a push
-  to = await notDisturbing(env, to, uid, rankOf(sender || {}), m.pingAnyway === true && pingAnywayOk(env, uid, rankOf(sender || {}), path), noView);
-  if (!to.length) return { ok: true, sent: 0, quiet: true };
-
   // (the message is only marked as sent when somebody has a device to send it to: marking it is a write, and everybody in the chat gets it)
-  const devices = await subsOf(env, to);
+  let devices = await subsOf(env, to);
   if (!devices.length) return { ok: true, sent: 0 };
+  // Do Not Disturb (v4.60, bypassed by /ping pingAnyway), and blocks (v4.61): nobody who turned it on, or blocked the sender, gets a push
+  const ready = new Set(await notDisturbing(env, to.filter(u => devices.some(d => d.uid === u)), uid, rankOf(sender || {}), m.pingAnyway === true && pingAnywayOk(env, uid, rankOf(sender || {}), path), noView));
+  devices = devices.filter(d => ready.has(d.uid));
+  if (!devices.length) return { ok: true, sent: 0, quiet: true };
   if ((await claim(env, path)) !== part + 1) return { ok: true, skipped: 'taken' };
   return toDevices(env, devices, note, mute, to.length, part, after);
 }

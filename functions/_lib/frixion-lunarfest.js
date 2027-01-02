@@ -58,7 +58,7 @@ export const RIDDLES = [
   ['I get shorter the longer I stand, and I cry while I shine.', 'A candle', 'A snowman', 'A star', 'A lamp post'],
   ['You buy me to eat, but you never eat me.', 'A plate', 'Rice', 'A cookbook', 'Salt'],
   ['I carry my house through the rain and I\'m never in a hurry.', 'A snail', 'A mail carrier', 'A turtle dove', 'A tent'],
-  ['I\'m black when you buy me, red when you use me, grey when you throw me out.', 'Charcoal', 'Ink', 'A pan', 'Pepper'],
+  ['I\'m black when you buy me, red when you use me, gray when you throw me out.', 'Charcoal', 'Ink', 'A pan', 'Pepper'],
   ['I drink ink and leave tracks on paper.', 'A brush', 'A squid', 'A crow', 'A stamp'],
   ['I have a hundred legs at the parade and still need people to walk.', 'A dragon dance dragon', 'A centipede', 'A table', 'A train'],
   ['I\'m light as a feather, but nobody can hold me for ten minutes.', 'Your breath', 'A bubble', 'A cloud', 'Snow'],

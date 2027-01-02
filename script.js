@@ -1559,13 +1559,13 @@ const SHOP_THEMES = [
   { id: 'copper', name: 'Copper', desc: 'Warm metallic copper tones.', price: 175, bg: ['#120903', '#28180b', '#6b3b10'], accent: '#cc6622', accent2: '#ee8844' },
   { id: 'rose', name: 'Rose', desc: 'Dusty rose and mauve.', price: 175, bg: ['#1a0e12', '#2a161d', '#4a2834'], accent: '#e8a0b4', accent2: '#f4c2d0' },
   { id: 'ice', name: 'Ice', desc: 'Crisp pale ice blue.', price: 150, bg: ['#051014', '#10242c', '#466177'], accent: '#88ddff', accent2: '#aaeeff' },
-  { id: 'ash', name: 'Ash', desc: 'Minimal grey on black.', price: 100, bg: ['#0e0e0e', '#1b1b1b', '#393939'], accent: '#aaaaaa', accent2: '#cccccc' },
+  { id: 'ash', name: 'Ash', desc: 'Minimal gray on black.', price: 100, bg: ['#0e0e0e', '#1b1b1b', '#393939'], accent: '#aaaaaa', accent2: '#cccccc' },
   { id: 'neonpink', name: 'Neon Pink', desc: 'Electric hot pink neon.', price: 225, bg: ['#1c0611', '#340720', '#810060'], accent: '#ff00aa', accent2: '#ff33cc' },
   { id: 'neonblue', name: 'Neon Blue', desc: 'Electric cobalt neon.', price: 225, bg: ['#060619', '#000f35', '#003989'], accent: '#0066ff', accent2: '#2288ff' },
   { id: 'amber', name: 'Amber', desc: 'Warm amber orange glow.', price: 175, bg: ['#100a01', '#251a03', '#654600'], accent: '#ff9900', accent2: '#ffaa22' },
   { id: 'wine', name: 'Wine', desc: 'Deep crimson wine red.', price: 175, bg: ['#18050d', '#300d1c', '#4b0930'], accent: '#990033', accent2: '#cc0044' },
   { id: 'coffee', name: 'Coffee', desc: 'Rich warm brown tones.', price: 125, bg: ['#100a05', '#241912', '#4e3c2e'], accent: '#aa7744', accent2: '#cc9966' },
-  { id: 'storm', name: 'Storm', desc: 'Dark stormy blue grey.', price: 175, bg: ['#00040e', '#151c28', '#394259'], accent: '#4466aa', accent2: '#5577cc' },
+  { id: 'storm', name: 'Storm', desc: 'Dark stormy blue gray.', price: 175, bg: ['#00040e', '#151c28', '#394259'], accent: '#4466aa', accent2: '#5577cc' },
   { id: 'fire', name: 'Fire', desc: 'Intense fire red and orange.', price: 200, bg: ['#1a0500', '#460c00', '#944b00'], accent: '#ff3300', accent2: '#ff5500' },
   { id: 'void', name: 'Void', desc: 'Pure black with white.', price: 150, bg: ['#000000', '#030303', '#161616'], accent: '#ffffff', accent2: '#dddddd' },
   { id: 'sakura', name: 'Sakura', desc: 'Cherry blossom pink on lavender.', price: 200, bg: ['#1c1220', '#2d1a33', '#55305e'], accent: '#ffb7d5', accent2: '#ffd6e8' },
@@ -2116,7 +2116,7 @@ function _ensureGsr() {
     const anim = price >= 2500 ? thAnims[idx % thAnims.length] : null;
     themes.push({
       id: 'gsr_th_' + pad4(idx),
-      name: `${thAdj[Math.floor(i / thNoun.length)]} ${thNoun[i % thNoun.length]}`,
+      name: idx === 7 ? 'Crimson Chasm' : `${thAdj[Math.floor(i / thNoun.length)]} ${thNoun[i % thNoun.length]}`,   // (Crimson Rift is another theme)
       desc: col.d,
       price,
       bg: [c1, c2, c3],
@@ -3073,14 +3073,14 @@ const UPDATES = [
     notes: [
       'The ____X____ aura fights like him. M1: his sword. Z: his shield, which blocks hits from the front for as long as you hold it (an axe knocks it down for 5 seconds). X: his axe. C: an enchanted golden apple that heals you to full over time and gives 8 golden hearts that take damage first. V: the Spearmace: pick who to lock on to, then wind charge, pearl, wind charge, pearl, and down on them for 80 damage. F: a spear lunge, once a second.',
       '____X____ is much tougher: 1,000 health, then 2,500 after his Totem of Undying. His spear lunge has no cooldown, so once you have hit him he can lunge across the island after you. He is easier to hit, and he hits more often.',
-      '____X____ and team null look like Minecraft players now, with armour that matches the reference skin: black trims, with a white chestplate on X, red on the general and black on the soldiers. Their shields are full size, held at the side and raised to block.',
+      '____X____ and team null look like Minecraft players now, with armor that matches the reference skin: black trims, with a white chestplate on X, red on the general and black on the soldiers. Their shields are full size, held at the side and raised to block.',
       'Every lunge has a real spear lunge sound.',
       '『EQUINOX』 is now 1 in a trillion. Everyone who had it got 『LEGACY EQUINOX』 instead (the Equinox from before) in the Special tab of Aura Storage. It can\'t be rolled.',
       'New mutations: Frozen (Snowy), Infernal (Hell), Celestial (Heaven), Voidborn (Null and Limbo) and Prismatic (anywhere, rarely). The Owner can equip any aura with any mutation in Admin, Me.',
       'PvP is in Settings now (Miscellaneous), and Settings has its own button on the left, like Sol\'s.',
       'Typing / and then something that isn\'t a command sends it in chat, slash included.',
       'The Owner can give auras, like Sol\'s admins: any aura, any mutation, any amount, to one player (in Admin, Players) or to everyone online. Players who are on get it immediately, everyone else the next time they play.',
-      'A new aura picker for the Admin panel: search all the auras, filter by tier or Special, see each name in its own colours with its odds, pick a mutation and an amount.',
+      'A new aura picker for the Admin panel: search all the auras, filter by tier or Special, see each name in its own colors with its odds, pick a mutation and an amount.',
       'OpFun, the Owner\'s fun mode (Admin, Me): no cooldowns on anything, from aura moves to rolling.',
       'When the ____X____ fight ends, team null and the portal disappear immediately, and X goes after his death. Rejoining after he died no longer gives the reward twice.',
       'Fixed an error when closing the game.',
@@ -3097,7 +3097,7 @@ const UPDATES = [
       '『HALLOWED』 can be equipped again (its info panel crashed), and its black wings show now.',
       'Three very large auras rarer than 『EQUINOX』: 『ABYSSAL CROWN』 (1 in 4.4 billion), 『CELESTIAL THRONE』 (1 in 7.8 billion) and 『ETERNITY』 (1 in 12 billion).',
       'Bigger buttons in the same places as Sol\'s: Auras, Index, Items, Quests and Menu down the left side with their names, and a bigger Roll button.',
-      'X and team null wear their armour like Minecraft: the helmet, chestplate, sleeves and boots stick out from a black body, with the face and forearms showing black.',
+      'X and team null wear their armor like Minecraft: the helmet, chestplate, sleeves and boots stick out from a black body, with the face and forearms showing black.',
       'The Owner can set a player\'s roll count in Admin, Players, to put back lost progress. The Me button finds your own account.',
     ] },
   { v: '4.40', date: '2026-10-27', title: 'Overcontrol RNG 2.3: the ____X____ raid, a faster game, and titles like Sol\'s',
@@ -3111,7 +3111,7 @@ const UPDATES = [
       'Potions moved to the bottom right, like Sol\'s. Hover (or tap) one to see what it does. Only 6 show until you press the + button.',
       'Leaderboard titles like Sol\'s: your title and its little picture show under your name on the leaderboard. Pick it in Settings, Leaderboard Titles. Titles no longer float over your head.',
       'The chat has a Server tab (Roblox calls it Global) for everyone\'s rare rolls. Server roll messages can be turned off in Settings, Miscellaneous.',
-      '____X____ and team null wear the exact trims from the reference pictures, are black under their armour, and hold their shields at their side like in Minecraft. The general\'s chestplate trims are red. The ____X____ aura is just called ____X____.',
+      '____X____ and team null wear the exact trims from the reference pictures, are black under their armor, and hold their shields at their side like in Minecraft. The general\'s chestplate trims are red. The ____X____ aura is just called ____X____.',
       'The Owner\'s Admin panel has its own button now, with Sol\'s-style tiles, a Players tab that can wipe all of someone\'s data, and buttons to summon or send away ____X____.',
     ] },
   { v: '4.39', date: '2026-10-27', title: 'Overcontrol RNG 2.2: 『EQUINOX』 like Sol\'s, first person and instant rolls',
@@ -3122,13 +3122,13 @@ const UPDATES = [
       'The buff bar shows one icon per potion with a count, instead of one icon per bottle.',
       'First person: zoom all the way in with the scroll wheel, a pinch on phones, or the I and O keys (I zooms in, O zooms out).',
       'The camera turns much faster, and the sensitivity slider in Settings, Controls goes up to 8x.',
-      'Teleport effects: blink moves, portals and doors leave a beam of your aura\'s colour where you vanish and where you land.',
+      'Teleport effects: blink moves, portals and doors leave a beam of your aura\'s color where you vanish and where you land.',
       'Aura Storage, Collection and Inventory: the [ Information ] panel stays put while you scroll, like Sol\'s.',
       'Events and codes in the Admin panel are for the Frixion Owner only now, not Co-Owners.',
     ] },
   { v: '4.38', date: '2026-10-27', title: 'Overcontrol RNG 2.1: gears, raids, Halloween and an island map',
     notes: [
-      'The map is an island now, like Sol\'s: dirt cliffs, sandy beaches and ocean all around. The mountain is brown dirt and grey rock with snow on top, and there are a lot more trees.',
+      'The map is an island now, like Sol\'s: dirt cliffs, sandy beaches and ocean all around. The mountain is brown dirt and gray rock with snow on top, and there are a lot more trees.',
       'Gears: Jake\'s Workshop, north of the plaza, builds gears from your auras. Wear one in each hand. Right hand gears give luck and speed (Luck Glove, Solar Device, Exo Gauntlet, up to the Heavenly Device). Left hand gears change the bonus roll (Darkshader, Gravitational Device, The Thing and more).',
       'Raids: during Sandstorms, The Crawler bursts out of the sand in the Pit, east of the plaza. Everyone fights it together. Aura moves hurt it, anyone can punch it, and red rings show where to dodge. Beating it gives Raid Potions and maybe a Potion of the Dune.',
       'Achievements (40) with rewards and titles. Every 10 achievements give +5% luck permanently. Pick a title in Settings, Miscellaneous, and it shows under your name.',
@@ -3613,6 +3613,10 @@ const BATCHES = [
     'HELLDIVE says plainly when it can\'t do something and only calls a thing done when it is done. It knows every update, setting, command, item and game.',
     'Chats and the Shop are read from the server once instead of twice, so Frixion uses less data.',
     'Clicking the name of a field puts the cursor into it, every switch has a name for screen readers, and small gray text is easier to read.',
+    'Frixion\'s pages and settings work with the keyboard: Tab goes through the rows, tabs and buttons, Enter presses them, and Tab stays inside an open window. Small buttons are easier to hit on phones.',
+    'Reduce screen shake in Settings, Accessibility counts in the 3D games too, and Epilepsy mode turns off the flashes in Overcontrol RNG.',
+    'You can no longer fall out of the Main Hall or through the ground at the end of the corn field in Unusual Events.',
+    'Notifications for new messages go out faster.',
   ] },
   { date: '2027-01-01', notes: [
     'Sapphire runs on new models and answers better. If one is busy, another one answers.',
@@ -4117,6 +4121,31 @@ document.addEventListener('click', e => {
 window.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.keyCode === 229 || (e.isComposing && !/Android/i.test(navigator.userAgent)))) e.stopImmediatePropagation(); }, true);
 document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('md-spoiler')) { e.preventDefault(); e.target.classList.add('revealed'); }
+});
+// Rows and icons that aren't real buttons (role="button"): Enter and Space press them, as long as nothing lies over them and
+// they were reached with Tab (Space after a mouse click must not press the same row again).
+let byTab = false;
+window.addEventListener('pointerdown', () => { byTab = false; }, true);
+// In an open window Tab goes around inside it, not to what lies underneath.
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Tab') return;
+  byTab = true;
+  const open = [...document.querySelectorAll('.modal-overlay:not(.hidden)')].filter(m => m.offsetWidth), at = document.activeElement;
+  if (!open.length || e.ctrlKey || e.altKey || e.metaKey) return;
+  const top = open.reduce((a, b) => ((+getComputedStyle(b).zIndex || 0) >= (+getComputedStyle(a).zIndex || 0) ? b : a));
+  if (at && at !== document.body && !top.contains(at) && !at.closest('#app, .modal-overlay')) return;   // (HELLDIVE, a call or a menu over the window)
+  const can = [...top.querySelectorAll('button, input, select, textarea, a[href], iframe, [tabindex]')].filter(x => !x.disabled && x.tabIndex >= 0 && x.offsetWidth && getComputedStyle(x).visibility !== 'hidden');
+  if (!can.length) return;
+  const i = can.indexOf(at);
+  if (i < 0 && top.contains(at)) return;
+  if (i < 0 || (e.shiftKey ? i === 0 : i === can.length - 1)) { e.preventDefault(); can[e.shiftKey ? can.length - 1 : 0].focus(); }
+}, true);
+document.addEventListener('keydown', e => {
+  const t = e.target;
+  if (!byTab || (e.key !== 'Enter' && e.key !== ' ') || e.defaultPrevented || e.repeat || e.isComposing || !t.matches || !t.matches('[role="button"][tabindex]:not(button)')) return;
+  const r = t.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  if (!top || !(t.contains(top) || top.contains(t))) return;
+  e.preventDefault(); t.click();
 });
 
 // A message's text as it shows: formatted, or exactly as typed when it was sent with /raw (v4.60).
@@ -5851,6 +5880,7 @@ if ($('rpc-share-toggle')) $('rpc-share-toggle').onchange = async (e) => {
 function openModal(id) {
   const el = $(id);
   clearTimeout(el._closeT); el.classList.remove('sheet-closing');   // reopened while still sliding away
+  if (byTab && el.classList.contains('hidden')) el._from = document.activeElement;   // (opened with the keyboard: closing goes back there)
   el.classList.remove('hidden');
 }
 function closeModal(id) {
@@ -5872,7 +5902,9 @@ function closeModal(id) {
     el._closeT = setTimeout(() => { el.classList.add('hidden'); el.classList.remove('sheet-closing'); }, 230);
     return;
   }
+  const from = el._from; el._from = null;
   el.classList.add('hidden');
+  if (byTab && from && from.isConnected && from.offsetWidth) from.focus();
 }
 // Discord-style confirmation dialog, replacing the browser's native
 // confirm() for anything destructive (delete server/channel/role, kick,
@@ -6556,7 +6588,7 @@ async function renderIpsPane(kept) {
   tagNetworks(ips);
   ipsCache = groupNetworks(ips);
   const shown = ipsCache.filter(x => !q || [x.label, ...x.ids, ...x.members.map(m => m.tag), ...x.accounts].join(' ').toLowerCase().includes(q)).sort((a, b) => b.seen - a.seen);
-  list.innerHTML = shown.map(x => `<div class="admin-row ${x.ids.includes(adminSelectedIp) ? 'on' : ''}" data-ip="${esc(x.id)}">
+  list.innerHTML = shown.map(x => `<div class="admin-row ${x.ids.includes(adminSelectedIp) ? 'on' : ''}" role="button" tabindex="0" data-ip="${esc(x.id)}">
       <span class="dev-ico">${NET_ICON}</span>
       <span class="ar-name">${esc(x.label || 'Unknown')}${netTagHTML(x)}<small class="dev-sub">${plural(x.accounts.length, 'account')} · ${plural(x.devices.length, 'device')}${x.ids.length > 1 ? ' · ' + plural(x.ids.length, 'address', 'addresses') : ''}${x.ids.includes(myIpId) ? ' · yours' : ''}</small></span>
       ${x.allBanned ? '<span class="ban-tag">Banned</span>' : x.ban ? '<span class="ban-tag">Partly banned</span>' : ''}
@@ -6668,7 +6700,7 @@ async function renderDevicesPane(kept) {
     const n = g.accounts.length;
     const linked = !g.anyBanned && g.accounts.some(a => bannedAccounts.has(a));
     const on = g.members.some(m => m.id === adminSelectedDevice);
-    return `<div class="admin-row ${on ? 'on' : ''}" data-d="${esc(g.members[0].id)}">
+    return `<div class="admin-row ${on ? 'on' : ''}" role="button" tabindex="0" data-d="${esc(g.members[0].id)}">
       <span class="dev-ico">${DEVICE_ICON}</span>
       <span class="ar-name">${esc(g.name)}<small class="dev-sub">${esc(browsersLabel(g))} · ${n} account${n === 1 ? '' : 's'}</small></span>
       ${g.allBanned ? '<span class="ban-tag">Banned</span>' : g.anyBanned ? '<span class="ban-tag">Partly banned</span>' : ''}${linked ? '<span class="ban-tag mute-tag" title="Shares an account with a banned device">Linked</span>' : ''}
@@ -9992,7 +10024,7 @@ function renderDMRows() {
       const rk = 'dm:' + dm.id;
       row.dataset.room = rk;
       row.dataset.dmId = dm.id;
-      row.className = 'dm-row' + (currentDMId === dm.id ? ' active' : '') + (isConversationUnread(dm) ? ' unread' : '') + (nameplate ? ' has-nameplate' : '') + (myPinnedDMs.includes(rk) ? ' pinned' : '');
+      row.className = 'dm-row' + (currentDMId === dm.id ? ' active' : '') + (isConversationUnread(dm) ? ' unread' : '') + (nameplate ? ' has-nameplate' : '') + (myPinnedDMs.includes(rk) ? ' pinned' : ''); row.tabIndex = 0; row.setAttribute('role', 'button');
       row.innerHTML = nameplateBgHTML(nameplate) +
         avatarHTML(32, p.avatarColor, initials(p.username), computeDisplayStatus(otherUid), p.avatarUrl, p.equippedDecoration, otherUid, p.equippedMask, typersIn('dm', dm).includes(otherUid)) +
         `<div class="dm-copy"><span class="dm-name">${nameSpan(gapUnderscores(esc(displayNameOf(p))))}${premiumStar(p)}${roleTag(p)}${botTag(p)}</span><span class="dm-preview">${esc(previewForMessage(dm.lastMessage || conversationPreviewCache.get(`dms:${dm.id}`)))}</span></div>` +
@@ -10005,7 +10037,7 @@ function renderDMRows() {
       const g = c;
       const rk = 'gdm:' + g.id;
       row.dataset.room = rk;
-      row.className = 'dm-row' + (currentGroupDMId === g.id ? ' active' : '') + (isConversationUnread(g) ? ' unread' : '') + (myPinnedDMs.includes(rk) ? ' pinned' : '');
+      row.className = 'dm-row' + (currentGroupDMId === g.id ? ' active' : '') + (isConversationUnread(g) ? ' unread' : '') + (myPinnedDMs.includes(rk) ? ' pinned' : ''); row.tabIndex = 0; row.setAttribute('role', 'button');
       row.innerHTML = groupIconHTML(g, 32, typersIn('gdm', g).length > 0) + `<div class="dm-copy"><span class="dm-name">${esc(groupDMDisplayName(g))}</span><span class="dm-preview">${esc(previewForMessage(g.lastMessage || conversationPreviewCache.get(`groupDMs:${g.id}`), true))}</span></div>` +
         (typeof ssIsRoomLive === 'function' && ssIsRoomLive(rk) ? '<span class="ss-side-live">LIVE</span>' : '') +
         `<span class="dm-time">${esc(shortAgo(timeValue(g.updatedAt)))}</span>` + pinBtn(rk);
@@ -10383,7 +10415,7 @@ function renderBannerSwatches(current) {
   const clearSelected = () => wrap.querySelectorAll('.swatch').forEach(s => s.classList.remove('selected'));
   const makeSwatch = (bg, locked) => {
     const sw = document.createElement('div');
-    sw.className = 'swatch' + (current === bg ? ' selected' : '') + (locked ? ' locked-swatch' : '');
+    sw.className = 'swatch' + (current === bg ? ' selected' : '') + (locked ? ' locked-swatch' : ''); sw.tabIndex = 0; sw.setAttribute('role', 'button');
     sw.style.background = bg;
     if (locked) {
       sw.innerHTML = `<span class="swatch-lock">${icon('shield')}</span>`;
@@ -10614,7 +10646,7 @@ async function renderProfileLoans(username, isSelf, isBot) {
       text = l.status === 'gift' ? `${name(l.from)} gifted ${fmtOrbs(l.amount)} Orbs to ${name(l.to)}.`
         : l.status === 'paid' ? `${name(l.to)} paid back ${fmtOrbs(l.amount)} Orbs to ${name(l.from)}${l.late ? ', late' : ''}.`
         : l.status === 'denied' ? `${name(l.from)} denied a request for ${fmtOrbs(l.amount)} Orbs.`
-        : l.status === 'ended' ? `The loan of ${fmtOrbs(l.amount)} Orbs from ${name(l.from)} ended, because that account was deleted.` : `${name(l.to)} cancelled a request for ${fmtOrbs(l.amount)} Orbs.`;
+        : l.status === 'ended' ? `The loan of ${fmtOrbs(l.amount)} Orbs from ${name(l.from)} ended, because that account was deleted.` : `${name(l.to)} canceled a request for ${fmtOrbs(l.amount)} Orbs.`;
     }
     return `<div class="loan-row ${cls}" data-loan="${esc(l.id)}"><div class="loan-text">${text}${note}</div>${act ? `<div class="loan-acts">${act}</div>` : ''}</div>`;
   });
@@ -11230,7 +11262,7 @@ function cloudinaryPost(endpoint, formData, onProgress, stallMs = UPLOAD_STALL_M
     const xhr = new XMLHttpRequest();
     let timer = null, sent = false;
     const arm = (ms, msg) => { clearTimeout(timer); timer = setTimeout(() => { xhr.abort(); reject(new Error(msg)); }, ms); };
-    const stallMsg = 'The upload stalled and was cancelled. Check your connection and try again. Big files can take a while.';
+    const stallMsg = 'The upload stalled and was canceled. Check your connection and try again. Big files can take a while.';
     xhr.open('POST', endpoint);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) onProgress(Math.min(100, Math.round(e.loaded / e.total * 100)));
@@ -12118,7 +12150,7 @@ function friendRowHTML(username, kind) {
   }
   return `<div class="friend-row">
     ${avatarHTML(36, p.avatarColor, initials(p.username), computeDisplayStatus(username), p.avatarUrl, p.equippedDecoration, username, p.equippedMask)}
-    <span class="friend-row-text"><span class="friend-row-name" data-openprofile="${esc(username)}">${nameSpan(esc(displayNameOf(p)))}${premiumStar(p)}${roleTag(p)}${botTag(p)}</span>${kind === 'friend' && activityOf(username) ? `<span class="friend-row-act">${esc(activityLine(activityOf(username)))}</span>` : ''}</span>
+    <span class="friend-row-text"><span class="friend-row-name" role="button" tabindex="0" data-openprofile="${esc(username)}">${nameSpan(esc(displayNameOf(p)))}${premiumStar(p)}${roleTag(p)}${botTag(p)}</span>${kind === 'friend' && activityOf(username) ? `<span class="friend-row-act">${esc(activityLine(activityOf(username)))}</span>` : ''}</span>
     <span class="friend-row-actions">${actions}</span>
   </div>`;
 }
@@ -13487,7 +13519,7 @@ function renderChannelRows(channels) {
     const restricted = isChannelPrivate(c);
     const rk = currentServerId ? 'ch:' + currentServerId + ':' + c.id : '';
     const row = document.createElement('div'), voice = isVoiceChannel(c), canEdit = keepsPerm(c, currentServerData, 'manageChannels');
-    row.className = 'channel-row' + (voice ? ' is-voice' : '') + (currentChannelId === c.id && !currentThreadId ? ' active' : '');
+    row.className = 'channel-row' + (voice ? ' is-voice' : '') + (currentChannelId === c.id && !currentThreadId ? ' active' : ''); row.tabIndex = 0; row.setAttribute('role', 'button');
     row.dataset.cid = c.id;
     if (rk) row.dataset.room = rk;
     row.innerHTML = `<span class="hash">${voice ? VOICE_ICON : '#'}</span><span class="cname">${esc(c.name)}</span>` +
@@ -15350,7 +15382,7 @@ async function renderMemberPanel(members, ownerId, server) {
     // shown-then-refused.
     const showGear = canManageMembers && uid !== myUid && uid !== ownerId;
     return `
-    <div class="member-row" data-u="${esc(uid)}">
+    <div class="member-row" role="button" tabindex="0" data-u="${esc(uid)}">
       ${avatarHTML(32, p.avatarColor, initials(p.username), disp, p.avatarUrl, p.equippedDecoration, uid, p.equippedMask)}
       <span class="mname${disp !== 'offline' ? ' online-name' : ''}"${nameStyle(p, roleColor)}>${nameSpan(nameText(p, gapUnderscores(esc(displayNameOf(p)))))}${premiumStar(p)}${roleTag(p, true)}${botTag(p)}${ownerCrown(uid, ownerId)}${vanishedListFor(vanishData).includes(uid) && (uid === myUid || isOwner) ? `<span class="vanish-tag" title="${uid === myUid ? 'Only you and other owners can see you here' : 'Vanished. Only owners and co-owners can see this'}">Vanished</span>` : ''}${titleTag(p)}${memberActHTML(uid)}</span>
       ${topRole && topRole.color ? roleChipHTML(topRole) : ''}
@@ -15782,15 +15814,15 @@ function messageLineHTML(m, canDelete) {
   const effectiveCanDel = canDelete || !!m.venionDeleted;
   html += `<div class="msg-row-wrap${m.sticker ? ' is-sticker' : ''}">` + bodyHTML +
     `<span class="msg-hover-actions">` +
-    (!m.venionDeleted ? `<span class="hover-icon-btn react-btn" title="Add Reaction">${icon('smiley')}</span>` : '') +
-    (!m.venionDeleted ? `<span class="hover-icon-btn reply-msg" title="Reply">${icon('reply')}</span>` : '') +
-    (canForward(m) ? `<span class="hover-icon-btn forward-msg" title="Forward Message">${icon('forward')}</span>` : '') +
-    (!m.ephemeral && !m.venionDeleted ? `<span class="hover-icon-btn bookmark-msg${bookmarked ? ' on' : ''}" title="${bookmarked ? 'Remove Bookmark' : 'Save Message'}">${icon('bookmark')}</span>` : '') +
-    ((m.text || m.venionDeletedText) ? `<span class="hover-icon-btn copy-msg" title="Copy Text">${icon('copy')}</span>` : '') +
-    (canThread ? `<span class="hover-icon-btn thread-msg" title="Create Thread">${THREAD_ICON}</span>` : '') +
-    (canEditThis ? `<span class="hover-icon-btn edit-msg" title="Edit">${icon('edit')}</span>` : '') +
-    (pinnable && canPin(m) ? `<span class="hover-icon-btn pin-msg${m.pinned ? ' on' : ''}" title="${m.pinned ? 'Unpin' : 'Pin Message'}">${icon('pin')}</span>` : '') +
-    (effectiveCanDel ? `<span class="hover-icon-btn del-msg" title="${m.venionDeleted ? 'Delete from Venion log' : 'Delete'}">${icon('trash')}</span>` : '') +
+    (!m.venionDeleted ? `<span role="button" class="hover-icon-btn react-btn" title="Add Reaction">${icon('smiley')}</span>` : '') +
+    (!m.venionDeleted ? `<span role="button" class="hover-icon-btn reply-msg" title="Reply">${icon('reply')}</span>` : '') +
+    (canForward(m) ? `<span role="button" class="hover-icon-btn forward-msg" title="Forward Message">${icon('forward')}</span>` : '') +
+    (!m.ephemeral && !m.venionDeleted ? `<span role="button" class="hover-icon-btn bookmark-msg${bookmarked ? ' on' : ''}" title="${bookmarked ? 'Remove Bookmark' : 'Save Message'}">${icon('bookmark')}</span>` : '') +
+    ((m.text || m.venionDeletedText) ? `<span role="button" class="hover-icon-btn copy-msg" title="Copy Text">${icon('copy')}</span>` : '') +
+    (canThread ? `<span role="button" class="hover-icon-btn thread-msg" title="Create Thread">${THREAD_ICON}</span>` : '') +
+    (canEditThis ? `<span role="button" class="hover-icon-btn edit-msg" title="Edit">${icon('edit')}</span>` : '') +
+    (pinnable && canPin(m) ? `<span role="button" class="hover-icon-btn pin-msg${m.pinned ? ' on' : ''}" title="${m.pinned ? 'Unpin' : 'Pin Message'}">${icon('pin')}</span>` : '') +
+    (effectiveCanDel ? `<span role="button" class="hover-icon-btn del-msg" title="${m.venionDeleted ? 'Delete from Venion log' : 'Delete'}">${icon('trash')}</span>` : '') +
     `</span></div>`;
   // the message a thread started from links to it, with how many replies it has
   if (m.thread && m.thread.id && currentView === 'channel' && !currentThreadId) {
@@ -22280,9 +22312,9 @@ function populateSettings() {
   swatchWrap.innerHTML = '';
   AVATAR_COLORS.forEach(c => {
     const sw = document.createElement('div');
-    sw.className = 'swatch' + (myProfile.avatarColor === c ? ' selected' : '');
+    sw.className = 'swatch' + (myProfile.avatarColor === c ? ' selected' : ''); sw.tabIndex = 0; sw.setAttribute('role', 'button'); sw.setAttribute('aria-label', 'Color ' + c);
     sw.style.background = c;
-    sw.onclick = async () => { await db.collection('users').doc(myUid).update({ avatarColor: c }); };
+    sw.onclick = () => db.collection('users').doc(myUid).update({ avatarColor: c }).catch(() => toast('Could not save your color.', 'error'));
     swatchWrap.appendChild(sw);
   });
 
@@ -24888,7 +24920,7 @@ function renderBuffs() {
       + (d.id === 'grace' ? '<button type="button" class="bf-go" data-bf-ref>Get your code</button>' : '') + '</div>';
   };
   const extra = {
-    giving: ['<ol class="bf-steps"><li>Open someone\'s profile and go to their Wishlist.</li><li>Buy them something. All three buffs start at I.</li><li>Buy something for at least as much before they run out. They go up a tier, with its full time.</li></ol><div class="bf-how">Something cheaper gives part of the time back. At the highest tier nothing changes until it runs out. Cancelling a gift ends all three.</div>', ''],
+    giving: ['<ol class="bf-steps"><li>Open someone\'s profile and go to their Wishlist.</li><li>Buy them something. All three buffs start at I.</li><li>Buy something for at least as much before they run out. They go up a tier, with its full time.</li></ol><div class="bf-how">Something cheaper gives part of the time back. At the highest tier nothing changes until it runs out. Canceling a gift ends all three.</div>', ''],
     gambling: ['', '<div class="bf-how">These pay on top of a result and never change it. In Blackjack they work at a fifth.</div>'],
     permanent: ['', plain('Factory Discount', donated >= FACTORY_FULL_ORBS ? 'Maxed out' : `${Math.floor(donated).toLocaleString()} / ${FACTORY_FULL_ORBS.toLocaleString()} Orbs donated`, 'Donate Orbs to the factory in Shop > Delivery.', Math.min(100, Math.floor(donated / FACTORY_FULL_ORBS * 100)),
       [[donated > 0, '1% off every Shop item for every 10,000 Orbs, up to 10%', `${FACTORY_FULL_ORBS.toLocaleString()} Orbs`]])],
@@ -28513,7 +28545,7 @@ const SHOP_EDIT_EXTRA_FIELDS = {
   ],
   masks: item => [
     ...(decoEmojiLayers(item).length ? [{ path: 'emojis', label: 'Emoji layout', type: 'emoji-layout', full: true }] : []),
-    { path: 'mask', label: 'Full avatar mask (untick to move it back to Decorations)', type: 'checkbox' },
+    { path: 'mask', label: 'Full avatar mask (turn off to move it back to Decorations)', type: 'checkbox' },
   ],
   themes: () => [colorField('bg.0', 'Color 1'), colorField('bg.1', 'Color 2'), colorField('bg.2', 'Color 3'), colorField('accent', 'Accent'), colorField('accent2', 'Accent 2')],
   // every color the item has, 2 to 8, like the makers (v4.68, request 61: this showed only the first 3, or 2)
@@ -29619,7 +29651,7 @@ function drawAdminList() {
   const q = ($(activeAdminSearchEl()).value || '').toLowerCase(), users = adminUsers.filter(u => !q || u.username.toLowerCase().includes(q));
   list.innerHTML = users.map(u => {
     const ban = banStatus(u);
-    return `<div class="admin-row ${adminSelectedUser === u.username ? 'on' : ''}" data-u="${esc(u.username)}">
+    return `<div class="admin-row ${adminSelectedUser === u.username ? 'on' : ''}" role="button" tabindex="0" data-u="${esc(u.username)}">
       ${avatarHTML(30, u.avatarColor, initials(u.username), null, u.avatarUrl)}
       <span class="ar-name">${esc(u.username)}</span>
       ${roleTag(u)}${ban.banned ? '<span class="ban-tag">Banned</span>' : ''}${muteStatus(u).muted ? '<span class="ban-tag mute-tag">Muted</span>' : ''}${u.terminated && u.terminated.mode === 'real' ? '<span class="ban-tag">Terminating</span>' : ''}

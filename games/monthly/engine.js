@@ -26,7 +26,7 @@ import { createCloset, createHand } from './hand.js';
 import { createSound } from './sound.js';
 import { createRoom } from './room.js';
 import { createUi, POPS } from './ui.js';
-import { createPops, popsWanted, setPops, typingOver } from '../ocrng/pops.js';
+import { createPops, popsWanted, setPops, typingOver, shakeWanted } from '../ocrng/pops.js';
 import { createPerson, createRunner, createTrack, dress, cleanLook } from '../slapfall/player.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
@@ -187,9 +187,9 @@ async function playAs({ fresh = false, room = null, group = null, wait = false, 
     if (was === 'play') { g.mode = 'play'; save(true); end(); g.mode = 'going'; } if (g.game) { g.room = g.rooms.game; g.party = group && group.length ? new Set(group) : null; } if (API().friends) { const l = await API().friends().catch(() => []); friends.list = new Set(l.map(f => f.uid)); }
     g.joinedAt = now(); g.early1 = new Map(); g.lost1 = null; if (room) { for (let i = 0; ; i++) try { await g.room.join(room, { name: g.me.name, look: g.look || 0 }); break; } catch (e) { if (!wait || i > 14 || G !== g) throw e; await sleep(900); } g.hostName = (g.room.roster[room] || {}).name || room; for (let i = 0; i < 40 && !g.early1.size && !g.lost1; i++) await sleep(100); }
     if ((g.party || open) && !room) await openRoom(false).catch(() => {}); await waitReady(); if (G !== g || g.closed) return; if (room && g.lost1) throw Object.assign(new Error(overText(g, g.lost1)), { said: true }); if (g.game) place(false);
-    if (fresh) { g.unsent = null; const f = await ask('fresh').catch(() => null); if (g.save1) { g.save1.blob = null; g.save1.wiped = (f && f.wiped) || Date.now() + (g.skew || 0); } try { localStorage.removeItem(kept()); } catch (e) {} } if (!room && !fresh && !(performance.now() - g.readAt < 20000)) { await fresh1(g); if (G !== g) return; } const data = room || fresh ? null : lastSave(); if (!room) { g.saw = Math.max(wrote1(g.save1 && g.save1.blob), (data && data.t) || 0); g.claim = performance.now() - g.readAt < 30000; }
+    if (fresh) { g.unsent = null; const f = await ask('fresh').catch(() => null); if (g.save1) { g.save1.blob = null; g.save1.wiped = (f && f.wiped) || Date.now() + (g.skew || 0); } try { localStorage.removeItem(kept()); } catch (e) {} } if (G !== g || g.closed) return; if (!room && !fresh && !(performance.now() - g.readAt < 20000)) { await fresh1(g); if (G !== g || g.closed) return; } const data = room || fresh ? null : lastSave(); if (!room) { g.saw = Math.max(wrote1(g.save1 && g.save1.blob), (data && data.t) || 0); g.claim = performance.now() - g.readAt < 30000; }
     g.mode = 'play'; g.p.root.visible = !g.spec.own; g.cam.near = undefined; g.dirty = !room; g.savedAt = performance.now() - (room ? 0 : 116000); g.spec.start(g, data && data.w, room ? 'guest' : 'own'); if (room) for (const [k, d] of g.early1) g.spec.state(g, k, d); g.early1 = null; if (room) chat(`monthly/rooms/${room}/chat`); else if (g.room.on && g.spec.opened) g.spec.opened(g); if (g.game) g.ui.play(); else g.ui.title(false); g.ui.show(); ask('play', room ? { host: room } : {}).catch(() => {}); if (!room && g.lost1) goOn(g.lost1);
-  } catch (e) { console.error(e); if (G !== g) return; g.room.leave(); if (g.chat) { g.chat.destroy(); g.chat = null; } for (const uid of [...g.others.keys()]) remove(uid); g.veil.to = 0; if (g.game) home(); else { g.mode = 'title'; g.ui.title(true); } throw e; }
+  } catch (e) { if (G !== g || g.closed) return; console.error(e); g.room.leave(); if (g.chat) { g.chat.destroy(); g.chat = null; } for (const uid of [...g.others.keys()]) remove(uid); g.veil.to = 0; if (g.game) home(); else { g.mode = 'title'; g.ui.title(true); } throw e; }
   await frames(3); if (G === g) { g.veil.to = 0; g.lockFree = false; }
 }
 function end() { const g = G; g.spec.leave && g.spec.leave(g); g.free.stop(true); for (const uid of [...g.others.keys()]) remove(uid); if (g.chat) { g.chat.destroy(); g.chat = null; } g.room.leave(); hold(null); endEmote(); setLock(false); g.p.root.visible = false; }
@@ -250,6 +250,9 @@ function you(dt, t) {
   if (g.ride) { g.ride.drive(dt, IN); } else {
     const fly = g.own.fly && !g.rooted; if (fly !== !!p.free) { p.float(fly, { x: 0, z: 0, r: 1200, low: -60, high: 400 }); if (!fly) p.airT = 1; } if (fly) { IN.y = (IN.jump ? 1 : 0) + dz * Math.sin(g.cam.pitch) * s; const c = 1 - Math.abs(dz) * (1 - Math.cos(g.cam.pitch)); IN.x *= c; IN.z *= c; }
     if (g.spec.move) g.spec.move(g, IN, dt); if (!g.still1) p.move(dt, IN);
+    // Out of the world (that should never happen): back to where you last stood.
+    const w = g.firm; if (!w || w.world !== g.world || Math.abs(p.pos.x - w.lx) + Math.abs(p.pos.y - w.ly) + Math.abs(p.pos.z - w.lz) > 40) g.firm = { world: g.world, x: p.pos.x, y: p.pos.y, z: p.pos.z }; else if (p.ground && !p.free) { w.x = p.pos.x; w.y = p.pos.y; w.z = p.pos.z; } else if (!p.free && p.pos.y < w.y - 240) { p.put(w.x, w.y + 0.2, w.z, p.yaw); }
+    g.firm.lx = p.pos.x; g.firm.ly = p.pos.y; g.firm.lz = p.pos.z;
   }
   const run = Math.hypot(p.vel.x, p.vel.z), act = g.pose ?? p.act, size = g.own.size * g.size, sc = g.p.root.scale; sc.setScalar(sc.x + (size - sc.x) * (1 - Math.exp(-dt * 8))); g.act = act;
   g.p.animate(dt, t, { speed: !g.ride && p.moving ? run : 0, act: g.ride ? 0 : act, emote: g.ride ? null : g.emote1 || null, lean: p.moving && !g.ride ? run / 24 * 0.07 : 0, tilt: clamp(-p.turn * 0.012, -0.12, 0.12) * (p.moving ? 1 : 0), ground: p.ground ? 0 : 1 }); if (g.ride) g.ride.sit(g.p, dt); g.hand.tick(dt, !!g.emote1 || !!g.ride); g.p.place(p.pos, p.yaw, p.lag, g.camera.position);
@@ -265,7 +268,7 @@ function camera(dt) {
   const reach = walk.ray(AT, D, c.dist); c.near = c.near === undefined || reach < c.near ? reach : c.near + (reach - c.near) * (1 - Math.exp(-dt * 6)); cam.position.copy(AT).addScaledVector(D, Math.max(1, Math.min(c.near, c.dist) - 0.4)); if (g.world.land) cam.position.y = Math.max(cam.position.y, g.ground(cam.position.x, cam.position.z) + 0.6); cam.lookAt(AT); const body = cam.position.distanceTo(AT) > 2.7 * small; if (g.p.root.visible !== body) g.p.root.visible = body; shake(dt);
 }
 function shake(dt) { const g = G, c = g.cam, cam = g.camera; if (!(c.kp || c.kr)) return; for (let l = Math.min(dt, 0.1); l > 0; l -= 0.008) { const h = Math.min(l, 0.008); c.vp += (-c.kp * 420 - c.vp * 26) * h; c.vr += (-c.kr * 420 - c.vr * 26) * h; c.kp += c.vp * h; c.kr += c.vr * h; } if (Math.abs(c.kp) + Math.abs(c.kr) + Math.abs(c.vp) + Math.abs(c.vr) < 0.002) c.kp = c.kr = c.vp = c.vr = 0; cam.rotateX(c.kp); cam.rotateZ(c.kr); }
-function kick(k) { const g = G, c = g.cam; if (g.still || !g.settings.shake) return; c.vp -= 0.7 * k; c.vr += (Math.random() - 0.5) * 1.4 * k; c.kp ||= 1e-5; }
+function kick(k) { const g = G, c = g.cam; if (g.still || !g.settings.shake || !shakeWanted()) return; c.vp -= 0.7 * k; c.vr += (Math.random() - 0.5) * 1.4 * k; c.kp ||= 1e-5; }
 // where the mouse (or with Shift Lock and on a phone the middle of the picture) points: { from, way }. While the right button turns the
 // camera the mouse is held too, but stays where it was. (Its place is in page pixels: ui-scale.js has already divided it by uiZoom.)
 const middle = () => { const g = G; return g.lock || g.touch || !g.mouse || !!document.pointerLockElement && !(g.turning && !g.spec.aim && !g.free.on); };

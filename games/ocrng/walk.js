@@ -21,8 +21,23 @@ export function createWalk(land, solids) {
     pos.z = from.z; half(pos, x1 - from.x, 0, from.y, o, y1 + o.step);
     const dz = z1 - from.z; pos.z += dz; half(pos, 0, dz, from.y, o, y1 + o.step);
     if (land.ground(pos.x, pos.z) > pos.y + (o.lift ? o.step : 0) + 0.001 || (Math.abs(pos.x - x1) + Math.abs(pos.z - z1) > 1.4 && open(from, y1, o))) { pos.x = from.x; pos.y = y1; pos.z = from.z; res.wall = true; res.up = 0; }   // (never into a cliff, and nothing throws you away from a place where you fit: then you stay there)
+    const off = Math.max(Math.abs(pos.x - x1), Math.abs(pos.z - z1)) > 0.4;   // (pushed further than what was looked at)
+    if (off) { list.length = 0; solids.near(Math.min(from.x, pos.x) - m, Math.min(from.z, pos.z) - m, Math.max(from.x, pos.x) + m, Math.max(from.z, pos.z) + m, b => { if (b.max.y > pos.y && b.min.y < pos.y + o.h + o.step) list.push(b); }); }
+    if ((off || res.wall || Math.abs(x1 - from.x) + Math.abs(dz) > 1) && through(from, pos, o)) { pos.x = from.x; pos.y = y1; pos.z = from.z; res.wall = true; res.up = 0; }   // (something you stand in pushed you out on the far side of a wall)
     if (res.up > 0) { const f = Math.max(y1, floor(pos.x, pos.y, pos.z, o.r)); if (f < pos.y) { pos.y = f; res.up = f - y1; } }   // (pushed off the step you were lifted onto: then you're not on it, or you'd hang in the air there)
     return res;
+  }
+  // Is a wall between the two places, with each of them on another side of it?
+  function through(p, q, o) {
+    for (const b of list) {
+      if (b.water || q.y >= b.max.y - 0.001 || q.y + o.h <= b.min.y + 0.02) continue;
+      let x1, z1, x2, z2, hx, hz;
+      if (b.ry) { const ax = p.x - b.x, az = p.z - b.z, bx = q.x - b.x, bz = q.z - b.z; x1 = ax * b.c - az * b.s; z1 = ax * b.s + az * b.c; x2 = bx * b.c - bz * b.s; z2 = bx * b.s + bz * b.c; hx = b.hx; hz = b.hz; }
+      else { const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2; x1 = p.x - cx; z1 = p.z - cz; x2 = q.x - cx; z2 = q.z - cz; hx = (b.max.x - b.min.x) / 2; hz = (b.max.z - b.min.z) / 2; }
+      if (x1 * x2 < 0 && Math.abs(x1) >= hx && Math.abs(x2) >= hx && Math.abs(z1 + (z2 - z1) * x1 / (x1 - x2)) < hz) return true;
+      if (z1 * z2 < 0 && Math.abs(z1) >= hz && Math.abs(z2) >= hz && Math.abs(x1 + (x2 - x1) * z1 / (z1 - z2)) < hx) return true;
+    }
+    return false;
   }
   function open(p, y, o) { for (const b of list) if (y < b.max.y - 0.001 && y + o.h > b.min.y + 0.02 && pushOut(b, p.x, p.z, o.r)) return false; return true; }
   // Up there your head would be in something that is above it now: that is no step but a wall.
