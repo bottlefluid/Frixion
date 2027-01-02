@@ -12,7 +12,7 @@ const S = 300000000, M = 600000000, L = 1200000000;     // GubbyCoin units, as i
 export const OCTOBER = {
   id: '2027-10', name: 'Hollow Manor', month: 'October', theme: 'manor', from: Date.UTC(2027, 9, 1, 4), until: Date.UTC(2027, 10, 1, 4),
   levels: 105, boost: 1, blurb: 'A haunted house with 105 windows, only until October 31.', milestones: [21, 42, 63, 84, 105],
-  look: { js: './season-manor.js?v=1', css: 'season-manor.css?v=1' },
+  look: { js: './season-manor.js?v=1', css: 'season-manor.css?v=2' },
   log: ['Night Items: every item of this pass has a second look that shows after dark.'],
   free: {
     3: 'lim_k_bd_candle', 8: 'lim_k_np_fence', 13: 'lim_k_bd_pumpkin', 17: 'lim_k_dc_web', 21: 'lim_k_bn_house', 26: 'lim_k_bd_rose', 30: 'lim_k_pf_rail', 35: 'lim_k_bd_tea', 39: 'lim_k_np_books', 42: 'lim_k_th_garden',

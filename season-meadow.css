@@ -71,7 +71,7 @@
 .sp-meadow .sp-track-box { background: #0a2533; }
 .sp-meadow .sp-rows { background: linear-gradient(90deg, #0a2533 90px, transparent); }
 .sp-meadow .sp-arrow { background: rgba(10,37,51,.93); }
-.sp-meadow .sp-arrow:hover:not(:disabled) { background: #1f6f9f; }
+@media (hover: hover) { .sp-meadow .sp-arrow:hover:not(:disabled) { background: #1f6f9f; } }
 .sp-meadow .sp-step::before { background: linear-gradient(90deg, var(--sp-fill) var(--l), #2a566b var(--l)) left / 50% 100% no-repeat, linear-gradient(90deg, var(--sp-fill) var(--r), #2a566b var(--r)) right / 50% 100% no-repeat; }
 .sp-meadow .sp-col:first-child .sp-step::before { background: linear-gradient(90deg, var(--sp-fill) var(--r), #2a566b var(--r)); }
 .sp-meadow .sp-col.is-last .sp-step::before { background: linear-gradient(90deg, var(--sp-fill) var(--l), #2a566b var(--l)); }

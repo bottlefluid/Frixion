@@ -132,7 +132,7 @@ document.addEventListener('click', async e => {
   b.disabled = true;
   try {
     if (act === 'play' && b.dataset.id === 'dragon') { const m = await import('./games/dragon/dragon.js?v=2'); await m.open(KIT); }
-    else if (act === 'play') { games = games || await import('./event-6-games.js?v=3'); await games.play(KIT, b.dataset.id, b.dataset.at === undefined ? undefined : Number(b.dataset.at)); }
+    else if (act === 'play') { games = games || await import('./event-6-games.js?v=4'); await games.play(KIT, b.dataset.id, b.dataset.at === undefined ? undefined : Number(b.dataset.at)); }
     else if (act === 'riddle') { b.classList.add('is-busy'); await F.call('riddle', { i: Number(b.dataset.i), pick: Number(b.dataset.pick) }); }
     else { const j = await F.call('newyear'), w = j.welcomed; KIT.markOwned([w.item]); KIT.showGot([{ t: 'item', ...w.item }, { t: 'orbs', n: w.orbs }], 'Happy New Year'); if (typeof toast === 'function') toast(`${w.gives} lucky envelopes added too.`); }
   } catch (err) { console.warn('Night market:', err); if (typeof toast === 'function') toast((err && err.status && err.message) || 'That didn\'t load. Check your connection and try again.', 'error'); }

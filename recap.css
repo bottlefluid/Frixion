@@ -65,15 +65,15 @@
 .rc-seg.is-on i { opacity: .9; }
 .rc-box:not(.is-still) .rc-seg i { transition: opacity .4s ease; }
 .rc-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 0; border-radius: 50%; color: inherit; background: none; cursor: pointer; }
-.rc-x:hover { background: rgba(127, 140, 170, .28); }
+@media (hover: hover) { .rc-x:hover { background: rgba(127, 140, 170, .28); } }
 .rc-box > .rc-x { position: absolute; right: 14px; top: 10px; z-index: 2; }
 .rc-foot { position: absolute; left: 48px; right: 48px; bottom: 22px; display: flex; gap: 10px; }
 .rc-btn { min-height: 44px; padding: 9px 26px; border: 0; border-radius: 8px; font: inherit; font-size: 15px; font-weight: 700; color: #fff; background: #18222f; cursor: pointer; }
 .rc-btn.is-quiet { color: #18222f; background: #fff; }
 .rc-box.is-night .rc-btn, .rc-wait .rc-btn { color: #14203f; background: #fff; }
 .rc-box.is-night .rc-btn.is-quiet { color: #fff; background: #33446f; }
-.rc-btn:hover { filter: brightness(1.12); }
-.rc-btn.is-quiet:hover, .rc-box.is-night .rc-btn:not(.is-quiet):hover { filter: brightness(.94); }
+@media (hover: hover) { .rc-btn:hover { filter: brightness(1.12); } }
+@media (hover: hover) { .rc-btn.is-quiet:hover, .rc-box.is-night .rc-btn:not(.is-quiet):hover { filter: brightness(.94); } }
 .rc :is(button):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 
 /* ============ the building goes up ============ */

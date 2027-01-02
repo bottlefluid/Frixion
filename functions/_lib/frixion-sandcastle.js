@@ -9,7 +9,7 @@ const S = 300000000, M = 600000000, L = 1200000000;     // GubbyCoin units, as i
 export const JUNE = {
   id: '2027-06', name: 'Sandcastle', month: 'June', theme: 'sandcastle', from: Date.UTC(2027, 5, 1, 4), until: Date.UTC(2027, 6, 1, 4),
   levels: 115, boost: 1, blurb: 'Beach items, only available until June 30.', milestones: [23, 46, 69, 92, 115],
-  look: { js: './season-sandcastle.js?v=1', css: 'season-sandcastle.css?v=1' },
+  look: { js: './season-sandcastle.js?v=1', css: 'season-sandcastle.css?v=2' },
   log: ['Treasure Dig: every level gives you one dig in the sand. What lies where is different for every player.'],
   // Its own part: a field of 23 x 5 squares, one dig for each level. The finds and the small rewards fill it exactly.
   dig: {

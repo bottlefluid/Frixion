@@ -15,7 +15,7 @@ const raid = (level, name, sky, waves, boss, tasks, item) => ({ level, name, sky
 export const SEPTEMBER = {
   id: '2027-09', name: 'Frixion HQ', month: 'September', theme: 'hq', from: Date.UTC(2027, 8, 1, 4), until: Date.UTC(2027, 9, 1, 4),
   levels: 125, boost: 1, blurb: 'Fighter jets and the city Frixion HQ, only until September 30.', milestones: [25, 50, 75, 100, 125],
-  look: { js: './season-hq.js?v=1', css: 'season-hq.css?v=1' },
+  look: { js: './season-hq.js?v=1', css: 'season-hq.css?v=2' },
   log: ['Air Raids: 13 times, fighter jets attack the tower of Frixion HQ. Shoot them down from its roof.'],
   // Its own part (frixion-season-extra.js). hp: the health of a jet in a wave. harm: what a missile takes from the shield (of 100)
   raids: {

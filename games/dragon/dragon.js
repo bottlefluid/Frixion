@@ -28,7 +28,7 @@ const LAMP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="dd-cap" d
 // ---------------- opening and closing ----------------
 export async function open(K) {
   if (G) return; if (!api() && typeof window.setGameApi === 'function') window.setGameApi(); if (typeof window.close3dGames === 'function') window.close3dGames();
-  if (!document.getElementById('dd-css')) { const l = document.createElement('link'); l.id = 'dd-css'; l.rel = 'stylesheet'; l.href = new URL('./dragon.css?v=1', import.meta.url).href; const there = new Promise(r => { l.onload = l.onerror = r; setTimeout(r, 6000); }); document.head.appendChild(l); await there; if (G) return; }
+  if (!document.getElementById('dd-css')) { const l = document.createElement('link'); l.id = 'dd-css'; l.rel = 'stylesheet'; l.href = new URL('./dragon.css?v=2', import.meta.url).href; const there = new Promise(r => { l.onload = l.onerror = r; setTimeout(r, 6000); }); document.head.appendChild(l); await there; if (G) return; }
   const g = G = { K, root: shell(), listeners: [], settings: readSettings(), still: still(), calm: epilepsy(), touch: isTouch(), sfx: QUIET, closed: false, mode: 'load', keys: {}, steer: 0, own: {}, yaw: PI / 2, cam: { x: 0, y: 40, z: 70, yaw: PI / 2, back: 1, shake: 0 }, t: 0, box: null }, gone = () => g.closed || G !== g;
   document.body.appendChild(g.root); document.body.classList.add('dragon-open'); if (g.touch) { g.root.classList.add('is-touch'); g.unwhole = wholeScreen('#1a1022'); } window.closeEventGame = close; if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__dragon = { state: () => G, start, own, act, step };   // (for test scripts on your own computer)
   try {

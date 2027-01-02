@@ -35,7 +35,7 @@ body.shop-theme-active .inv-me-av { background: linear-gradient(var(--bg-seconda
 
 .inv-slots { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); grid-auto-rows: minmax(62px, 1fr); gap: 10px; }
 .inv-slot { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 8px 7px 7px; border-radius: 10px; text-align: left; background: var(--bg-secondary); border: 1px solid var(--divider); color: var(--text-normal); }
-.inv-slot:hover { background: var(--bg-modifier-hover); }
+@media (hover: hover) { .inv-slot:hover { background: var(--bg-modifier-hover); } }
 .inv-slot[aria-pressed="true"] { border-color: var(--accent); }
 .inv-slot-art { flex: none; width: 52px; height: 46px; padding: 3px; border-radius: 8px; background: var(--inv-tile); pointer-events: none; }
 .inv-slot-art.is-many { display: grid; grid-template-columns: repeat(2, 20px); gap: 0 6px; align-content: center; justify-content: center; }
@@ -61,7 +61,7 @@ body.is-mobile .inv-sides .shop-sec-btn { white-space: nowrap; }
 .is-stuck .inv-chips { background: var(--inv-bg); }
 .inv-chip { flex: none; height: 32px; padding: 0 13px; border-radius: 999px; font-size: 13.5px; font-weight: 600; white-space: nowrap; background: var(--bg-secondary); border: 1px solid var(--divider); color: var(--text-normal); }
 .inv-chip span { margin-left: 3px; font-weight: 600; color: var(--text-muted); }
-.inv-chip:hover { background: var(--bg-modifier-hover); }
+@media (hover: hover) { .inv-chip:hover { background: var(--bg-modifier-hover); } }
 .inv-chip.is-none { color: var(--text-muted); }
 .inv-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
 .inv-chip[aria-pressed="true"] span { color: inherit; }
@@ -73,7 +73,7 @@ body.is-mobile .inv-sides .shop-sec-btn { white-space: nowrap; }
 .inv-find::placeholder { color: var(--text-muted); }
 .inv-find:focus { border-color: var(--accent); }
 .inv-sort { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px 0 12px; border-radius: 8px; border: 1px solid var(--divider); background: var(--bg-secondary); color: var(--text-normal); font-size: 14px; font-weight: 600; white-space: nowrap; }
-.inv-sort:hover { background: var(--bg-modifier-hover); }
+@media (hover: hover) { .inv-sort:hover { background: var(--bg-modifier-hover); } }
 .inv-sort svg { color: var(--text-muted); }
 
 /* ---- the items ---- */
@@ -82,10 +82,10 @@ body.is-mobile .inv-sides .shop-sec-btn { white-space: nowrap; }
 .inv-group-head h3 { font-size: 15px; font-weight: 700; color: var(--text-normal); }
 .inv-group-head span { font-size: 14px; color: var(--text-muted); }
 .inv-all { margin-left: auto; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13.5px; font-weight: 600; color: var(--text-normal); background: var(--inv-tile); }
-.inv-all:hover { background: var(--bg-modifier-selected); }
+@media (hover: hover) { .inv-all:hover { background: var(--bg-modifier-selected); } }
 .inv-grid { display: grid; grid-template-columns: repeat(var(--inv-cols, 6), minmax(0, 1fr)); gap: 14px; }
 :is(#inventory-view, #inventory-pane) .inv-card { gap: 0; align-items: stretch; height: auto; min-width: 0; padding: 8px; border-radius: 12px; text-align: left; background: var(--bg-secondary); border: 1px solid var(--divider); overflow: visible; transition: none; }
-:is(#inventory-view, #inventory-pane) .inv-card:hover { transform: none; box-shadow: none; border-color: color-mix(in srgb, var(--text-normal) 22%, transparent); }
+@media (hover: hover) { :is(#inventory-view, #inventory-pane) .inv-card:hover { transform: none; box-shadow: none; border-color: color-mix(in srgb, var(--text-normal) 22%, transparent); } }
 :is(#inventory-view, #inventory-pane) .inv-card.is-on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .inv-pic { position: relative; isolation: isolate; display: block; width: 100%; height: 112px; padding: 0; border-radius: 8px; overflow: hidden; background: var(--inv-tile); }
 button.inv-pic { cursor: pointer; }
@@ -97,13 +97,13 @@ button.inv-pic { cursor: pointer; }
 .inv-pic .sic-music-preview.has-banner::before { background: rgba(0,0,0,.12); }
 .inv-pic .fx-equinox { font-size: 13px !important; }
 .inv-cuts { position: absolute; top: 13px; right: 13px; z-index: 2; display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,.62); color: #fff; }
-.inv-cuts:hover { background: var(--accent); }
+@media (hover: hover) { .inv-cuts:hover { background: var(--accent); } }
 .inv-name { margin: 9px 0 0; padding: 0 3px; font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--text-normal); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inv-note { min-height: 17px; padding: 0 3px; font-size: 12.5px; line-height: 17px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inv-note b { font-weight: 700; color: var(--text-normal); }
 .inv-do { display: flex; gap: 6px; width: 100%; margin-top: auto; padding-top: 9px; }
 :is(#inventory-view, #inventory-pane) .inv-do button { flex: 1 1 0; width: auto; min-width: 0; min-height: 32px; margin: 0; padding: 0 6px; border-radius: 8px; border: 0; font-size: 13px; font-weight: 600; }
-:is(#inventory-view, #inventory-pane) .inv-do button:not(:hover) { background: color-mix(in srgb, var(--text-normal) 10%, transparent); }
+@media (hover: hover) { :is(#inventory-view, #inventory-pane) .inv-do button:not(:hover) { background: color-mix(in srgb, var(--text-normal) 10%, transparent); } }
 :is(#inventory-view, #inventory-pane) .inv-do [aria-busy] { opacity: .55; cursor: default; }
 .inv-foot { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 18px; font-size: 13.5px; color: var(--text-muted); }
 .inv-foot:empty { display: none; }

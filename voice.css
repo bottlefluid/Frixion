@@ -6,14 +6,14 @@
   width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%; display: inline-grid; place-items: center; flex-shrink: 0;
   background: var(--bg-modifier-selected); color: var(--text-normal); cursor: pointer; transition: background .16s ease, color .16s ease;
 }
-.vc-btn:hover { background: color-mix(in srgb, var(--text-normal) 22%, transparent); }
+@media (hover: hover) { .vc-btn:hover { background: color-mix(in srgb, var(--text-normal) 22%, transparent); } }
 .vc-btn.off { color: var(--danger); }
 .vc-btn.off.mod { opacity: .6; cursor: default; }
 .vc-btn.end { background: var(--danger); color: #fff; }
 .vc-btn.end svg { transform: rotate(135deg); }
-.vc-btn.end:hover { background: var(--danger-hover); }
+@media (hover: hover) { .vc-btn.end:hover { background: var(--danger-hover); } }
 .vc-btn.go { background: var(--online); color: #fff; }
-.vc-btn.go:hover { background: color-mix(in srgb, var(--online) 82%, #000); }
+@media (hover: hover) { .vc-btn.go:hover { background: color-mix(in srgb, var(--online) 82%, #000); } }
 /* the line through a muted microphone draws itself */
 .vc-slash { stroke-dasharray: 23; stroke-dashoffset: 23; transition: stroke-dashoffset .24s ease; }
 .vc-btn.off .vc-slash, .vc-flag .vc-slash { stroke-dashoffset: 0; }
@@ -51,7 +51,7 @@
 .vc-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
 .vc-time { min-width: 44px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .vc-join { height: 38px; padding: 0 20px; border: 0; border-radius: 8px; background: var(--online); color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .16s ease; }
-.vc-join:hover { background: color-mix(in srgb, var(--online) 82%, #000); }
+@media (hover: hover) { .vc-join:hover { background: color-mix(in srgb, var(--online) 82%, #000); } }
 .vc-join[data-vc="leave"] { background: var(--bg-modifier-selected); color: var(--text-normal); }
 .vc-hold { height: 42px; padding: 0 18px; border: 0; border-radius: 21px; background: var(--accent); color: var(--on-accent, #fff); font: inherit; font-size: 14px; font-weight: 600; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .vc-hold:active { background: var(--online); }
@@ -70,7 +70,7 @@
 #voice-panel .vc-btn svg, #call-bar .vc-btn svg { width: 17px; height: 17px; }
 #voice-panel { animation: vcUp .24s cubic-bezier(.2, .8, .3, 1); }
 .vp-where { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 3px 4px; border: 0; border-radius: 6px; background: none; color: var(--text-normal); font: inherit; text-align: left; cursor: pointer; }
-.vp-where:hover { background: var(--bg-modifier-hover); }
+@media (hover: hover) { .vp-where:hover { background: var(--bg-modifier-hover); } }
 .vp-state { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; color: color-mix(in srgb, var(--online) 78%, var(--text-normal)); }
 .vp-state.bad { color: var(--text-muted); }
 .vp-room { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-muted); }
@@ -89,7 +89,7 @@ body.is-mobile:has(#voice-panel:not(.hidden)) :is(#channel-list, #dm-list) { pad
 .vc-list { display: flex; flex-direction: column; gap: 1px; margin: 0 0 4px 26px; }
 .vc-list:empty { display: none; }
 .vc-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; border: 0; border-radius: 4px; background: none; color: var(--text-muted); font: inherit; font-size: 14px; font-weight: 500; text-align: left; cursor: pointer; }
-.vc-row:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+@media (hover: hover) { .vc-row:hover { background: var(--bg-modifier-hover); color: var(--text-normal); } }
 .vc-row > .vc-name { flex: 1; }
 .vc-row .vc-face::after, .vc-hud .vc-face::after { inset: -2px; border-width: 2px; }
 .vc-row > .ss-side-live { margin: 0; }
@@ -101,7 +101,7 @@ body.is-mobile #chat-header #call-toggle.is-live { color: var(--online); }
 body.is-mobile #chat-header #call-toggle.is-in { color: var(--danger); }
 .sys-msg.sys-call .sys-ico { color: var(--online); }
 .vc-inline { margin-left: 4px; padding: 2px 10px; border: 0; border-radius: 6px; background: var(--online); color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-.vc-inline:hover { background: color-mix(in srgb, var(--online) 82%, #000); }
+@media (hover: hover) { .vc-inline:hover { background: color-mix(in srgb, var(--online) 82%, #000); } }
 
 /* ---------- someone calls you ---------- */
 #call-ring {
@@ -136,7 +136,7 @@ body.is-mobile #chat-header #call-toggle.is-in { color: var(--danger); }
 .vc-pop-vol { display: grid; gap: 6px; padding: 4px 6px 8px; font-size: 13px; color: var(--text-muted); }
 .vc-pop-vol input { width: 100%; accent-color: var(--accent); }
 .vc-pop-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 34px; padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--text-normal); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
-.vc-pop-row:hover { background: var(--bg-modifier-hover); }
+@media (hover: hover) { .vc-pop-row:hover { background: var(--bg-modifier-hover); } }
 .vc-pop-row.danger { color: var(--danger); }
 .vc-pop-row select { min-width: 0; max-width: 130px; height: 28px; border: 1px solid var(--divider); border-radius: 6px; background: var(--bg-input); color: var(--text-normal); font: inherit; font-size: 13px; }
 body.is-mobile #vc-pop { left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom)); width: auto; padding: 14px; border-radius: 22px; animation: vcUp .22s cubic-bezier(.2, .8, .3, 1); }

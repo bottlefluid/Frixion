@@ -16,7 +16,7 @@ const open = list => list.trim().split(/\s+/).map(x => { const [lv, kind, key] =
 export const DECEMBER27 = {
   id: '2027-12', name: 'Snow Globe', month: 'December', theme: 'globe', from: Date.UTC(2027, 11, 1, 5), until: Date.UTC(2028, 0, 1, 5),
   levels: 145, boost: 1, blurb: 'A village in a snow globe that gets one more piece with every level, only until December 31.', milestones: [29, 58, 87, 116, 145],
-  look: { js: './season-globe.js?v=1', css: 'season-globe.css?v=1' },
+  look: { js: './season-globe.js?v=1', css: 'season-globe.css?v=2' },
   log: ['Your Globe: fill a snow globe of your own with what the levels bring. It stays on your profile, and others can shake it.'],
   free: {
     2: 'lim_u_bd_flake', 7: 'lim_u_np_wood', 13: 'lim_u_bd_ball', 17: 'lim_u_dc_drift', 23: 'lim_u_bd_mug', 29: 'lim_u_bn_village', 35: 'lim_u_pf_cane', 41: 'lim_u_np_lights', 46: 'lim_u_bd_man', 52: 'lim_u_mk_man', 58: 'lim_u_th_village',

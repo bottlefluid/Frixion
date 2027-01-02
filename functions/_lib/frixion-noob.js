@@ -15,7 +15,7 @@ const deal = (level, item, mood, first, top, patience, give) => ({ level, item, 
 export const NOVEMBER = {
   id: '2027-11', name: 'Greedy Noob\'s House', month: 'November', theme: 'noob', from: Date.UTC(2027, 10, 1, 4), until: Date.UTC(2027, 11, 1, 5),
   levels: 95, boost: 1, blurb: 'A house that gets fuller with every level, only until November 30.', milestones: [19, 38, 57, 76, 95],
-  look: { js: './season-noob.js?v=1', css: 'season-noob.css?v=1' },
+  look: { js: './season-noob.js?v=1', css: 'season-noob.css?v=2' },
   log: ['Haggling: at every 10th level you bargain with the noob over the Orbs that come with his item.'],
   free: {
     2: 'lim_q_bd_coin', 6: 'lim_q_np_boxes', 11: 'lim_q_bd_pizza', 15: 'lim_q_dc_boxes', 19: 'lim_q_bn_house', 24: 'lim_q_bd_duck', 28: 'lim_q_pf_card', 33: 'lim_q_np_lawn', 38: 'lim_q_th_home', 42: 'lim_q_bd_sign', 46: 'lim_q_mk_box',

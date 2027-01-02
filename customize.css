@@ -4,7 +4,7 @@
 body.is-mobile #cz-avatar { --cza-page: var(--m-chat); --cza-panel: var(--m-card); }
 .cza { flex: 1; min-width: 0; min-height: 0; display: flex; }
 .cza button:focus-visible, .cza canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.cza .btn-accent-inline:hover:not(:disabled), .cza .btn-secondary:hover:not(:disabled) { box-shadow: none; }
+@media (hover: hover) { .cza .btn-accent-inline:hover:not(:disabled), .cza .btn-secondary:hover:not(:disabled) { box-shadow: none; } }
 .cza :is(.cza-pic, .cza-mini > *, .cza-place > *) { pointer-events: none; }   /* (a press belongs to the button: a picture that arrives in the middle of one would lose the click) */
 
 /* ---- the avatar ---- */
@@ -41,7 +41,7 @@ body.is-mobile #cz-avatar { --cza-page: var(--m-chat); --cza-panel: var(--m-card
 .cza-row:only-child .cza-about > b { white-space: normal; overflow-wrap: anywhere; }
 .cza-row > p { flex: 1 0 100%; margin-top: 4px; font-size: 13.5px; line-height: 19px; color: var(--text-muted); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .cza-x, #cz-avatar .cza-row .sic-fav { position: relative; inset: auto; flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: none; box-shadow: none; color: var(--text-muted); opacity: 1; }
-.cza-x:hover, #cz-avatar .cza-row .sic-fav:hover { background: var(--bg-modifier-hover); color: var(--text-normal); transform: none; }
+@media (hover: hover) { .cza-x:hover, #cz-avatar .cza-row .sic-fav:hover { background: var(--bg-modifier-hover); color: var(--text-normal); transform: none; } }
 #cz-avatar .cza-row .sic-fav.on { color: #f23f43; }
 .cza-buy { width: 100%; min-height: 40px; border-radius: 8px; font-size: 15px; }
 .cza-buy[aria-disabled="true"] { background: var(--bg-modifier-selected); color: var(--text-muted); cursor: default; }
@@ -54,13 +54,13 @@ body.is-mobile #cz-avatar { --cza-page: var(--m-chat); --cza-panel: var(--m-card
 .cza-tabs { position: relative; flex: none; display: flex; gap: 2px; margin: 8px 20px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; box-shadow: inset 0 -1px 0 var(--divider); }
 .cza-tabs::-webkit-scrollbar, .cza-groups::-webkit-scrollbar { display: none; }
 .cza-tab { flex: none; height: 46px; padding: 0 11px; border-radius: 8px; font-size: 15px; font-weight: 600; white-space: nowrap; color: var(--text-muted); transition: color .15s ease; }
-.cza-tab:hover, .cza-tab[aria-selected="true"] { color: var(--text-normal); }
+.cza-tab[aria-selected="true"] { color: var(--text-normal); } @media (hover: hover) { .cza-tab:hover { color: var(--text-normal); } }
 .cza .cza-tab:focus-visible, .cza .cza-group:focus-visible { outline-offset: -2px; }
 .cza-under { position: absolute; left: 0; bottom: 0; width: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--accent); pointer-events: none; transition: left .32s cubic-bezier(.3,.7,.2,1), width .32s cubic-bezier(.3,.7,.2,1); }
 .cza-bar { flex: none; display: flex; align-items: flex-start; gap: 12px; padding: 14px 24px 10px; }
 .cza-groups { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .cza-group { flex: none; height: 34px; padding: 0 13px; border-radius: 17px; font-size: 14px; font-weight: 600; white-space: nowrap; color: var(--text-muted); transition: color .15s ease, background .15s ease; }
-.cza-group:hover { color: var(--text-normal); background: var(--bg-modifier-hover); }
+@media (hover: hover) { .cza-group:hover { color: var(--text-normal); background: var(--bg-modifier-hover); } }
 .cza-group[aria-pressed="true"] { color: var(--text-normal); background: var(--bg-modifier-selected); }
 .cza-count { flex: 1; min-width: 0; line-height: 36px; font-size: 14px; color: var(--text-muted); }
 .cza-tools { flex: none; display: flex; justify-content: flex-end; gap: 8px; width: 216px; }   /* (as wide with the sort button as without, so the groups stay where they are) */
@@ -68,7 +68,7 @@ body.is-mobile #cz-avatar { --cza-page: var(--m-chat); --cza-panel: var(--m-card
 .cza-find::placeholder { color: var(--text-muted); }
 .cza-find:focus { border-color: var(--accent); }
 .cza-sort { flex: none; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1px solid var(--divider); border-radius: 8px; color: var(--text-muted); }
-.cza-sort:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+@media (hover: hover) { .cza-sort:hover { background: var(--bg-modifier-hover); color: var(--text-normal); } }
 
 /* ---- the cards ---- */
 .cza-list { flex: 1; min-height: 0; padding: 6px 16px 32px 24px; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; overflow-anchor: none; }
@@ -80,8 +80,8 @@ body.is-mobile #cz-avatar { --cza-page: var(--m-chat); --cza-panel: var(--m-card
 .cza-pick { display: block; width: 100%; text-align: left; border-radius: 12px; }
 .cza-pic { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--cza-tile); box-shadow: inset 0 0 0 1px transparent; color: var(--text-muted); transition: box-shadow .2s ease; }
 .cza-pic > img, .cza-pic > .cza-blank { display: block; width: 100%; height: 100%; padding: 7%; object-fit: contain; transition: transform .5s cubic-bezier(.2,.75,.25,1); }
-.cza-pick:hover .cza-pic { box-shadow: inset 0 0 0 1px var(--cza-edge); }
-.cza-pick:hover .cza-pic > img { transform: scale(1.05); }
+@media (hover: hover) { .cza-pick:hover .cza-pic { box-shadow: inset 0 0 0 1px var(--cza-edge); } }
+@media (hover: hover) { .cza-pick:hover .cza-pic > img { transform: scale(1.05); } }
 .cza-card.is-on .cza-pic { box-shadow: inset 0 0 0 2px var(--accent); }
 .cza-card.is-here .cza-pic { animation: cza-here 1.8s ease both; }
 .cza .cza-pick:focus-visible { outline: none; }
@@ -95,13 +95,13 @@ body.is-mobile #cz-avatar { --cza-page: var(--m-chat); --cza-panel: var(--m-card
 .cza-line.is-both b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cza-edit { position: absolute; top: 8px; left: 8px; z-index: 4; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; }
 .cza-edit.is-menu { left: auto; right: 8px; }
-.cza-edit:hover { background: var(--accent); }
+@media (hover: hover) { .cza-edit:hover { background: var(--accent); } }
 .cza-edit svg { width: 16px; height: 16px; }
-body.theme-light .cza-edit:not(:hover) { background: rgba(255,255,255,.94); color: #4e5058; box-shadow: 0 1px 3px rgba(0,0,0,.28); }
+@media (hover: hover) { body.theme-light .cza-edit:not(:hover) { background: rgba(255,255,255,.94); color: #4e5058; box-shadow: 0 1px 3px rgba(0,0,0,.28); } }
 /* (a finger needs more room than these show) */
 .cza-card .sic-fav::after, .cza-edit::after, .cza-x::after, .cza-row .sic-fav::after { content: ''; position: absolute; inset: -6px; }
 .cza-card.is-save .cza-pic { background: none; box-shadow: none; border: 2px dashed var(--cza-edge); }
-.cza-card.is-save .cza-pick:hover .cza-pic { border-color: var(--text-muted); color: var(--text-normal); }
+@media (hover: hover) { .cza-card.is-save .cza-pick:hover .cza-pic { border-color: var(--text-muted); color: var(--text-normal); } }
 .cza-card.is-save .cza-pick[aria-disabled="true"] { cursor: default; opacity: .6; }
 /* the emote ring's ten places: in one row where there's room, else in two */
 .cza-sec.is-ring { container-type: inline-size; }
@@ -111,7 +111,7 @@ body.theme-light .cza-edit:not(:hover) { background: rgba(255,255,255,.94); colo
 .cza-place > img, .cza-place > .cza-blank { display: block; width: 100%; height: 100%; padding: 5px; object-fit: contain; }
 .cza-place > b { position: absolute; right: 7px; bottom: 3px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-muted); }
 .cza-place.is-none { background: none; box-shadow: inset 0 0 0 1px var(--cza-edge); }
-.cza-place:not(.is-none):hover { box-shadow: inset 0 0 0 1px var(--cza-edge); }
+@media (hover: hover) { .cza-place:not(.is-none):hover { box-shadow: inset 0 0 0 1px var(--cza-edge); } }
 .is-new .cza-place { animation: cza-in .5s cubic-bezier(.2,.75,.25,1) backwards; animation-delay: calc(var(--i) * 35ms); }
 .is-fresh { animation: cza-fade .5s ease both; }
 .cza-more { display: flex; justify-content: center; padding-top: 22px; }
@@ -140,7 +140,7 @@ body.theme-light .cza-edit:not(:hover) { background: rgba(255,255,255,.94); colo
 .cza-limb.is-armL { left: calc(30 * var(--u)); top: calc(12.5 * var(--u)); }
 .cza-limb.is-legR { left: calc(10 * var(--u)); top: calc(32.5 * var(--u)); }
 .cza-limb.is-legL { left: calc(20 * var(--u)); top: calc(32.5 * var(--u)); }
-.cza-limb:hover { box-shadow: inset 0 0 0 2px rgba(127,127,127,.7); }
+@media (hover: hover) { .cza-limb:hover { box-shadow: inset 0 0 0 2px rgba(127,127,127,.7); } }
 .cza-limb[aria-pressed="true"] { z-index: 1; box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 4px rgba(255,255,255,.85); }
 .cza-paint { flex: 1; min-width: 240px; max-width: 420px; display: flex; flex-direction: column; gap: 18px; }
 .cza-sets { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -148,10 +148,10 @@ body.theme-light .cza-edit:not(:hover) { background: rgba(255,255,255,.94); colo
 .cza-tone { display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: var(--c); color: #fff; box-shadow: inset 0 0 0 1px rgba(127,127,127,.4); }
 .cza-tone svg { width: 18px; height: 18px; opacity: 0; transform: scale(.6); filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); transition: opacity .15s ease, transform .25s cubic-bezier(.2,.75,.25,1); }
 .cza-tone[aria-pressed="true"] svg { opacity: 1; transform: none; }
-.cza-tone:hover { box-shadow: inset 0 0 0 2px rgba(127,127,127,.8); }
+@media (hover: hover) { .cza-tone:hover { box-shadow: inset 0 0 0 2px rgba(127,127,127,.8); } }
 .cza-mix { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .cza-custom { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 14px 0 8px; border-radius: 8px; font-size: 14px; font-weight: 600; background: var(--bg-input); cursor: pointer; }
-.cza-custom:hover { background: var(--bg-modifier-selected); }
+@media (hover: hover) { .cza-custom:hover { background: var(--bg-modifier-selected); } }
 .cza-custom input { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; overflow: hidden; background: none; cursor: pointer; }
 .cza-custom input::-webkit-color-swatch-wrapper { padding: 0; }
 .cza-custom input::-webkit-color-swatch { border: 1px solid rgba(127,127,127,.5); border-radius: 50%; }
@@ -213,3 +213,10 @@ body.shop-theme-active .is-stack .cza-worn { background: none; }
 /* ---- nothing moves in Epilepsy mode or with reduced motion ---- */
 html[data-epilepsy] #cz-avatar *, html[data-epilepsy] #cz-avatar *::before, html[data-epilepsy] #cz-avatar *::after { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { #cz-avatar *, #cz-avatar *::before, #cz-avatar *::after { animation: none !important; transition: none !important; } }
+/* a phone held sideways: slim bars, so that the items get the room */
+@media (max-height: 560px) and (min-width: 560px) {
+  body.is-mobile .cza:not(.is-stack) .cza-side { margin-top: 8px; }
+  body.is-mobile .cza:not(.is-stack) .cza-tabs { margin-top: 2px; }
+  body.is-mobile .cza:not(.is-stack) .cza-tab { height: 38px; }
+  body.is-mobile .cza:not(.is-stack) .cza-bar { padding: 7px 24px 3px; }
+}

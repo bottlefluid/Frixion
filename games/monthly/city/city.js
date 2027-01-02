@@ -217,7 +217,7 @@ function sparkTick(dt) { for (let i = sparks.length - 1; i >= 0; i--) { const s 
 // ---------------- the game, for the engine ----------------
 const H1 = (s, at, turn, arm, u, o) => ({ s, at, turn, arm, use: u, ...o }), hold1 = { machete: H1(1, [0, 0, 0], [PI / 2, 0, 0], -1.05, 'chop'), torch: H1(0.95, [0, 0, 0], [PI / 2 + 0.25, 0, 0], -1.35, 'chop'), hook: H1(0.8, [0, 0, 0], [PI / 2, 0, 0], -1.05, 'shoot'), mirror: H1(0.95, [0, 0, 0], [PI / 2, 0, 0], -1.35, 'press') };
 const spec = {
-  id: 'city', name: 'Lost City', short: 'Solmira, a city the jungle has kept for four hundred years.', friends: 0, css: './city.css?v=1', shade: 70, lamps: 5, near1: 7, far1: 34, low: -1.25,
+  id: 'city', name: 'Lost City', short: 'Solmira, a city the jungle has kept for four hundred years.', friends: 0, css: './city.css?v=2', shade: 70, lamps: 5, near1: 7, far1: 34, low: -1.25,
   look: { back: '#1d2a20', plate: 'rgba(28, 38, 28, 0.86)', solid: '#202c22', panel: '#2c3a2c', over: '#3a4b38', text: '#f5eeda', soft: '#bcc4a8', main: '#e2a83c', onmain: '#241703', hot: '#c4512f', good: '#a5d67a', edge: '#141b13' },
   sounds: { fx, loops }, models: { ...TOOL }, hold: hold1, pics: { ...TOOL, ...Object.fromEntries(Object.entries(TREASURE).map(([id, f]) => ['r_' + id, f])), ...Object.fromEntries(Object.entries(DISC).map(([id, f]) => ['d_' + id, f])), goldfrog: THING.goldfrog }, picTurn: { machete: [0.5, 0.2, -0.6], torch: [0.4, 0.2, -0.5], hook: [0.5, 0.2, -0.4], glider: [0.4, 0.2, -0.7], mirror: [0.35, 0.1, 0], goldfrog: [0.5, 0.25] },
   bars: [{ id: 'hp', icon: ICON.heart, color: '#d9574a' }, { id: 'breath', icon: SIGN.breath, color: '#8fcbd0' }], pages, titlePages: [], keys: { m: 'map', j: 'journal' }, held: ['f'], owner,

@@ -14,7 +14,7 @@ const DAY = 86400000, S = 300000000;     // S: GubbyCoin units, as in frixion-ne
 export const EASTER = {
   id: 'easter', name: 'Easter Event', shop: 'Easter Shop', from: Date.UTC(2027, 2, 28, 4), endsAt: Date.UTC(2027, 4, 17, 4), seed: 'easter', tag: 'e',
   deals: ['daily', 'weekly'], upgrades: true, kind: 'egg', names: ['painted egg', 'painted eggs'], box: 'Egg Hunt', hello: 'The Easter Event has started.', greeting: 'Happy Easter',
-  page: './event-5.js?v=2', view: './event-5-view.js?v=5', css: 'event-5.css?v=1',     // its hidden eggs, how it looks in the Shop's tab, the styles of both
+  page: './event-5.js?v=2', view: './event-5-view.js?v=6', css: 'event-5.css?v=2',     // its hidden eggs, how it looks in the Shop's tab, the styles of both
   // the Shop's regular items its deals can pick (built-in ones, at script.js's prices; the server charges the live price)
   regular: [
     ['themes', 'rose', 'Rose', 175], ['themes', 'sakura', 'Sakura', 200], ['themes', 'mint', 'Mint', 150], ['themes', 'lavender', 'Lavender', 150],

@@ -52,7 +52,7 @@
 .ee-card { display: flex; flex-direction: column; min-width: 0; padding: 0; border: 0; border-radius: 8px; overflow: hidden; font: inherit; text-align: left; color: #fff; cursor: pointer; background: #14381d; }
 .ee-card-art { display: block; aspect-ratio: 16 / 10; overflow: hidden; }
 .ee-card-art svg { display: block; width: 100%; height: 100%; transition: transform .5s ease; }
-.ee-card:hover .ee-card-art svg { transform: scale(1.05); }
+@media (hover: hover) { .ee-card:hover .ee-card-art svg { transform: scale(1.05); } }
 .ee-card:focus-visible { outline: 3px solid #ffdc63; outline-offset: 2px; }
 .ee-card:disabled { opacity: .7; cursor: default; }
 .ee-card-t { display: flex; flex-direction: column; flex: 1; gap: 4px; padding: 11px 13px 13px; }
@@ -76,7 +76,7 @@
 .ee-kind span { min-height: 2.5em; font-size: 11.5px; line-height: 1.25; font-weight: 600; }
 .ee-blank path { fill: rgba(0,0,0,.26); stroke: rgba(255,255,255,.26); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .ee-kind.is-in svg { transition: transform .35s cubic-bezier(.3,1.6,.5,1); }
-.ee-kind.is-in:hover svg { transform: translateY(-4px) rotate(-8deg); }
+@media (hover: hover) { .ee-kind.is-in:hover svg { transform: translateY(-4px) rotate(-8deg); } }
 .ee-welcome .ev-box-l svg { width: 120px; height: auto; }
 
 /* the picture at the top */
@@ -132,7 +132,7 @@
 .eg-time { min-width: 44px; padding: 4px 9px; border-radius: 6px; text-align: center; font-weight: 800; background: rgba(255,255,255,.13); font-variant-numeric: tabular-nums; }
 .eg-time.is-low { background: #b3402f; }
 .eg-x { display: flex; padding: 6px; border: 0; border-radius: 6px; color: #fff; background: rgba(255,255,255,.13); cursor: pointer; }
-.eg-x:hover { background: rgba(255,255,255,.22); }
+@media (hover: hover) { .eg-x:hover { background: rgba(255,255,255,.22); } }
 .eg-bar { flex: none; height: 6px; background: rgba(0,0,0,.4); }
 .eg-bar i { display: block; width: 0; height: 100%; background: #ffdc63; transition: width .2s ease; }
 .eg-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }

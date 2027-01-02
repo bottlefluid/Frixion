@@ -190,7 +190,7 @@ let studio = null; export function eggPic(l, r = 2.3, px = 150) { const key = JS
 
 // ---------------- the game, for the engine ----------------
 const spec = {
-  id: 'egg', name: 'Egg Roll', short: 'Roll the egg to its nest without breaking it.', friends: 0, css: './egg.css?v=1', shade: 62, lamps: 0, near1: 7, far1: 40, low: -0.2,
+  id: 'egg', name: 'Egg Roll', short: 'Roll the egg to its nest without breaking it.', friends: 0, css: './egg.css?v=2', shade: 62, lamps: 0, near1: 7, far1: 40, low: -0.2,
   look: { back: '#22301f', plate: 'rgba(38, 48, 30, 0.86)', solid: '#28331f', panel: '#36442a', over: '#465636', text: '#fbf5e6', soft: '#c6cbad', main: '#f2c23a', onmain: '#2b1e04', hot: '#d1503f', good: '#a9d774', edge: '#182012' },
   sounds: { fx, loops }, models: {}, hold: {}, pics: { chick: b => BIRD.chick(b), hen: b => BIRD.hen(b) }, picTurn: { chick: [-0.5, 0.2], hen: [-0.7, 0.15] }, bars: [{ id: 'shell', icon: SIGN.whole, color: '#f2c23a' }], pages, titlePages: [], keys: { r: () => back(), j: 'book' }, held: [], owner,
   board: { text: 'All goals of the forty tracks count, then the longest Long Roll.', show: v => { const q = R.readScore(+v || 0); return `${q.goals} ${q.goals === 1 ? 'goal' : 'goals'}${q.roll ? `, Long Roll ${num(q.roll)}` : ''}`; } },

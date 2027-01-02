@@ -15,7 +15,7 @@ export { BIRTHDAY_ITEMS };
 export const BIRTHDAY = {
   id: 'birthday', name: 'Frixion\'s 1st Birthday', shop: '', from: Date.UTC(2027, 7, 22, 4), endsAt: Date.UTC(2027, 8, 1, 4), seed: 'birthday', tag: 'y',
   deals: [], upgrades: false, kind: 'birthday', names: ['present', 'presents'], box: 'The First Year', hello: 'It\'s Frixion\'s 1st birthday.', greeting: 'Happy Birthday',
-  page: './event-7.js?v=1', view: './event-7-view.js?v=1', css: 'event-7.css?v=1', regular: [],
+  page: './event-7.js?v=1', view: './event-7-view.js?v=1', css: 'event-7.css?v=2', regular: [],
 };
 addEvent(BIRTHDAY);
 

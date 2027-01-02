@@ -1166,7 +1166,7 @@
         state.localFolder = { kind: 'electron', folderId: res.folderId, name: res.name, files: Array.isArray(files) ? files : [] };
         state.env = 'local';
         saveLs(ENV_STORAGE_KEY, 'local');
-        toast(`Opened local folder "${res.name}" (${state.localFolder.files.length} files).`);
+        toast(`Opened local folder "${res.name}" (${state.localFolder.files.length} ${state.localFolder.files.length === 1 ? 'file' : 'files'}).`);
         renderAll();
         return;
       }
@@ -1176,7 +1176,7 @@
         state.localFolder = { kind: 'fsa', handle: dirHandle, name: dirHandle.name, files };
         state.env = 'local';
         saveLs(ENV_STORAGE_KEY, 'local');
-        toast(`Opened local folder "${dirHandle.name}" (${files.length} files).`);
+        toast(`Opened local folder "${dirHandle.name}" (${files.length} ${files.length === 1 ? 'file' : 'files'}).`);
         renderAll();
         return;
       }

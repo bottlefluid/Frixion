@@ -11,7 +11,7 @@ const S = 300000000, M = 600000000, L = 1200000000;     // GubbyCoin units, as i
 export const AUGUST = {
   id: '2027-08', name: 'Frixion\'s 1st Anniversary', month: 'August', theme: 'anniversary', from: Date.UTC(2027, 7, 1, 4), until: Date.UTC(2027, 8, 1, 4),
   levels: 135, boost: 1, blurb: 'Birthday items, only until August 31.', milestones: [27, 54, 81, 108, 135],
-  look: { js: './season-anniversary.js?v=1', css: 'season-anniversary.css?v=1' },
+  look: { js: './season-anniversary.js?v=1', css: 'season-anniversary.css?v=2' },
   log: ['Prize Counter: every level pays tickets. Spend them on the prizes you want, in any order.'],
   // Its own part (frixion-season-extra.js): each level pays `per` tickets, a milestone `more` on top, and all of them together
   // are exactly what all prizes cost. spare: the Orbs for a ticket that is left when the pass is over

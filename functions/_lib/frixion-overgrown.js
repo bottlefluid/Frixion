@@ -10,7 +10,7 @@ export const MARCH = {
   // (the clocks go forward in March, so April 1 begins at 4:00 UTC)
   id: '2027-03', name: 'Overgrown', month: 'March', theme: 'overgrown', from: Date.UTC(2027, 2, 1, 5), until: Date.UTC(2027, 2, 28, 4),
   levels: 100, boost: 1, blurb: 'Overgrown items, only available until March 27.',
-  look: { js: './season-overgrown.js?v=2', css: 'season-overgrown.css?v=2' },
+  look: { js: './season-overgrown.js?v=2', css: 'season-overgrown.css?v=3' },
   // Its own part: a hidden path beside the levels. Step n opens at level n * 10 with a puzzle (kind, size, how much it's mixed;
   // frixion-season-extra.js).
   path: { steps: [

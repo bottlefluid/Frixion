@@ -9,7 +9,7 @@ const S = 300000000, M = 600000000, L = 1200000000;     // GubbyCoin units, as i
 export const JULY = {
   id: '2027-07', name: 'Event Horizon', month: 'July', theme: 'horizon', from: Date.UTC(2027, 6, 1, 4), until: Date.UTC(2027, 7, 1, 4),
   levels: 145, boost: 1, blurb: 'Space items, only available until July 31.', milestones: [29, 58, 87, 116, 145],
-  look: { js: './season-horizon.js?v=1', css: 'season-horizon.css?v=1' },
+  look: { js: './season-horizon.js?v=1', css: 'season-horizon.css?v=2' },
   log: ['Growing Items: everyone gets a banner and an avatar decoration at level 1. They change their look every 20 levels.'],
   // Its own part: two items that change with your level (frixion-season-extra.js, growTo)
   grows: {

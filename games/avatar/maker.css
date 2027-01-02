@@ -14,15 +14,15 @@ body:has(#avatar-maker:not(.hidden)) #toast-stack { bottom: 76px; pointer-events
 #avatar-maker .avm-top h2 { min-width: 0; margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .avm-btns { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .avm-ico { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; color: var(--text-muted); font-size: 14px; }
-.avm-ico:hover:not(:disabled) { background: var(--avm-tile); color: var(--text-normal); }
+@media (hover: hover) { .avm-ico:hover:not(:disabled) { background: var(--avm-tile); color: var(--text-normal); } }
 .avm-ico.on { background: var(--bg-modifier-selected); color: var(--text-normal); }
 .avm-ico:disabled { opacity: .35; cursor: default; }
 .avm-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--avm-line); border-radius: 8px; background: var(--avm-tile); color: var(--text-normal); font-size: 13px; font-weight: 600; }
-.avm-btn:hover:not(:disabled), .avm-btn.on { background: var(--bg-modifier-selected); }
+.avm-btn.on { background: var(--bg-modifier-selected); } @media (hover: hover) { .avm-btn:hover:not(:disabled) { background: var(--bg-modifier-selected); } }
 .avm-btn:disabled { opacity: .4; cursor: default; }
 .avm-btn.wide { display: flex; width: 100%; height: 34px; margin-top: 8px; }
 .avm-link { padding: 4px 6px; font-size: 12.5px; color: var(--text-link); }
-.avm-link:hover { text-decoration: underline; }
+@media (hover: hover) { .avm-link:hover { text-decoration: underline; } }
 
 .avm-mid { flex: 1; min-height: 0; display: grid; }
 #avatar-maker[data-fit="wide"] .avm-mid { grid: "info view side" minmax(0, 1fr) "info time side" auto / 248px minmax(0, 1fr) 304px; }
@@ -62,7 +62,7 @@ body.shop-theme-active .avm-tip { background: linear-gradient(var(--bg-floating)
 .avm-key { position: absolute; top: 50%; z-index: 2; width: 26px; height: 40px; margin: -20px 0 0 -13px; padding: 0; display: flex; align-items: center; justify-content: center; }
 .avm-key i { width: 13px; height: 13px; border-radius: 3px; transform: rotate(45deg); background: var(--text-normal); box-shadow: 0 0 0 2px var(--bg-secondary); animation: avmKey .26s cubic-bezier(.2,.9,.3,1.4); }
 .avm-key.sudden i { transform: none; animation-name: avmKeySudden; }
-.avm-key:hover i { background: var(--accent-hover); }
+@media (hover: hover) { .avm-key:hover i { background: var(--accent-hover); } }
 .avm-key.on i { background: var(--accent); box-shadow: 0 0 0 2px var(--text-normal); }
 .avm-key:focus-visible { outline: none; }
 .avm-key:focus-visible i { box-shadow: 0 0 0 2px var(--text-link); }
@@ -106,7 +106,7 @@ body.shop-theme-active .avm-tip { background: linear-gradient(var(--bg-floating)
 .avm-short { width: 66px; text-align: right; }
 .avm-seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--avm-tile); }
 .avm-seg button { flex: 1 1 auto; height: 28px; padding: 0 6px; border-radius: 6px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
-.avm-seg button:hover { color: var(--text-normal); }
+@media (hover: hover) { .avm-seg button:hover { color: var(--text-normal); } }
 .avm-seg button.on { background: var(--bg-modifier-selected); color: var(--text-normal); }
 .avm-dyes { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-bottom: 8px; }
 .avm-dyes button { aspect-ratio: 1; border-radius: 7px; background: var(--c); box-shadow: inset 0 0 0 1px var(--avm-line); }
@@ -122,13 +122,13 @@ body.shop-theme-active .avm-tip { background: linear-gradient(var(--bg-floating)
 /* shapes to pick from, and the parts of an item */
 .avm-shapes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
 .avm-shape { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 6px 2px 7px; border-radius: 8px; background: var(--avm-tile); font-size: 11.5px; font-weight: 500; color: var(--text-muted); }
-.avm-shape:hover { background: var(--bg-modifier-selected); color: var(--text-normal); }
+@media (hover: hover) { .avm-shape:hover { background: var(--bg-modifier-selected); color: var(--text-normal); } }
 .avm-shape.on { box-shadow: inset 0 0 0 2px var(--accent); color: var(--text-normal); }
 .avm-shape span { width: 46px; height: 46px; }
 .avm-shape img { display: block; width: 100%; height: 100%; }
 .avm-list { max-height: 186px; margin-top: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .avm-part { flex: none; display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 9px; border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--text-muted); text-align: left; }
-.avm-part:hover { background: var(--avm-tile); color: var(--text-normal); }
+@media (hover: hover) { .avm-part:hover { background: var(--avm-tile); color: var(--text-normal); } }
 .avm-part.on { background: var(--bg-modifier-selected); color: var(--text-normal); }
 .avm-part i { flex: none; width: 14px; height: 14px; border-radius: 4px; background: var(--c); box-shadow: inset 0 0 0 1px var(--avm-line); }
 .avm-part svg { flex: none; }
@@ -144,7 +144,7 @@ body.shop-theme-active .avm-tip { background: linear-gradient(var(--bg-floating)
 /* which part of the body moves: the avatar as you see it from the front */
 .avm-figure { display: grid; grid: ". head head ." 26px "armR root root armL" 44px ". legR legL ." 44px / 21px 21px 21px 21px; gap: 3px; justify-content: center; margin: 4px 0 12px; }
 .avm-figure button { border-radius: 4px; background: color-mix(in srgb, var(--text-normal) 20%, transparent); transition: background .12s; }
-.avm-figure button:hover { background: color-mix(in srgb, var(--text-normal) 36%, transparent); }
+@media (hover: hover) { .avm-figure button:hover { background: color-mix(in srgb, var(--text-normal) 36%, transparent); } }
 .avm-figure button.on { background: var(--accent); }
 .avm-b-head { grid-area: head; width: 27px; justify-self: center; }
 .avm-b-root { grid-area: root; } .avm-b-armR { grid-area: armR; } .avm-b-armL { grid-area: armL; } .avm-b-legR { grid-area: legR; } .avm-b-legL { grid-area: legL; }

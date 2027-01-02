@@ -4,7 +4,7 @@
 import { MINI, SKIES, STANDS, SNOWS, FLOOR, GX, GY, GR, globe, things, sizeOf, starAt, n, r1 } from './season-art-14.js?v=1';
 
 let sheet = null;
-export const dress = () => sheet || (sheet = new Promise(done => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'season-globe-view.css?v=1'; l.onload = l.onerror = () => done(); document.head.appendChild(l); }));
+export const dress = () => sheet || (sheet = new Promise(done => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'season-globe-view.css?v=2'; l.onload = l.onerror = () => done(); document.head.appendChild(l); }));
 const say = (m, type) => toast(m, type), TIMES = v => (v === 1 ? 'Shaken once' : v ? `Shaken ${v.toLocaleString()} times` : '');
 const read = k => ({ t: k.t.map(v => { const [key, x, y, s, f] = v.split(','); return { k: key, x: +x, y: +y, s: +s, f: +f }; }).filter(t => MINI[t.k]), sky: k.k, stand: k.b, snow: k.w, on: k.on !== false });
 const write = d => ({ t: d.t.map(t => [t.k, t.x, t.y, t.s, t.f].join()), k: d.sky, b: d.stand, w: d.snow, on: d.on });

@@ -1816,11 +1816,18 @@ window.hackResetOnLogout = function () {
   if ($('fbi-court-modal')) $('fbi-court-modal').remove();
 };
 
+function nothingGoingOn() {
+  const d = st.data;
+  return !!d && !st.winOpen && !(d.tiers || []).length && !(Number(d.wanted && d.wanted.stars) || 0) && !(d.jail && d.jail.active) && !(d.court && d.court.active) && !(d.hackAlerts || []).length;
+}
+
 window.hackInitForUser = function () {
   window.hackResetOnLogout();
   setTimeout(() => { refreshHackStatus(); }, 1800);   // (its answer also sends the first online tick, with 1+ stars)
+  let round = 0;
   st.pollTimer = setInterval(() => {
     if (document.hidden) return;   // (not in a background tab: each one is a server call)
+    if (nothingGoingOn() && ++round % 2) return;   // (no stars, no jail, no court, no console, nobody hacked them: every 90 seconds)
     if (typeof myUid !== 'undefined' && myUid) refreshHackStatus();
   }, 45000);
   st.onlineTimer = setInterval(onlineTick, 60000);   // (only a local check: a tick goes out every 5 minutes)

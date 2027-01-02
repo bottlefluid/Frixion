@@ -3622,6 +3622,8 @@ const BATCHES = [
     'Buying, betting and opening Frixion ask the server less often, and when something can\'t be saved, the message says why.',
     'In the 3D games, a leaf, a rail or a pillar right in front of the camera no longer fills the picture.',
     'On a phone held sideways, all mini-games and all Casino games fit on the screen without scrolling, with the bet beside the game.',
+    'On a phone held sideways, the Shop and Customize leave more room for the items.',
+    'On phones, a button no longer stays highlighted after you tap it.',
     'Live updates start again by themselves after the server was too busy for them, so no chat stays silent until you reload.',
   ] },
   { date: '2027-01-01', notes: [
@@ -8791,7 +8793,7 @@ function showCustomizeHalf(half, want) {
 function openAvatarHalf(want) {
   const el = $('cz-avatar'), at = want && (want.item || want.tab || want.group) ? want : null;
   if (!customizeLive) el.innerHTML = czNote('Loading your avatar...');
-  if (!customizeMod) customizeMod = import('./customize.js?v=7').then(m => (customizeLive = m));
+  if (!customizeMod) customizeMod = import('./customize.js?v=8').then(m => (customizeLive = m));
   customizeMod.then(m => (czHalf === 'avatar' ? m.open(el, at) : null)).catch(e => {
     if (!customizeLive) customizeMod = null;
     console.error(e);
@@ -8800,7 +8802,7 @@ function openAvatarHalf(want) {
 }
 function openInventory(el = $('inventory-view')) {   // (or User Settings > Inventory: everything you own)
   if (!inventoryLive) el.innerHTML = czNote('Loading your items...');
-  if (!inventoryMod) inventoryMod = import('./inventory.js?v=7').then(m => (inventoryLive = m));
+  if (!inventoryMod) inventoryMod = import('./inventory.js?v=8').then(m => (inventoryLive = m));
   inventoryMod.then(m => m.open(el)).catch(e => {
     if (!inventoryLive) inventoryMod = null;
     console.error(e);
@@ -9078,7 +9080,7 @@ function previewForMessage(message, includeAuthor = false) {
   if (!text && message.sticker) text = `Sent a sticker${message.sticker.name ? `: ${message.sticker.name}` : ''}`;
   if (!text && message.poll) text = `Poll: ${message.poll.question}`;
   if (!text && message.system) text = systemPlainText(message);
-  if (!text && message.purgeResult) text = `Deleted ${message.purgeResult.count} messages`;
+  if (!text && message.purgeResult) text = message.purgeResult.count === 1 ? 'Deleted 1 message' : `Deleted ${message.purgeResult.count} messages`;
   if (!text && message.wordle) text = 'Started a game of Wordle';
   if (!text && message.forwarded) text = 'Forwarded: ' + (message.forwarded.text ? mdPlain(message.forwarded.text).slice(0, 80) : 'a message');
   if (!text) text = 'New message';
@@ -9544,7 +9546,7 @@ async function renderChannelDiscordPane() {
       <p class="ss-hint">Messages sent in #${esc(ch.name)} are posted in that Discord channel with the sender's Frixion name and profile picture, and messages sent there appear here with a DISCORD tag.</p>
       <div class="ss-footer-actions"><button type="button" class="ds-btn ds-btn-danger-outline" id="cs-dc-unlink">Unlink</button></div>`;
     $('cs-dc-unlink').onclick = () => confirmAction({ title: 'Unlink from Discord', body: `Stop linking #${ch.name} with #${d.name || 'channel'} on Discord? Messages already sent stay where they are.`, confirmLabel: 'Unlink',
-      onConfirm: async () => { try { await channelRef(ch.id).update({ discord: FieldValue.delete() }); db.collection('discordLinks').doc(`${currentServerId}__${ch.id}`).delete().catch(() => {}); toast('Unlinked from Discord.'); logAudit(currentServerId, `unlinked #${ch.name} from Discord`); } catch (e) { toast('Could not unlink it.', 'error'); } setTimeout(renderChannelDiscordPane, 300); } });
+      onConfirm: async () => { const sv = currentServerId; try { await channelRef(ch.id).update({ discord: FieldValue.delete() }); db.collection('discordLinks').doc(`${sv}__${ch.id}`).delete().catch(() => {}); toast('Unlinked from Discord.'); logAudit(sv, `unlinked #${ch.name} from Discord`); } catch (e) { toast('Could not unlink it.', 'error'); } setTimeout(renderChannelDiscordPane, 300); } });
     return;
   }
   box.innerHTML = '<p class="ss-hint">Checking the Discord bridge...</p>';
@@ -17672,7 +17674,7 @@ function myMessageLimit() {
 // null when the text is fine to send, otherwise what to tell the person
 function messageTooLong(text) {
   const limit = myMessageLimit();
-  if (text.length > limit) return `Your message is ${(text.length - limit).toLocaleString()} characters over the limit.`;
+  if (text.length > limit) return `Your message is ${(text.length - limit).toLocaleString()} ${text.length - limit === 1 ? 'character' : 'characters'} over the limit.`;
   if (text.length > MESSAGE_SIZE_CAP) return 'That message is too big to send at once. Split it into smaller messages.';
   return null;
 }
@@ -20987,9 +20989,9 @@ const HD_ACTIONS = {
   async fork(run, a) {
     if (!isOwner) return hdMiss('Only the Owner and Co-Owners can fork a conversation.');
     if (!['dm', 'groupdm'].includes(currentView) || BOT_PROFILES[currentDMOtherUid]) return hdMiss('Open the DM or group chat first.');
+    const dm = currentView === 'dm', id = dm ? currentDMId : currentGroupDMId, name = hdSay(a.name).slice(0, 40) || $('chat-header-title').textContent.slice(0, 40);
     if (!/\b(?:fork|copy|duplicate)\b/i.test(run.words) && !(await hdAsk(run, 'Fork this conversation?', '', 'Fork'))) return {};
-    const dm = currentView === 'dm', name = hdSay(a.name).slice(0, 40) || $('chat-header-title').textContent.slice(0, 40);
-    const r = await orbsCall('fork', { kind: dm ? 'dm' : 'gdm', id: dm ? currentDMId : currentGroupDMId, name });
+    const r = await orbsCall('fork', { kind: dm ? 'dm' : 'gdm', id, name });
     await selectGroupDM(r.id);
     return { ok: `Forked with ${r.messages.toLocaleString()} ${r.messages === 1 ? 'message' : 'messages'}` };
   },
@@ -24861,7 +24863,7 @@ function shopGiftNotice() {
     if (got.some(g => g.cat && !g.item) && tries++ < 12) { setTimeout(say, 500); return; }   // (a staff-made item's name comes with its list)
     const name = g => (g.item ? g.item.name : 'something');
     if (got.length === 1) toast(`${got[0].from} bought you ${name(got[0])} from your wishlist.`);
-    else toast(`You got ${got.length} items from your wishlist: ${got.slice(0, 4).map(g => `${name(g)} from ${g.from}`).join(', ')}${got.length > 4 ? ` and ${got.length - 4} more` : ''}.`);
+    else toast(`You got ${got.length} ${got.length === 1 ? 'item' : 'items'} from your wishlist: ${got.slice(0, 4).map(g => `${name(g)} from ${g.from}`).join(', ')}${got.length > 4 ? ` and ${got.length - 4} more` : ''}.`);
   };
   say();
   refreshOpenShopPanes();
@@ -25401,7 +25403,7 @@ async function buyEntireShop({ total, gubby, count, gubbyCount }) {
       checkAllBadges(); return;
     }
     if (r.orbs != null) myProfile.orbs = r.orbs;
-    toast(`Bought ${Number(r.count || 0).toLocaleString()} items across the entire Shop for ${costSay(r.total, gubbyUnitsOf(r.gubby))}` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '!');
+    toast(`Bought ${Number(r.count || 0).toLocaleString()} ${Number(r.count) === 1 ? 'item' : 'items'} across the entire Shop for ${costSay(r.total, gubbyUnitsOf(r.gubby))}` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '!');
     if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
     checkAllBadges();
     refreshOpenShopPanes();
@@ -39233,7 +39235,7 @@ async function loadForwardTargets() {
     targets.push({ key: 'dm:' + dm.id, kind: 'dm', group: 'Direct Messages', id: dm.id, otherUid, name: '@' + displayNameOf(p), sub: 'Direct Message' });
   });
   (window.__myGroupDMs || []).slice().sort((a, b) => convTime(b) - convTime(a)).forEach(g => {
-    targets.push({ key: 'gdm:' + g.id, kind: 'gdm', group: 'Group Chats', id: g.id, name: groupDMDisplayName(g), sub: `${(g.participants || []).length} members` });
+    targets.push({ key: 'gdm:' + g.id, kind: 'gdm', group: 'Group Chats', id: g.id, name: groupDMDisplayName(g), sub: (g.participants || []).length === 1 ? '1 member' : `${(g.participants || []).length} members` });
   });
   const servers = [...(window.__myServers || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   await Promise.all(servers.map(async s => {

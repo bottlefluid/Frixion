@@ -52,7 +52,7 @@
 .sp-globe .sp-rows { -webkit-mask-image: linear-gradient(90deg, #000 88px, transparent); mask-image: linear-gradient(90deg, #000 88px, transparent); background: linear-gradient(180deg, #173c58, #1f4d6d 175px, #541820 175px); border-radius: 0; }
 .sp-globe .sp-rows span:first-child { color: var(--sp-text); }
 .sp-globe .sp-arrow { border-radius: 50%; background: #0c2133; }
-.sp-globe .sp-arrow:hover:not(:disabled) { background: #2b6088; }
+@media (hover: hover) { .sp-globe .sp-arrow:hover:not(:disabled) { background: #2b6088; } }
 /* sleepers, and two rails over them: brass as far as you are, bare iron after that */
 .sp-globe .sp-col .sp-step::before, .sp-globe .sp-col:first-child .sp-step::before, .sp-globe .sp-col.is-last .sp-step::before { --wood: repeating-linear-gradient(90deg, #6f4327 0 5px, transparent 5px 12px); height: 16px; margin-top: -8px; background: linear-gradient(180deg, transparent 3px, var(--rail, #6d8193) 3px 4px, var(--rail2, #4a5c6c) 4px 6px, transparent 6px 10px, var(--rail, #6d8193) 10px 11px, var(--rail2, #4a5c6c) 11px 13px, transparent 13px), var(--wood); }
 .sp-globe .sp-col.is-reached .sp-step::before { --rail: #ffdf96; --rail2: #c98f2e; }

@@ -261,7 +261,7 @@ const owner = { give: GIVE, lasting: [{ id: 'jade', name: 'Jade' }], fx: FX, you
 // ---------------- the game, for the engine ----------------
 const land = { S: 8, X0: -480, Z0: -480, NX: 121, NZ: 121, H: new Float32Array(121 * 121).fill(-40), ground: () => -40 };
 const spec = {
-  id: 'cruise', name: 'The Jade Empress', short: 'A cabin on a cruise ship, and a dragon that doesn\'t let go.', friends: 5, css: './cruise.css?v=1', shade: 60, lamps: 5, near1: 8, far1: 40, get aim() { return !!gun; },
+  id: 'cruise', name: 'The Jade Empress', short: 'A cabin on a cruise ship, and a dragon that doesn\'t let go.', friends: 5, css: './cruise.css?v=2', shade: 60, lamps: 5, near1: 8, far1: 40, get aim() { return !!gun; },
   look: { back: '#13262c', plate: 'rgba(19, 38, 44, 0.88)', solid: '#16292f', panel: '#1f3a41', over: '#2a4c54', text: '#f6efdf', soft: '#b3c4bf', main: '#d9a441', onmain: '#231604', hot: '#c8452f', good: '#8fd6b0', edge: '#1c0d0a' },
   camera: gunCamera, sounds: { fx, loops }, models: { ...goods, ...T.TOOL }, hold, pics, picTurn: Object.fromEntries(Object.keys(T.TOOL).map(id => [id, [0.9, 0.2, ['ext', 'lamp'].includes(id) ? 0 : -0.72]])), bars: [{ id: 'hp', icon: ICON.heart, color: '#d9574a' }, { id: 'comfort', icon: ICON.home || ICON.moon, color: '#d9a441' }], pages, titlePages: ['roles'], keys: { b: 'bag', c: 'cabin', j: 'log' }, held: [], owner,
   board: { text: 'Days at sea in February, all games together.', show: v => `${(+v || 0).toLocaleString('en-US')} ${+v === 1 ? 'day' : 'days'}` },

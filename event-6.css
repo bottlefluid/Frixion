@@ -29,7 +29,7 @@
 .lf-card { display: flex; flex-direction: column; min-width: 0; padding: 0; border: 0; border-radius: 8px; overflow: hidden; font: inherit; text-align: left; color: #fff; cursor: pointer; background: #2a1229; }
 .lf-card-art { display: block; aspect-ratio: 16 / 10; overflow: hidden; }
 .lf-card-art svg { display: block; width: 100%; height: 100%; transition: transform .5s ease; }
-.lf-card:not(:disabled):hover .lf-card-art svg { transform: scale(1.05); }
+@media (hover: hover) { .lf-card:not(:disabled):hover .lf-card-art svg { transform: scale(1.05); } }
 .lf-card:focus-visible, .lf-kind:focus-visible, .lf-answers button:focus-visible { outline: 3px solid #ffc94a; outline-offset: 2px; }
 .lf-card:disabled { cursor: default; }
 .lf-card.is-shut .lf-card-art { filter: grayscale(.8) brightness(.55); }
@@ -53,7 +53,7 @@
 .lf-slip p { flex: 1; margin: 0; font-size: 14.5px; line-height: 1.45; font-weight: 600; text-align: center; opacity: 1; color: inherit; }
 .lf-answers { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .lf-answers button { min-width: 0; padding: 9px 8px; border: 1px solid #c9a468; border-radius: 6px; font: inherit; font-size: 13.5px; font-weight: 700; color: #3d2415; background: #fffaf0; cursor: pointer; }
-.lf-answers button:not(:disabled):hover { background: #ffe9b0; }
+@media (hover: hover) { .lf-answers button:not(:disabled):hover { background: #ffe9b0; } }
 .lf-answers button:disabled { cursor: default; opacity: .55; }
 .lf-answers button.is-right { color: #fff; background: #2a7d54; border-color: #1f6441; opacity: 1; }
 .lf-answers button.is-wrong { color: #fff; background: #b3362d; border-color: #8a2620; opacity: 1; }
@@ -67,7 +67,7 @@
 .lf-kinds { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
 .lf-kind { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 8px 6px 10px; border: 0; border-radius: 8px; font: inherit; color: #3d2415; background: #ecd8a8; cursor: pointer; }
 .lf-kind svg { width: 100%; max-width: 104px; height: auto; transition: transform .35s ease; }
-.lf-kind:not(:disabled):hover svg { transform: scale(1.06); }
+@media (hover: hover) { .lf-kind:not(:disabled):hover svg { transform: scale(1.06); } }
 .lf-kind span { font-size: 13px; font-weight: 700; }
 .lf-kind.is-in { background: #fff6e2; }
 .lf-kind:disabled { cursor: default; }
@@ -112,7 +112,7 @@
 .eg-time { min-width: 44px; padding: 4px 9px; border-radius: 6px; text-align: center; font-weight: 800; background: rgba(255,255,255,.13); font-variant-numeric: tabular-nums; }
 .eg-time.is-low { background: #b3402f; }
 .eg-x { display: flex; padding: 6px; border: 0; border-radius: 6px; color: #fff; background: rgba(255,255,255,.13); cursor: pointer; }
-.eg-x:hover { background: rgba(255,255,255,.22); }
+@media (hover: hover) { .eg-x:hover { background: rgba(255,255,255,.22); } }
 .eg-bar { flex: none; height: 6px; background: rgba(0,0,0,.4); }
 .eg-bar i { display: block; width: 0; height: 100%; background: #ffc94a; transition: width .2s ease; }
 .eg-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
@@ -154,13 +154,13 @@ html[data-epilepsy] .lf-dance { transform: translateX(1130px); }
 /* ---------- Red Envelopes in chat ---------- */
 .re-card { display: inline-flex; align-items: center; gap: 16px; margin-top: 4px; padding: 14px 20px 14px 16px; max-width: 100%; border-radius: 10px; color: #fff; background: #a81c26; border: 1px solid #f0b636; }
 .re-card > svg { flex: none; width: 50px; height: auto; transition: transform .5s cubic-bezier(.3,1.4,.5,1); }
-.re-card:hover > svg { transform: rotate(-5deg) scale(1.05); }
+@media (hover: hover) { .re-card:hover > svg { transform: rotate(-5deg) scale(1.05); } }
 .re-card-t { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .re-card-t b { font-size: 16px; font-weight: 800; }
 .re-card-t span { font-size: 14px; color: #ffe9b0; }
 .re-card-t i { margin-top: 4px; font-style: normal; font-size: 13.5px; font-weight: 700; color: #ffd35c; }
 .re-btn { margin-top: 8px; padding: 8px 16px; border: 0; border-radius: 6px; font: inherit; font-size: 14px; font-weight: 700; color: #3d1505; background: #ffc94a; cursor: pointer; }
-.re-btn:hover:not(:disabled) { background: #ffd978; }
+@media (hover: hover) { .re-btn:hover:not(:disabled) { background: #ffd978; } }
 .re-btn:disabled { opacity: .55; cursor: default; }
 .modal-actions .re-btn { margin: 0; padding: 10px 22px; border-radius: 4px; font-size: 15px; }
 .re-win { position: relative; width: 440px; }

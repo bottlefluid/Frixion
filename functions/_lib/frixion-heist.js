@@ -9,7 +9,7 @@ const S = 300000000, M = 600000000, L = 1200000000;     // GubbyCoin units, as i
 export const MAY = {
   id: '2027-05', name: 'The Heist', month: 'May', theme: 'heist', from: Date.UTC(2027, 4, 1, 4), until: Date.UTC(2027, 5, 1, 4),
   levels: 105, boost: 1, blurb: 'Heist items, only available until May 31.', milestones: [105],
-  look: { js: './season-heist.js?v=1', css: 'season-heist.css?v=1' },
+  look: { js: './season-heist.js?v=1', css: 'season-heist.css?v=2' },
   log: ['Choose your reward: at every 10th level you pick 1 of 3 items. The other 2 come after the last level.'],
   // Its own part: 1 of 3 at these levels. The two left come with the endless rewards, the first pair with the first one
   // (leftAt in frixion-season-extra.js).

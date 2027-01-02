@@ -41,7 +41,7 @@ const X = I('<path d="M6 6l12 12M18 6L6 18"/>'), GEAR = I('<circle cx="12" cy="1
 // ---------------- opening and closing ----------------
 export async function open(K) {
   if (G) return; if (!api() && typeof window.setGameApi === 'function') window.setGameApi(); if (typeof window.close3dGames === 'function') window.close3dGames();
-  if (!document.getElementById('bn-css')) { const l = document.createElement('link'); l.id = 'bn-css'; l.rel = 'stylesheet'; l.href = new URL('./bunny.css?v=4', import.meta.url).href; const there = new Promise(r => { l.onload = l.onerror = r; setTimeout(r, 6000); }); document.head.appendChild(l); await there; if (G) return; }
+  if (!document.getElementById('bn-css')) { const l = document.createElement('link'); l.id = 'bn-css'; l.rel = 'stylesheet'; l.href = new URL('./bunny.css?v=5', import.meta.url).href; const there = new Promise(r => { l.onload = l.onerror = r; setTimeout(r, 6000); }); document.head.appendChild(l); await there; if (G) return; }
   const g = G = { K, root: shell(), listeners: [], settings: readSettings(), still: still(), calm: epilepsy(), touch: isTouch(), sfx: QUIET, closed: false, mode: 'load', keys: {}, joy: { x: 0, y: 0 }, turn: createTurn(), cam: { yaw: 0, pitch: 0 }, guns: new Map(), pick: 'glock17', first: 'glock17', show: { a: -.5, b: .12, va: 0, held: false, k: 1 },
     p: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, air: false, step: 0 }, kick: { p: 0, r: 0, vp: 0, vr: 0, up: 0, side: 0 }, score: 0, carrots: 0, streak: 0, hold: 0, aim: 0, bloom: 0, cool: 0, press: 0, spawn: 0, fly: 1, herd: 0 };
   const gone = () => g.closed || G !== g;

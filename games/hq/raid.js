@@ -42,7 +42,7 @@ const FX = {
 // ---------------- opening and closing ----------------
 export async function open(K, n) {
   if (G) return; if (!api() && typeof window.setGameApi === 'function') window.setGameApi(); if (typeof window.close3dGames === 'function') window.close3dGames();
-  if (!document.getElementById('rd-css')) { const l = document.createElement('link'); l.id = 'rd-css'; l.rel = 'stylesheet'; l.href = new URL('./raid.css?v=1', import.meta.url).href; const there = new Promise(r => { l.onload = l.onerror = r; setTimeout(r, 6000); }); document.head.appendChild(l); await there; if (G) return; }
+  if (!document.getElementById('rd-css')) { const l = document.createElement('link'); l.id = 'rd-css'; l.rel = 'stylesheet'; l.href = new URL('./raid.css?v=2', import.meta.url).href; const there = new Promise(r => { l.onload = l.onerror = r; setTimeout(r, 6000); }); document.head.appendChild(l); await there; if (G) return; }
   const g = G = { K, n, root: shell(), listeners: [], settings: readSettings(), still: still(), calm: epilepsy(), touch: isTouch(), sfx: QUIET, closed: false, mode: 'load', own: {}, yaw: 0, pitch: .12, t: 0, kick: [0, 0], shake: 0, sway: [0, 0], heat: 0, ammo: AMMO, shield: 100, slow: 1, box: null, keys: {}, side: 0 }, gone = () => g.closed || G !== g;
   document.body.appendChild(g.root); document.body.classList.add('raid-open'); if (g.touch) { g.root.classList.add('is-touch'); g.unwhole = wholeScreen('#0d151c'); } window.closeEventGame = close; if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__raid = { state: () => G, start, own, act, step, aimAt, win: () => win(), lose: () => lose(), panel, station, THREE };   // (for test scripts on your own computer)
   try {

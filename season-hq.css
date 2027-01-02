@@ -72,7 +72,7 @@
 .sp-hq .sp-rows { -webkit-mask-image: linear-gradient(90deg, #000 88px, transparent); mask-image: linear-gradient(90deg, #000 88px, transparent); background: linear-gradient(180deg, #223140 175px, var(--hq-dn) 175px); border-radius: 0; }
 .sp-hq .sp-rows span:first-child { color: #dbe5eb; }
 .sp-hq .sp-arrow { border-radius: 7px; background: rgba(10,19,30,.94); }
-.sp-hq .sp-arrow:hover:not(:disabled) { background: #1f78b8; }
+@media (hover: hover) { .sp-hq .sp-arrow:hover:not(:disabled) { background: #1f78b8; } }
 .sp-hq .sp-step::before { height: 14px; margin-top: -7px; background: linear-gradient(180deg, rgba(255,255,255,.32) 0 3px, transparent 3px 10px, rgba(0,0,0,.24) 10px), linear-gradient(90deg, transparent var(--l), #0b141e var(--l)) left / 50% 100% no-repeat, linear-gradient(90deg, transparent var(--r), #0b141e var(--r)) right / 50% 100% no-repeat, repeating-linear-gradient(90deg, #ffb02e 0 12px, #c97a08 12px 14px); }
 .sp-hq .sp-col:first-child .sp-step::before { left: 50%; background: linear-gradient(180deg, rgba(255,255,255,.32) 0 3px, transparent 3px 10px, rgba(0,0,0,.24) 10px), linear-gradient(90deg, transparent var(--r), #0b141e var(--r)), repeating-linear-gradient(90deg, #ffb02e 0 12px, #c97a08 12px 14px); }
 .sp-hq .sp-col.is-last .sp-step::before { right: 50%; background: linear-gradient(180deg, rgba(255,255,255,.32) 0 3px, transparent 3px 10px, rgba(0,0,0,.24) 10px), linear-gradient(90deg, transparent var(--l), #0b141e var(--l)), repeating-linear-gradient(90deg, #ffb02e 0 12px, #c97a08 12px 14px); }
@@ -145,7 +145,7 @@
 .rz-i > svg { position: absolute; inset: 0; width: 100%; height: 100%; transition: transform .5s ease; }
 .rz-i::before { content: ''; position: absolute; z-index: 1; inset: 40% 0 0; background: linear-gradient(180deg, transparent, rgba(6,12,20,.9)); }
 .rz-i::after { content: ''; position: absolute; z-index: 3; inset: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px rgba(190,215,232,.24); pointer-events: none; }
-.rz-i:hover > svg { transform: scale(1.06); }
+@media (hover: hover) { .rz-i:hover > svg { transform: scale(1.06); } }
 .rz-n, .rz-l { position: absolute; z-index: 2; left: 9px; right: 9px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rz-n { bottom: 24px; font-size: 14px; font-weight: 800; }
 .rz-l { bottom: 8px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: #ffc864; }

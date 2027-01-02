@@ -56,7 +56,7 @@
 .sp-noob .sp-rows { -webkit-mask-image: linear-gradient(90deg, #000 88px, transparent); mask-image: linear-gradient(90deg, #000 88px, transparent); background: linear-gradient(180deg, #2561a2 175px, #7c2843 175px); border-radius: 0; }
 .sp-noob .sp-rows span:first-child { color: var(--sp-text); }
 .sp-noob .sp-arrow { border-radius: 6px; background: #102b4b; }
-.sp-noob .sp-arrow:hover:not(:disabled) { background: #1f6fd0; }
+@media (hover: hover) { .sp-noob .sp-arrow:hover:not(:disabled) { background: #1f6fd0; } }
 .sp-noob .sp-step::before { --bar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 14'  fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='7' r='4' fill='%235b6876'/%3E%3Ccircle cx='12' cy='7' r='1.6' fill='%2326323e'/%3E%3C/svg%3E") 0 50% / 20px 12px repeat-x, linear-gradient(180deg, rgba(255,255,255,.5) 0 2px, transparent 2px 9px, rgba(0,0,0,.3) 9px); height: 12px; margin-top: -6px; background: var(--bar), linear-gradient(90deg, transparent var(--l), var(--gn-rail) var(--l)) left / 50% 100% no-repeat, linear-gradient(90deg, transparent var(--r), var(--gn-rail) var(--r)) right / 50% 100% no-repeat, var(--sp-fill); }
 .sp-noob .sp-col:first-child .sp-step::before { left: 50%; background: var(--bar), linear-gradient(90deg, transparent var(--r), var(--gn-rail) var(--r)), var(--sp-fill); }
 .sp-noob .sp-col.is-last .sp-step::before { right: 50%; background: var(--bar), linear-gradient(90deg, transparent var(--l), var(--gn-rail) var(--l)), var(--sp-fill); }
@@ -150,7 +150,7 @@
 .hg-a b { display: flex; align-items: center; gap: 6px; font-size: 19px; font-variant-numeric: tabular-nums; }
 .hg-r { display: flex; align-items: center; gap: 10px; margin-top: -6px; }
 .hg-r button { flex: none; width: 34px; height: 34px; border: 0; border-radius: 6px; background: rgba(255,255,255,.14); color: inherit; font-weight: 700; font-size: 19px; line-height: 1; font-size: 19px; cursor: pointer; }
-.hg-r button:hover { background: rgba(255,255,255,.22); }
+@media (hover: hover) { .hg-r button:hover { background: rgba(255,255,255,.22); } }
 .hg-r input { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 34px; margin: 0; background: none; cursor: pointer; }
 .hg-r input::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: linear-gradient(90deg, #ffc72b var(--v), rgba(6, 18, 34, .8) var(--v)); }
 .hg-r input::-moz-range-track { height: 10px; border-radius: 5px; background: linear-gradient(90deg, #ffc72b var(--v), rgba(6, 18, 34, .8) var(--v)); }
@@ -163,7 +163,7 @@
 .hg-h { margin: -4px 0 0; font-size: 12.5px; line-height: 1.4; opacity: .8; }
 .hg-q { display: grid; grid-template-columns: repeat(9, minmax(84px, 1fr)); gap: 8px; overflow-x: auto; padding: 3px; margin: -3px; scrollbar-width: thin; scrollbar-color: var(--sp-line) transparent; }
 .hg-i { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 7px 5px 8px; border: 0; border-radius: 6px; background: var(--gn-in); color: inherit; font: inherit; cursor: pointer; }
-.hg-i:hover { background: #1d4a7d; }
+@media (hover: hover) { .hg-i:hover { background: #1d4a7d; } }
 .hg-i.is-on { background: #1d4a7d; box-shadow: 0 0 0 2px var(--sp-fill); }
 .hg-t { width: 72px; height: 52px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .hg-t .bnd-art { width: 72px; height: 52px; display: flex; align-items: center; justify-content: center; background: none; border: 0; padding: 0; }

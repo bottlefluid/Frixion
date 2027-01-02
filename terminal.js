@@ -602,6 +602,7 @@ function wireChatTerminalEl(rowWrap, m) {
       try {
         await persistTerm({ ...m.terminal, active: false, pending: null, lines, updatedAt: Date.now() });
       } catch (err) {
+        closeBtn.disabled = false;
         if (typeof toast === 'function') toast((err && err.message) || 'Could not close terminal.', 'error');
       }
     };

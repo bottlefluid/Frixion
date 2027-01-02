@@ -1,8 +1,8 @@
 // The night market's small games: Dumpling Folding, Lion Dance, Tile Match and Zodiac Tangram. The window, the clock and the server's
 // part are the Easter games' (frame in event-5-games.js); Dragon Dance is a 3D game of its own in games/dragon/.
-import { frame, note } from './event-5-games.js?v=6';
+import { frame, note } from './event-5-games.js?v=7';
 import { rnd, onCanvas, n as many, RED, GOLD, lantern, dumpling, steamer, drum, lionHead, envelope, garland } from './season-art-8.js?v=1';
-import { gameName, tile, TILES } from './event-6-view.js?v=3';
+import { gameName, tile, TILES } from './event-6-view.js?v=4';
 import { FIGURES, COLORS, SHAPES, corners } from './event-6-tans.js?v=1';
 
 const PI = Math.PI, Q2 = Math.SQRT2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k, smooth = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); }, pick = a => a[Math.floor(Math.random() * a.length)];

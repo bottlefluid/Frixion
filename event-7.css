@@ -57,7 +57,7 @@
 .by-path { top: calc(var(--h) * .85); height: calc(var(--h) * .125); background: linear-gradient(180deg, rgba(255,255,255,.55) 0 2px, transparent 2px calc(100% - 4px), rgba(110,70,40,.4) calc(100% - 4px)), repeating-linear-gradient(90deg, transparent 0 38px, rgba(130,90,60,.35) 38px 40px), #f3dfc0; }
 .by-place { position: relative; flex: none; width: var(--w); height: 100%; margin: 0; padding: 0; border: 0; background: none; color: #fff; font: inherit; cursor: pointer; }
 .by-place > svg { position: absolute; left: -5%; top: 0; width: 110%; height: var(--h); -webkit-mask-image: linear-gradient(90deg, transparent, #000 9.6% 90.4%, transparent); mask-image: linear-gradient(90deg, transparent, #000 9.6% 90.4%, transparent); transition: transform .3s ease; transform-origin: 50% 78%; }
-.by-place:hover > svg { transform: scale(1.025); }
+@media (hover: hover) { .by-place:hover > svg { transform: scale(1.025); } }
 .by-place:focus-visible { outline: 3px solid #ffcf4d; outline-offset: -4px; border-radius: 12px; }
 .by-sign { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 5px 11px; border-radius: 7px; background: rgba(20,24,72,.92); white-space: nowrap; }
 .by-sign b { font-size: 13px; font-weight: 700; }
@@ -98,7 +98,7 @@
 .by-stop-h h4 { margin: 0; font-size: 20px; font-weight: 800; color: #fff; }
 .by-stop-h span { font-size: 13px; opacity: .85; }
 .by-nav { flex: none; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 10px; color: #fff; background: #3c49b4; cursor: pointer; }
-.by-nav:hover:not(:disabled) { background: #5061dd; }
+@media (hover: hover) { .by-nav:hover:not(:disabled) { background: #5061dd; } }
 .by-nav:disabled { opacity: .35; cursor: default; }
 .by-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 14px; margin-top: 14px; }
 .by-cols > section { min-width: 0; display: flex; flex-direction: column; }
@@ -117,7 +117,7 @@
 .ev-box .by-q p { margin: 0 0 8px; font-size: 14.5px; font-weight: 700; color: #fff; }
 .by-as { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .by-as button { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 8px; font: inherit; font-size: 13.5px; font-weight: 600; line-height: 1.25; color: #fff; background: #3c49b4; cursor: pointer; }
-.by-as button:hover:not(:disabled) { background: #5061dd; }
+@media (hover: hover) { .by-as button:hover:not(:disabled) { background: #5061dd; } }
 .by-as button:focus-visible, .by-nav:focus-visible { outline: 3px solid #ffcf4d; outline-offset: 2px; }
 .by-as button:disabled { opacity: 1; cursor: default; color: #b9c1f3; background: #2a3278; }
 .by-as button.is-yes { color: #06281f; background: #6bd6b4; } .by-as button.is-no { color: #fff; background: #b8314a; }
@@ -137,8 +137,8 @@
 .by-win p { margin: 0 auto; max-width: 380px; font-size: 14px; line-height: 1.45; color: rgba(255,255,255,.88); }
 .by-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
 .by-go, .by-later { min-height: 42px; padding: 0 20px; border: 0; border-radius: 10px; font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; }
-.by-go { color: #2b1d03; background: #ffcf4d; } .by-go:hover { background: #ffdb78; } .by-go:disabled { opacity: .7; cursor: default; }
-.by-later { color: #fff; background: rgba(255,255,255,.14); } .by-later:hover { background: rgba(255,255,255,.22); }
+.by-go { color: #2b1d03; background: #ffcf4d; } @media (hover: hover) { .by-go:hover { background: #ffdb78; } } .by-go:disabled { opacity: .7; cursor: default; }
+.by-later { color: #fff; background: rgba(255,255,255,.14); } @media (hover: hover) { .by-later:hover { background: rgba(255,255,255,.22); } }
 .by-x { position: absolute; right: 10px; top: 10px; z-index: 3; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; color: #fff; background: rgba(20,24,72,.6); cursor: pointer; }
 .by-win button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .by-rays { opacity: 0; transform-origin: 0 -112px; }
