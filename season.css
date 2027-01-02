@@ -128,7 +128,7 @@
 /* ============ the track ============ */
 .sp-track-box { position: relative; border-radius: 12px; border: 1px solid var(--sp-line); background: rgba(0,0,0,.28); }
 .sp-track { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--sp-edge) transparent; cursor: grab; border-radius: 12px; }
-.sp-track.is-drag { cursor: grabbing; user-select: none; }
+.sp-track.is-drag { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 .sp-track.is-drag .sp-cell { pointer-events: none; }
 .sp-track { container-type: inline-size; }
 .sp-cols { display: flex; width: max-content; padding: 20px 56px 32px 128px; padding: 20px max(56px, calc(50cqw - 79px)) 32px max(128px, calc(50cqw - 58px)); }   /* (the room at the bottom is for a milestone's Claim tag, the room at the sides so that the first and the last level reach the middle too) */
@@ -347,7 +347,7 @@
 @keyframes svLid { to { transform: translateY(-190px) rotate(24deg); opacity: 0; } }
 @keyframes svBox { 30% { transform: scale(1.12, .88); } to { transform: scale(.7); opacity: 0; } }
 
-.sv-game { position: relative; display: flex; flex-direction: column; width: 720px; max-width: calc(94vw / var(--ui-zoom, 1)); height: 560px; max-height: calc(88vh / var(--ui-zoom, 1)); border-radius: 12px; overflow: hidden; background: linear-gradient(180deg, #0a1734, #1d3f73 70%, #5d84b4); }
+.sv-game { position: relative; display: flex; flex-direction: column; width: 720px; max-width: calc(94vw / var(--ui-zoom, 1)); height: 560px; max-height: calc(var(--full, 100vh) * .88 / var(--ui-zoom, 1)); border-radius: 12px; overflow: hidden; background: linear-gradient(180deg, #0a1734, #1d3f73 70%, #5d84b4); }
 .is-party .sv-game { background: linear-gradient(180deg, #070b1c, #17234f); }
 .sv-game-top { display: flex; align-items: center; gap: 12px; padding: 11px 14px; background: rgba(0,0,0,.35); font-size: 15px; }
 .sv-game-top > b { flex: 1; font-weight: 800; }
@@ -399,7 +399,7 @@ body.is-mobile .sp-view::-webkit-scrollbar { display: none; }
   .ev-box { padding: 14px; }
   .sv-over { padding: 12px; }
   .sv-card.is-item { width: 190px; } .sv-card { width: 132px; }
-  .sv-game { height: calc(82vh / var(--ui-zoom, 1)); }
+  .sv-game { height: calc(var(--full, 100vh) * .82 / var(--ui-zoom, 1)); }
 }
 
 /* Nothing falls, turns, shakes or blinks in Epilepsy mode or for anyone who asked for less motion */

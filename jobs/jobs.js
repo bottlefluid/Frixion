@@ -118,7 +118,7 @@ const TASK = {
   code: { html: q => `<div class="jb-term"><div class="jb-term-top"><i></i><i></i><i></i></div><pre>${q.lines.map((l, i) => `<span><u>${i + 1}</u>${ink(l)}</span>`).join('')}</pre></div><p class="jb-ask">What does it print?</p><div class="jb-picks">${q.picks.map((p, i) => btn('pick', p + keyTip(i + 1), i, 'plain')).join('')}</div>`, keys: k => (/^[1-4]$/.test(k) ? { v: k - 1 } : null) },
 };
 const bills = n => { const out = []; for (const b of [1000, 500, 200, 100, 50, 20, 10, 5, 1]) while (n >= b && out.length < 12) { out.push(b); n -= b; } return out; };
-const ink = l => esc(l).replace(/\b(let|const|for|if|else|while|function|return|of)\b/g, '<em>$1</em>').replace(/(?<![\w#&;])(\d+)\b/g, '<strong>$1</strong>');
+const ink = l => esc(l).replace(/\b(let|const|for|if|else|while|function|return|of)\b/g, '<em>$1</em>').replace(/(^|[^\w#&;])(\d+)\b/g, '$1<strong>$2</strong>');
 // The map: rows of towns, roads with their length, and the way you picked. Laid out for the width there is
 function mapArt(q, p) {
   const phone = S.el.clientWidth < 620, W = phone ? 350 : 760, H = 330, cols = [1, ...q.towns.map(t => t.length), 1], x = c => (phone ? 24 : 46) + c * (W - (phone ? 48 : 92)) / (cols.length - 1), y = (c, i) => (cols[c] === 1 ? H / 2 : 46 + i * 112), way = [0, ...p, ...(p.length === q.towns.length ? [0] : [])], r = phone ? 12 : 16; let roads = '', plates = '', towns = '';

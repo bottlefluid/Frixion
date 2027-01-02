@@ -3,7 +3,7 @@
    motion), and every drawing stands there finished. */
 .rc { position: fixed; inset: 0; z-index: 8600; display: flex; align-items: center; justify-content: center; background: rgba(6, 10, 20, .8); }
 .rc-box {
-  --sky: #0d1738; position: relative; overflow: hidden; width: min(1100px, calc(100vw / var(--ui-zoom, 1))); height: min(700px, calc(100vh / var(--ui-zoom, 1)));
+  --sky: #0d1738; position: relative; overflow: hidden; width: min(1100px, calc(100vw / var(--ui-zoom, 1))); height: min(700px, calc(var(--full, 100vh) / var(--ui-zoom, 1)));
   border-radius: 14px; background: var(--sky); color: #18222f; -webkit-user-select: none; user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
 .rc-box:not(.is-still) { transition: background-color 1s ease; }

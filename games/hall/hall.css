@@ -1,7 +1,7 @@
 /* The Main Hall: everything on the screen (ui.js, and the frame in hall.js). Dark green enamel, cream letters and brass, like the
    signs over the shops; names in a serif, everything one presses in Frixion's own letters. */
 #mainhall { --ink: #17201c; --plate: rgba(25, 45, 39, .9); --solid: #1c332d; --row: #27443c; --hot: #315449; --line: rgba(243, 234, 214, .16); --cream: #f3ead6; --soft: #b9c4b4; --brass: #c9a24a; --red: #a63f36; --green: #3d7f5f; --serif: Georgia, "Times New Roman", serif;
-  --w: calc(100vw / var(--ui-zoom, 1)); --h: calc(100vh / var(--ui-zoom, 1)); --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
+  --w: calc(100vw / var(--ui-zoom, 1)); --h: calc(var(--full, 100vh) / var(--ui-zoom, 1)); --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
   position: fixed; inset: 0; z-index: 2000; overflow: hidden; background: #17201c; color: var(--cream); font-family: "Nunito", "Inter", "Trebuchet MS", system-ui, sans-serif; font-size: 15px; font-weight: 700; line-height: 1.3; letter-spacing: 0; text-align: left; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; touch-action: manipulation;
   --er-fill: rgba(25, 45, 39, .95); --er-line: #12211c; --er-seam: rgba(201, 162, 74, .55); --er-hot: #a63f36; --er-hot-line: #63261f; --er-text: #f3ead6; --er-dim: rgba(243, 234, 214, .66); --er-z: 24; }
 body.hall-open { overflow: hidden; }

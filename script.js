@@ -3631,6 +3631,7 @@ const BATCHES = [
     'Enter presses the button in small windows like Create Server, Join Server, Add Friend and Redeem.',
     'Add Friend, New DM, Visit a Garden and trades find a username in any capitals, with or without the @.',
     'On phones, the keyboard no longer changes a username or a search into another word, and number fields open the number keys.',
+    'On phones, windows no longer reach under the browser\'s address bar, and holding a tile in a mini-game no longer selects text.',
   ] },
   { date: '2027-01-01', notes: [
     'Sapphire runs on new models and answers better. If one is busy, another one answers.',

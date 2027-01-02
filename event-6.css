@@ -104,7 +104,7 @@
 /* ---------- opening an envelope, and the games' window ---------- */
 .sv-over.is-lunarfest { background: rgba(48,10,18,.97); }
 .is-lunarfest .sv-unbox svg { overflow: visible; }
-.eg { position: relative; display: flex; flex-direction: column; width: 760px; max-width: calc(96vw / var(--ui-zoom, 1)); height: 600px; max-height: calc(92vh / var(--ui-zoom, 1)); border-radius: 12px; overflow: hidden; color: #fff; background: #3a0f1a; user-select: none; -webkit-user-select: none; }
+.eg { position: relative; display: flex; flex-direction: column; width: 760px; max-width: calc(96vw / var(--ui-zoom, 1)); height: 600px; max-height: calc(var(--full, 100vh) * .92 / var(--ui-zoom, 1)); border-radius: 12px; overflow: hidden; color: #fff; background: #3a0f1a; user-select: none; -webkit-user-select: none; }
 .eg-top { display: flex; align-items: center; gap: 14px; flex: none; padding: 10px 12px 10px 16px; background: #3a0f1a; font-size: 16px; }
 .eg-top > b { flex: 1; min-width: 0; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .eg-num { font-size: 14px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }

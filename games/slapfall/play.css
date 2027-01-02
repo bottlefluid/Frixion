@@ -1,6 +1,6 @@
 /* Slapfall: the frame around the game: the loading banner, the clouds between places, Phantom's view, the touch buttons,
    chat and speech bubbles. The menus and everything else on the screen are slapfall.css. All of it is inside #slapfall. */
-#slapfall { --cream: #F3EAD7; --brick: #C8452F; --navy: #1D2740; --mustard: #E0A526; --teal: #2F8F86; --w: calc(100vw / var(--ui-zoom, 1)); --h: calc(100vh / var(--ui-zoom, 1));
+#slapfall { --cream: #F3EAD7; --brick: #C8452F; --navy: #1D2740; --mustard: #E0A526; --teal: #2F8F86; --w: calc(100vw / var(--ui-zoom, 1)); --h: calc(var(--full, 100vh) / var(--ui-zoom, 1));
   position: fixed; inset: 0; z-index: 2000; overflow: hidden; background: #bfdcea; color: var(--cream); font-family: "Nunito", "Inter", "Trebuchet MS", system-ui, sans-serif; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
   --er-fill: rgba(29, 39, 64, .92); --er-line: #0f1628; --er-seam: rgba(243, 234, 215, .5); --er-hot: #C8452F; --er-hot-line: #7F2618; --er-text: #F3EAD7; --er-dim: rgba(243, 234, 215, .66); --er-z: 24; }
 /* the picture reaches the edge of a phone's screen, beside the camera too (phone.js); what you read and tap keeps clear of it */
