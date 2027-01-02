@@ -732,7 +732,7 @@
     const ver = new Map();     // id -> the database's time for that, so an older answer never undoes a newer one
     const gone = new Map();    // id -> when the database deleted it, so a late answer doesn't bring it back
     let list = [], baseCount = 0, lastSaving = false;
-    let loadSeq = 0, appliedSeq = 0, emitted = false, lastDocKey, initialLoadAt = 0, whenRead = null, failed = false, tries = 0, retry = null;
+    let loadSeq = 0, appliedSeq = 0, emitted = false, lastDocKey, initialLoadAt = 0, whenRead = null, failed = false, tries = 0, retry = null, later = null;
     const report = e => { if (!stopped && error) error(e); else if (!stopped) console.warn('fdb listener:', e && e.message); };
 
     // One thing the database says about a document: { id, raw (null: gone), updatedAt, deletedAt, live }. A read, a
@@ -887,8 +887,9 @@
         let ask = db._table(route.tbl).select('id,updated_at');
         route.ids.forEach((id, i) => { ask = ask.eq(route.cols[i], id); });
         const r = await ask.limit(1000), rows = r && !r.error && r.data;
+        if (r && r.error && mapped(r.error, r.status).code === 'unavailable') return null;
         return stopped || mine !== loadSeq || (Array.isArray(rows) && rows.length < 1000 && rows.length === docs.size && rows.every(x => ver.get(String(x.id)) === tsNum(x.updated_at)));
-      } catch (e) { return false; }
+      } catch (e) { return e && e.code === 'unavailable' ? null : false; }   // (null: the database is too busy to say)
     }
     const self = { coll: collPath, load, follow };
     db._listening.add(self);
@@ -908,8 +909,9 @@
           up: again => {
             if (stopped || !(again || failed || collPath.endsWith('/messages') || (emitted && Date.now() - initialLoadAt > 1500))) return;
             if (isDoc || failed || again && !ready || q.filters.length || (q.limit != null && (!newest || again || Date.now() - initialLoadAt > 5000))) { load(); return; }
-            const check = () => same(route).then(ok => { if (!ok && !stopped) load(); });
-            if (ready) check(); else whenRead = check;   // (the first read is still on its way)
+            // (too busy to say: asked again later, a whole list would only make it busier. A chat is read again then: what came in live since would hide a gap from the small check)
+            const check = (n = 0) => same(route).then(ok => { if (stopped || ok) return; if (ok === null && n < 5) { clearTimeout(later); later = setTimeout(() => { if (stopped) return; if (newest) load(); else check(n + 1); }, (db._retry || (newest ? 4000 : 30000)) * 2 ** n * (0.8 + Math.random() * 0.4)); } else load(); });
+            if (ready) check(); else whenRead = () => check();   // (the first read is still on its way)
           },
         });
         if (before) before();
@@ -920,6 +922,7 @@
       unwatch(); db._listening.delete(self);
       if (refill) clearTimeout(refill);
       if (retry) clearTimeout(retry);
+      clearTimeout(later);
       if (unfollow) unfollow();
     };
   }

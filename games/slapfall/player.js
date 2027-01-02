@@ -173,7 +173,7 @@ export function createRunner(hooks) {
       if (p.fly) { const k = p.fly.stop ? 0 : 0.45; p.fly = null; p.skid = 0.32; v.x *= k; v.z *= k; hooks.land(-fell, true); }
       else if (fell < -14) hooks.land(-fell, false);
     }
-    p.airT = p.ground ? 0 : p.airT + dt;
+    p.airT = p.ground ? 0 : p.airT + dt; if (!p.fly && !p.down) walk.unjam(p, dt, p.ground, R, H, JUMP, GRAVITY);
   }
   // From where you were to where you're going, in small steps: land on what is under you, stop at walls, walk up low steps
   // and down them without leaving the ground (games/ocrng/walk.js has the rules). lag: how far behind you're drawn, so a

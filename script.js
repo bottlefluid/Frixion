@@ -3625,6 +3625,9 @@ const BATCHES = [
     'On a phone held sideways, the Shop and Customize leave more room for the items.',
     'On phones, a button no longer stays highlighted after you tap it.',
     'Live updates start again by themselves after the server was too busy for them, so no chat stays silent until you reload.',
+     'In the 3D games, you get out again when you are stuck between things.',
+    'Settings keeps the password you are typing when your Orbs or your status change.',
+    'The Seasonal Pass says when it could not load and has a Try Again button, instead of loading without end.',
   ] },
   { date: '2027-01-01', notes: [
     'Sapphire runs on new models and answers better. If one is busy, another one answers.',
@@ -7799,7 +7802,7 @@ function initAppForUser() {
     renderSelfPanel();
     renderHomeActivity();
     updateFriendReqBadge();
-    if (!$('settings-modal').classList.contains('hidden')) populateSettings();
+    if (!$('settings-modal').classList.contains('hidden')) populateSettings(true);
     if (currentView === 'friends') renderFriendsView();
     if (currentView === 'quests') renderQuests();
     refreshCustomize();
@@ -14832,7 +14835,7 @@ function renderMsgErrorRetry(coll, onSnap) {
   cancelMsgLoading();
   const wrap = $('messages');
   if (!wrap) return;
-  wrap.innerHTML = `<div class="msg-load-retry"><span>Could not load messages.</span><button type="button" class="btn-secondary slim" id="msg-retry-btn">Retry</button></div>`;
+  wrap.innerHTML = `<div class="msg-load-retry"><span>Could not load messages.</span><button type="button" class="btn-secondary slim" id="msg-retry-btn">Try Again</button></div>`;
   const btn = $('msg-retry-btn');
   if (btn) btn.onclick = () => listenToMessages(coll, onSnap);
 }
@@ -22316,19 +22319,23 @@ function drawApplicationsPane() {
   };
 }
 
-function populateSettings() {
-  if (!myProfile) return;
+// live: your profile changed while the window is open. Then what doesn't come from the profile stays as it is: a password you
+// are typing isn't lost, nothing is asked from the server again, and a long list isn't built anew under your eyes.
+let settingsDrawn = {};
+function populateSettings(live) {
+  if (!myProfile) return; const was = live ? settingsDrawn : {}, sub = JSON.stringify(Object.keys(myProfile).filter(k => /^(sub|premium)/.test(k)).sort().map(k => [k, myProfile[k]])), eggs = [eggFoundSet.size, eggObtainBusy.size, myProfile.cracker, isOwner].join();
+  settingsDrawn = { sub, eggs };
   $('set-username').value = myProfile.username;
-  renderAccountSignin();
+  if (!live) renderAccountSignin();
   $('autocorrect-toggle').checked = isAutocorrectEnabled();
   $('custom-keyboard-toggle').checked = useCustomKeyboard();
   $('quick-buttons-toggle').checked = showQuickButtons();
   renderQuickTextList();
   renderQuickOpen();
-  renderEggSettings();
+  if (was.eggs !== eggs) renderEggSettings();   // (the hint you have open stays)
   renderSecurityLog();
   $('egg-guide-nav').classList.toggle('hidden', !isOwner);   // the list of every egg, for the Owner and Co-Owners
-  if (!$('pane-eggguide').classList.contains('hidden')) renderEggGuide();
+  if (!$('pane-eggguide').classList.contains('hidden') && was.eggs !== eggs) renderEggGuide();
   if ($('pane-appicon') && !$('pane-appicon').classList.contains('hidden')) renderAppIconPane();
   $('egg-credits').textContent = 'Frixion v' + UPDATES[0].v;   // (click it three times...)
   populateRpc();
@@ -22345,10 +22352,10 @@ function populateSettings() {
   });
 
   if ($('orb-balance-amt')) $('orb-balance-amt').textContent = orbsLabel(myProfile);
-  if (typeof renderPaymentSettings === 'function') renderPaymentSettings();
+  if (!live && typeof renderPaymentSettings === 'function') renderPaymentSettings();
   if (typeof window.renderPrivacyVisSection === 'function') window.renderPrivacyVisSection();
-  if (typeof window.refreshHackStatus === 'function') window.refreshHackStatus();
-  if ($('subscriptions-pane-body') && !$('pane-premium').classList.contains('hidden')) {
+  if (!live && typeof window.refreshHackStatus === 'function') window.refreshHackStatus();
+  if ($('subscriptions-pane-body') && !$('pane-premium').classList.contains('hidden') && was.sub !== sub) {
     renderSubscriptionsView($('subscriptions-pane-body'));
   }
 
@@ -29674,7 +29681,7 @@ function searchAdminList() {
 function drawAdminList() {
   const list = $(activeAdminListEl());
   if (!list) return;
-  const q = ($(activeAdminSearchEl()).value || '').toLowerCase(), users = adminUsers.filter(u => !q || u.username.toLowerCase().includes(q));
+  const q = ($(activeAdminSearchEl()).value || '').trim().toLowerCase(), users = adminUsers.filter(u => !q || u.username.toLowerCase().includes(q) || String(u.displayName || '').toLowerCase().includes(q));
   list.innerHTML = users.map(u => {
     const ban = banStatus(u);
     return `<div class="admin-row ${adminSelectedUser === u.username ? 'on' : ''}" role="button" tabindex="0" data-u="${esc(u.username)}">
@@ -35703,6 +35710,8 @@ function mountGameHubs() {
 // their names, texts, pictures and files come from there, so nothing here gives a later one away. The Owner has a tab Early Access
 // with every game (the server checks who asks), with a save of its own.
 let monthly = { games: [], early: null, next: 0, off: 0, owner: null, at: 0 }, monthlyAsk = null, monthlyTab = 'games', monthlyWatch = null, monthlyTick = 0;
+// (this month's game as this device saw it last, so it's there at once and nothing below it jumps when the answer comes)
+try { const l = JSON.parse(localStorage.getItem('frixion.monthly') || '[]'); if (Array.isArray(l)) monthly.games = l.filter(g => g && g.id && g.name && g.until > Date.now()); } catch (e) {}
 const monthlyNow = () => Date.now() + monthly.off;
 function loadMonthly() {
   if (!myUid || !myProfile) return Promise.resolve(monthly);
@@ -35710,6 +35719,7 @@ function loadMonthly() {
   if (monthly.at && monthly.owner === owner && !(monthly.next && monthlyNow() >= monthly.next) && Date.now() - monthly.at < 6 * 3600000) return Promise.resolve(monthly);
   return monthlyAsk ||= orbsCall('monthly', { action: 'list', owner }).then(r => {
     monthly = { games: r.games || [], early: r.early || null, next: r.next || 0, off: (r.now || Date.now()) - Date.now(), owner, at: Date.now() };
+    try { localStorage.setItem('frixion.monthly', JSON.stringify(monthly.games)); } catch (e) {}
     fillMonthly(); return monthly;
   }).catch(() => monthly).finally(() => { monthlyAsk = null; });
 }
@@ -35717,7 +35727,7 @@ const monthlyLeft = until => { const m = Math.max(1, Math.ceil((until - monthlyN
 const monthlyDay = ms => new Date(ms).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric' });
 function fillMonthly() {
   const early = realOwner() && monthly.early; if (!early) monthlyTab = 'games';
-  const list = monthly.games.filter(g => g.until > monthlyNow()), key = list.map(g => g.id + g.until).join();
+  const list = monthly.games.filter(g => g.until > monthlyNow()), key = list.map(g => [g.id, g.until, g.name, g.text, g.art, g.banner].join('|')).join();
   document.querySelectorAll('.fg-mount').forEach(root => {
     const box = root.querySelector('.fg-monthly'), tabs = root.querySelector('.mge-tabs'), page = root.querySelector('.mge'), on = monthlyTab === 'early'; if (!box) return;
     if (box._key !== key) {
@@ -35727,7 +35737,7 @@ function fillMonthly() {
         <span class="fgb-row"><span class="fgf-play">Play</span><span class="mgb-tag">Limited</span><span class="mgb-left" data-until="${g.until}"></span></span></span></button>`).join('');
       box.querySelectorAll('.mgb').forEach(watchBanner);
     }
-    tabs.classList.toggle('hidden', !early); tabs.querySelectorAll('.dr-tab').forEach(b => b.classList.toggle('on', b.dataset.mgtab === monthlyTab));
+    tabs.classList.toggle('hidden', !early && !(realOwner() && !monthly.at)); tabs.querySelectorAll('.dr-tab').forEach(b => b.classList.toggle('on', b.dataset.mgtab === monthlyTab));
     root.querySelector('.fg-grid').classList.toggle('hidden', on); page.classList.toggle('hidden', !on);
     if (early && page._for !== monthly.at) {
       page._for = monthly.at;

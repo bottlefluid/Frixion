@@ -1002,7 +1002,7 @@ function movePlayer(dt) {
     p.pos.y += p.vel.y * dt;
   }
   const fast = p.vel.y;
-  if (!p.noclip) collide(p, from, flying);
+  if (!p.noclip) { collide(p, from, flying); if (!flying) G.world.walk.unjam(p, dt, p.onGround || p.swim || !!p.climb, R, H, JUMP, GRAVITY); }
   // in the water, against the bank, a cliff or the dock: up you climb
   // (also on from a low ledge you just climbed onto)
   if (p.swim || p.wet) { p.wetAt = n; p.wetWl = p.wl; }

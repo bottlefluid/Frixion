@@ -96,7 +96,7 @@
         try {
           if (typeof flushEarn === 'function') { try { await flushEarn(); } catch (e) {} }
           return await call('status');
-        } catch (e) { S.err = (e && e.message) || 'Could not reach Frixion.'; changed('error'); return null; }
+        } catch (e) { S.err = (e && e.message) || 'Could not reach Frixion.'; S.busy = null; changed('error'); return null; }   // (not loading any more: else the page would say so for good)
         finally { S.busy = null; }
       })();
     }

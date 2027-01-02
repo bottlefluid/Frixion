@@ -76,5 +76,21 @@ export function createWalk(land, solids) {
     }
     return t;
   }
-  return { floor, slide, ray, land, solids };
+  // Does walking or jumping get you anywhere from here? (the way you really move, in eight directions)
+  function free(at, r, h, jump, fall) {
+    for (let a = 0; a < 8; a++) for (const v of [0, jump]) { const q = { x: at.x, y: at.y, z: at.z }; let vy = v;
+      for (let i = 0; i < 40; i++) { const f = { x: q.x, y: q.y, z: q.z }; if (v) { vy -= fall / 60; q.y += vy / 60; } q.x += Math.cos(a * Math.PI / 4) * 0.3; q.z += Math.sin(a * Math.PI / 4) * 0.3;
+        if (slide(q, f, { r, h, step: 2, lift: !v || vy <= 0, rise: vy > 0 }).head && vy > 0) vy = 0; const g = floor(q.x, Math.max(q.y, f.y) + 0.05, q.z, r); if (q.y < g || !v && q.y - g < 2.1) q.y = g;
+        if (Math.abs(q.x - at.x) + Math.abs(q.z - at.z) > 2) return true; } }
+    return false;
+  }
+  // Wedged between things you jumped into: after a second and a half of trying to get out, you stand where you stood before.
+  function unjam(p, dt, ground, r, h, jump, fall) {
+    const j = p.jam ||= { x: p.pos.x, y: p.pos.y, z: p.pos.z, t: 0 }, d = Math.abs(p.pos.x - j.x) + Math.abs(p.pos.z - j.z);
+    if (d > 2 || Math.abs(p.pos.y - j.y) > 9) { j.back = d > 14 ? null : j.ok ? { x: j.x, y: j.y, z: j.z } : j.back; j.x = p.pos.x; j.y = p.pos.y; j.z = p.pos.z; j.t = 0; j.ok = ground; return false; }
+    if (Math.abs(p.vel.x) + Math.abs(p.vel.z) < 3) return false; j.t += dt; if (j.t < 1.5 || !ground && j.t < 4) return false; j.t = 0;   // (judged from the ground, not from the top of a jump)
+    if (!j.back || Math.abs(p.pos.x - j.back.x) + Math.abs(p.pos.z - j.back.z) > 40 || free(p.pos, r, h, jump, fall)) return false;
+    p.pos.x = j.back.x; p.pos.y = j.back.y; p.pos.z = j.back.z; p.vel.x = p.vel.y = p.vel.z = 0; return true;
+  }
+  return { floor, slide, ray, land, solids, free, unjam };
 }
