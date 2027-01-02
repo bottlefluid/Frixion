@@ -1012,10 +1012,11 @@ function renderConsoleBody(body) {
     };
   }
   $('hc-scan-btn').onclick = async () => {
-    const target = ($('hc-target-inp').value || '').trim();
+    let target = ($('hc-target-inp').value || '').trim();
     if (!target) return;
     $('hc-scan-btn').disabled = true;
     try {
+      target = ((await findAccount(target)) || { name: target }).name;   // (in any capitals)
       st.session = null;
       st.scanResult = await hackCall('scan_target', { target, tier: t });
       renderHackStage();

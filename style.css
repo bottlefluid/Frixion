@@ -3704,6 +3704,7 @@ body.shop-theme-active .ds-settings-layer#channel-settings-modal { background: v
   padding: 1px 6px; border-radius: 3px; margin-left: 5px; vertical-align: middle; letter-spacing: .3px;
 }
 .owner-tag, .coowner-tag { background: rgba(237,66,69,.18) !important; color: #ed4245 !important; }
+body.theme-light .owner-tag, body.theme-light .coowner-tag { color: #b3202a !important; }
 .op-tag { background: rgba(240,177,50,.18) !important; color: #f0b132 !important; }
 body.theme-light .op-tag { background: rgba(240,177,50,.3) !important; color: #7a5000 !important; }   /* (yellow on white couldn't be read) */
 

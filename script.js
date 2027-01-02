@@ -3629,6 +3629,7 @@ const BATCHES = [
     'Settings keeps the password you are typing when your Orbs or your status change.',
     'The Seasonal Pass says when it could not load and has a Try Again button, instead of loading without end.',
     'Enter presses the button in small windows like Create Server, Join Server, Add Friend and Redeem.',
+    'Add Friend, New DM, Visit a Garden and trades find a username in any capitals, with or without the @.',
     'On phones, the keyboard no longer changes a username or a search into another word, and number fields open the number keys.',
   ] },
   { date: '2027-01-01', notes: [
@@ -7188,6 +7189,15 @@ async function loginNames(username) {
   const j = r && r.ok ? await r.json().catch(() => ({})) : {};
   return Array.isArray(j.names) ? j.names.filter(n => typeof n === 'string' && n !== username && n.toLowerCase() === username.toLowerCase()).slice(0, 3) : [];
 }
+// Somebody by the username that was typed, in any capitals and with or without the @: { name, data }, or null if there is nobody.
+// A read that failed throws: that isn't the same as nobody.
+async function findAccount(typed) {
+  const name = String(typed || '').trim().replace(/^@/, ''), read = async n => { const s = await db.collection('users').doc(n).get(); return s.exists ? { name: n, data: s.data() } : null; };
+  if (!name || name.includes('/')) return null;   // (a / is a path to the database)
+  const got = await read(name); if (got) return got;
+  const others = await loginNames(name);
+  return others.length === 1 ? read(others[0]) : null;
+}
 // Forgot password? (v4.55): the Owner makes one-time passwords; this just says so.
 $('show-forgot').onclick = () => authView('forgot-view');
 $('show-forgot-google').onclick = () => authView('forgot-view');
@@ -10155,11 +10165,11 @@ async function dmWith(other) {
   ref = db.collection('dms').doc(id);
   return { id, ref, snap: await ref.get() };
 }
-async function startDMWith(uname) {
+async function startDMWith(uname, got) {   // (got: their profile, when it was just read)
   if (uname === myUid) return;
-  const snap = await db.collection('users').doc(uname).get();
-  if (!snap.exists) { toast('No user found with that username.', 'error'); return; }
-  profileCache[uname] = snap.data();
+  if (!got) { const snap = await db.collection('users').doc(uname).get(); got = snap.exists ? snap.data() : null; }
+  if (!got) { toast('No user found with that username.', 'error'); return; }
+  profileCache[uname] = got;
   const { id, ref, snap: dsnap } = await dmWith(uname);
   if (!dsnap.exists) {
     // refused when they blocked you (v4.61); like Discord, it doesn't say so
@@ -10171,13 +10181,14 @@ async function startDMWith(uname) {
 }
 
 $('confirm-new-dm').onclick = async () => {
-  const uname = $('new-dm-username').value.trim();
+  const typed = $('new-dm-username').value.trim();
   $('new-dm-error').textContent = '';
-  if (!uname) { $('new-dm-error').textContent = 'Enter a username.'; return; }
-  if (uname === myProfile.username) { $('new-dm-error').textContent = "That's your own username."; return; }
-  if (uname.includes('/')) { $('new-dm-error').textContent = 'No user found with that username.'; return; }   // (a / is a path to the database)
+  if (!typed) { $('new-dm-error').textContent = 'Enter a username.'; return; }
   try {
-    await startDMWith(uname);
+    const who = await findAccount(typed);
+    if (!who) { $('new-dm-error').textContent = 'No user found with that username.'; return; }
+    if (who.name === myUid) { $('new-dm-error').textContent = "That's your own username."; return; }
+    await startDMWith(who.name, who.data);
     closeModal('new-dm-modal');
   } catch (e) { $('new-dm-error').textContent = e.message; }
 };
@@ -10929,7 +10940,7 @@ function renderProfileActions(p, username, isSelf, isBot) {
   else if ((myProfile.incomingRequests || []).includes(username)) friendBtn = `<button type="button" class="pa-btn" id="profile-accept-req">${PA_ICON.check}Accept Request</button>`;
   else friendBtn = `<button type="button" class="pa-btn" id="profile-add-friend">${PA_ICON.add}Add Friend</button>`;
   box.innerHTML = `<div class="profile-action-row"><button type="button" class="pa-btn primary" id="profile-message-btn">${PA_ICON.msg}Message</button>${friendBtn}${icon('profile-gifts-btn', PA_ICON.gift, 'Send a gift')}${icon('profile-more-btn', PA_ICON.dots, 'More')}</div>`;
-  $('profile-message-btn').onclick = away(() => { if (gameWin && !gameWin.hidden) closeGame(); startDMWith(username); });   // (v4.85: a profile opened from chess sits over the game window)
+  $('profile-message-btn').onclick = away(() => { if (gameWin && !gameWin.hidden) closeGame(); startDMWith(username).catch(e => toast(e.message, 'error')); });   // (v4.85: a profile opened from chess sits over the game window)
   if ($('profile-add-friend')) $('profile-add-friend').onclick = async () => {
     try { await sendFriendRequest(username); } catch (e) { toast('Could not send the request.', 'error'); }
     if (profileShows(username)) openProfileModal(username);
@@ -12207,7 +12218,7 @@ function friendRowHTML(username, kind) {
   </div>`;
 }
 function wireFriendRowButtons() {
-  document.querySelectorAll('[data-msg]').forEach(b => b.onclick = () => startDMWith(b.dataset.msg));
+  document.querySelectorAll('[data-msg]').forEach(b => b.onclick = () => startDMWith(b.dataset.msg).catch(e => toast(e.message, 'error')));
   document.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => removeFriend(b.dataset.remove));
   document.querySelectorAll('[data-accept]').forEach(b => b.onclick = () => respondFriendRequest(b.dataset.accept, true));
   document.querySelectorAll('[data-decline]').forEach(b => b.onclick = () => respondFriendRequest(b.dataset.decline, false));
@@ -12253,22 +12264,21 @@ async function renderFriendsView(mode) {
 }
 
 $('send-friend-req-btn').onclick = async () => {
-  const uname = ($('add-friend-username').value || '').trim();
+  const typed = ($('add-friend-username').value || '').trim();
   $('add-friend-error').textContent = '';
-  if (!uname) { $('add-friend-error').textContent = 'Enter a username.'; return; }
-  if (uname === myUid) { $('add-friend-error').textContent = "That's your own username."; eggFind('selfadd'); return; }
-  if (uname.includes('/')) { $('add-friend-error').textContent = 'No user found with that username.'; return; }
-  if (myBlocks.includes(uname)) { $('add-friend-error').textContent = 'You blocked this person. Unblock them first.'; return; }
+  if (!typed) { $('add-friend-error').textContent = 'Enter a username.'; return; }
   try {
-    const snap = await db.collection('users').doc(uname).get();
-    if (!snap.exists) { $('add-friend-error').textContent = 'No user found with that username.'; return; }
+    const who = await findAccount(typed), uname = who && who.name;
+    if (!who) { $('add-friend-error').textContent = 'No user found with that username.'; return; }
+    if (uname === myUid) { $('add-friend-error').textContent = "That's your own username."; eggFind('selfadd'); return; }
+    if (myBlocks.includes(uname)) { $('add-friend-error').textContent = 'You blocked this person. Unblock them first.'; return; }
     if ((myProfile.friends || []).includes(uname)) { $('add-friend-error').textContent = 'Already friends.'; return; }
     if ((myProfile.outgoingRequests || []).includes(uname)) { $('add-friend-error').textContent = 'Request already sent.'; return; }
     if ((myProfile.incomingRequests || []).includes(uname)) { await respondFriendRequest(uname, true); $('add-friend-username').value = ''; return; }
     await sendFriendRequest(uname);
     $('add-friend-username').value = '';
     toast('Friend request sent.');
-  } catch (e) { $('add-friend-error').textContent = 'Something went wrong.'; }
+  } catch (e) { $('add-friend-error').textContent = e.message || 'Something went wrong.'; }
 };
 // Friend changes touch two accounts, so both sides are written together in one batch: either both change or neither does.
 // (The database rules also rely on this: you may only add yourself to someone's friends while their request to you is still there.)
@@ -12292,17 +12302,17 @@ async function respondFriendRequest(username, accept) {
       accept ? { outgoingRequests: FieldValue.arrayRemove(myUid), incomingRequests: FieldValue.arrayRemove(myUid), friends: FieldValue.arrayUnion(myUid) } : { outgoingRequests: FieldValue.arrayRemove(myUid) },
       username);
     if (accept) toast(`You're now friends with ${username}.`);
-  } catch (e) { toast('Something went wrong.', 'error'); }
+  } catch (e) { toast(e.message || 'Something went wrong.', 'error'); }
 }
 async function cancelFriendRequest(username) {
-  try { await friendBatch({ outgoingRequests: FieldValue.arrayRemove(username) }, { incomingRequests: FieldValue.arrayRemove(myUid) }, username); } catch (e) { toast('Something went wrong.', 'error'); }
+  try { await friendBatch({ outgoingRequests: FieldValue.arrayRemove(username) }, { incomingRequests: FieldValue.arrayRemove(myUid) }, username); } catch (e) { toast(e.message || 'Something went wrong.', 'error'); }
 }
 async function removeFriend(username) {
   confirmAction({
     title: 'Remove Friend', body: `Remove ${username} as a friend?`, confirmLabel: 'Remove Friend',
     onConfirm: async () => {
       const off = u => ({ friends: FieldValue.arrayRemove(u), incomingRequests: FieldValue.arrayRemove(u), outgoingRequests: FieldValue.arrayRemove(u) });
-      try { await friendBatch(off(username), off(myUid), username); } catch (e) { toast('Something went wrong.', 'error'); }
+      try { await friendBatch(off(username), off(myUid), username); } catch (e) { toast(e.message || 'Something went wrong.', 'error'); }
     },
   });
 }
@@ -12871,7 +12881,7 @@ $('delete-server-btn').onclick = async () => {
         closeModal('server-settings-modal');
         showHomeView();
         toast('Server deleted.');
-      } catch (e) { toast('Failed to delete server: ' + e.message, 'error'); }
+      } catch (e) { toast('Could not delete the server. ' + e.message, 'error'); }
     },
   });
 };
@@ -17455,7 +17465,7 @@ async function sendMessage() {
     if (jailDmWaiting) return;   // (Enter twice sends once)
     jailDmWaiting = true;
     try { if (!(await window.hackBeforeSendDm(tgt.view))) return; }
-    catch (e) { toast(e.message || 'Failed to send message.', 'error'); return; }
+    catch (e) { toast(e.message || 'Could not send the message.', 'error'); return; }
     finally { jailDmWaiting = false; }
   }
   input.value = '';
@@ -17508,7 +17518,7 @@ async function sendMessage() {
     else pendingAttachments.forEach(d => { if (d.previewUrl) URL.revokeObjectURL(d.previewUrl); });
     // a DM the database refuses: usually the other person blocked you (Discord doesn't say so either)
     if (tgt.view === 'dm' && /permission/i.test(String(e.code || e.message))) toast('Your message could not be delivered.', 'error');
-    else toast(e.message || 'Failed to send message.', 'error');
+    else toast(e.message || 'Could not send the message.', 'error');
   }
 }
 // ---------- voice messages (v4.69, request 50) ----------
@@ -27332,7 +27342,7 @@ $('admin-sticker-publish').onclick = async () => {
     $('admin-sticker-name').value = '';
     toast(`Published sticker "${name}".`);
     renderAdminStickerList();
-  } catch (e) { toast(e.message || 'Failed to publish sticker.', 'error'); }
+  } catch (e) { toast(e.message || 'Could not publish the sticker.', 'error'); }
 };
 // The trash icons of the staff lists: a delete that didn't work says so.
 const staffDelete = (coll, id) => db.collection(coll).doc(id).delete().catch(e => toast(e.message || 'Could not delete.', 'error'));
@@ -27425,7 +27435,7 @@ $('admin-emoji-publish').onclick = async () => {
     $('admin-emoji-file').value = '';
     $('admin-emoji-name').value = '';
     toast(`Published :${name}:`);
-  } catch (e) { toast(e.message || 'Failed to publish emoji.', 'error'); }
+  } catch (e) { toast(e.message || 'Could not publish the emoji.', 'error'); }
 };
 
 function renderAdminEmojiList() {
@@ -27727,7 +27737,7 @@ $('deco-publish-btn').onclick = async () => {
     $('deco-section-input').value = '';
     updateDecorationPreview();
     toast(decoMaskOn() ? `Published "${name}" to the Avatar Masks section.` : `Published "${name}" to the Shop.`);
-  } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
+  } catch (e) { toast(e.message || 'Could not publish.', 'error'); }
 };
 
 function adminDecoChipHTML(d) {
@@ -27823,7 +27833,7 @@ $('theme-publish-btn').onclick = async () => {
     clearPrice('theme-price-input');
     $('theme-section-input').value = '';
     toast(`Published "${name}" to the Shop.`);
-  } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
+  } catch (e) { toast(e.message || 'Could not publish.', 'error'); }
 };
 function renderAdminThemeList() {
   const wrap = $('admin-theme-list');
@@ -27892,7 +27902,7 @@ $('nameplate-publish-btn').onclick = async () => {
     $('nameplate-desc-input').value = '';
     clearPrice('nameplate-price-input');
     toast(`Published "${name}" to the Shop.`);
-  } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
+  } catch (e) { toast(e.message || 'Could not publish.', 'error'); }
 };
 function renderAdminNameplateList() {
   const wrap = $('admin-nameplate-list');
@@ -28274,7 +28284,7 @@ $('effect-publish-btn').onclick = async () => {
     $('effect-desc-input').value = '';
     clearPrice('effect-price-input');
     toast(`Published "${name}" to the Shop.`);
-  } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
+  } catch (e) { toast(e.message || 'Could not publish.', 'error'); }
 };
 function renderAdminProfileEffectList() {
   const wrap = $('admin-effect-list');
@@ -28361,7 +28371,7 @@ $('frame-publish-btn').onclick = async () => {
     $('frame-desc-input').value = '';
     clearPrice('frame-price-input');
     toast(`Published "${name}" to the Shop.`);
-  } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
+  } catch (e) { toast(e.message || 'Could not publish.', 'error'); }
 };
 function renderAdminProfileFrameList() {
   const wrap = $('admin-frame-list');
@@ -28474,7 +28484,7 @@ if ($('music-name-input')) $('music-name-input').addEventListener('input', updat
     toast(`Published "${name}" to the Shop.`);
   } catch (e) {
     status.textContent = '';
-    toast(e.message || 'Failed to publish the song.', 'error');
+    toast(e.message || 'Could not publish the song.', 'error');
   } finally { btn.disabled = false; }
 };
 
@@ -28556,7 +28566,7 @@ if ($('ping-audio-input')) {
     toast(`Published "${name}" to Shop, Pings.`);
   } catch (e) {
     status.textContent = '';
-    toast(e.message || 'Failed to publish the ping sound.', 'error');
+    toast(e.message || 'Could not publish the ping sound.', 'error');
   } finally { btn.disabled = false; }
 };
 
@@ -31605,15 +31615,18 @@ function ggVisitAsk(){
   confirmAction({ title:'Visit a Garden', body:'Enter the username of the garden\'s owner.', danger:false, confirmLabel:'Visit',
     input:{ placeholder:'Username', maxLength:40 }, onConfirm: typed=>ggVisitGarden(String(typed||'').trim()) });
 }
-async function ggVisitGarden(username){
-  if(!username||!myUid) return;
+async function ggVisitGarden(typed){
+  if(!typed||!myUid) return;
+  let username=String(typed).trim().replace(/^@/,'');
   if(username===myUid){ showToast('That\'s your own garden.'); return; }
   if(currentGameId!=='growgarden') openGame('growgarden');
   const g=document.getElementById('gg-game'); if(!g) return;
   g.innerHTML='<div class="gg-visit-loading">Loading the garden...</div>';
-  let d=null;
-  try{ const s=await db.collection('users').doc(username).get(); d=s.exists?s.data():null; }catch(e){}
+  let d=null, failed=false;
+  try{ const who=await findAccount(username); if(who){ username=who.name; d=who.data; } }catch(e){ failed=true; }
   if(currentGameId!=='growgarden') return;
+  if(failed){ ggVisitEnd(); showToast('Could not load the garden. Try again.'); return; }
+  if(username===myUid){ ggVisitEnd(); showToast('That\'s your own garden.'); return; }
   if(!d||d.terminated){ ggVisitEnd(); showToast('No account has that username.'); return; }
   if(d.hideGarden===true){ ggVisitEnd(); showToast(`${displayNameOf({ ...d, username })} keeps their garden private.`); return; }   // (Settings > Privacy, v4.70)
   ggVisit={ name:username, display:displayNameOf({ ...d, username }), data:withGameState(d) };   // (a garden is saved under tb)
@@ -31751,7 +31764,8 @@ async function ggOpenTrade(name,counterOf){
   if(!name||!UC) return;
   if(name===myUid){ showToast('You can\'t trade with yourself.'); return; }
   let d=null;
-  try{ const s=await db.collection('users').doc(name).get(); d=s.exists?withGameState(s.data()):null; }catch(e){}
+  try{ const who=await findAccount(name); if(who){ name=who.name; d=withGameState(who.data); } }catch(e){ showToast('Could not reach the other garden. Try again.'); return; }
+  if(name===myUid){ showToast('You can\'t trade with yourself.'); return; }
   if(!d||d.terminated){ showToast('No account has that username.'); return; }
   const hidden=d.hideGarden===true;
   if(hidden&&!counterOf){ showToast(`${displayNameOf({...d, username:name})} keeps their garden private, so they can't be offered trades. They can still offer you one.`); return; }   // (v4.70)
@@ -38056,7 +38070,7 @@ async function ovSend(chat, input) {
   } catch (err) {
     input.value = raw + (input.value ? '\n' + input.value : '');   // (and what was typed meanwhile)
     ovAutosize(input);
-    toast(err.message || 'Failed to send message.', 'error');
+    toast(err.message || 'Could not send the message.', 'error');
   }
 }
 
@@ -38575,7 +38589,7 @@ async function ssOnOffer(d) {
     if (ssWatchPc !== pc) return;
     FxRooms.say(line, ssWatchTicket, 'answer', { no: d.no, sdp: pc.localDescription.sdp }, true);
   } catch (e) {
-    if (ssWatchPc === pc) ssWatchFailed(run, 'Failed to establish video stream. Try again.');
+    if (ssWatchPc === pc) ssWatchFailed(run, 'Could not start the video. Try again.');
   }
 }
 
